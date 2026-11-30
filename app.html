@@ -38550,7 +38550,9 @@ function AV_gerarDescSituacao(){
       });
     } finally { ST.geral = s0.geral; ST.area = s0.area; OPC.escala = e0; G = g0; }
     var cur = 0;
-    if(modos.length > 1) cur = geralAtivo() ? 0 : Math.max(0, L.map(function(x){ return x.i; }).indexOf(ST.area)) + 1;
+    /* 30/11/2026 (Fernando, CTD 004-CP): a posição da área atual é a do bloco na lista JÁ ORDENADA (modos), não a do KML cru —
+       com a ordem do estaqueamento diferente da do KML, a Área 01 levava o nº de folha da Área 02 (01/03, 03/03, 02/03). */
+    if(modos.length > 1) cur = geralAtivo() ? 0 : Math.max(1, modos.map(function(m){ return m.g ? null : m.i; }).indexOf(ST.area));
     var off = 0, total = 0;
     blocos.forEach(function(n, k){ if(k < cur) off += n; total += n; });
     return { off:off, total:total, blocos:blocos, rot:modos.map(function(m){ return m.rot; }), cur:cur };
@@ -41483,7 +41485,7 @@ function AV_gerarDescSituacao(){
     function inteira(){ return noModelo() && (cam === "ENP_AREA_DESAPROPRIAR" || cam === "ENP_AREAS_CONTEXTO" || (/^ENP_DIVISA_/.test(cam) && cam !== "ENP_DIVISA_SIMBOLO")); }
     function XY(p){
       if(!noModelo()) return [p[0], folha.H - p[1]];
-      var q = [T.E(p[0]), T.N(p[1])];
+      var q = [T.E(p[0]) + (D.dE || 0), T.N(p[1])];
       return inteira() ? [Math.round(q[0]*1000)/1000, Math.round(q[1]*1000)/1000] : q;
     }
     function L(v){ return noModelo() ? v*k : v; }
@@ -41586,7 +41588,7 @@ function AV_gerarDescSituacao(){
           // na janela + 15 mm de papel de folga (sem isso as linhas do projeto entram inteiras, com dezenas de km)
           var mg = 15;
           pilha.push({ modelo:true, pol:[[x - mg, y - mg], [x + w + mg, y - mg], [x + w + mg, y + h + mg], [x - mg, y + h + mg]] }); modelo++;
-          folha.vp = { x:x + w/2, y:folha.H - (y + h/2), w:w, h:h, cx:T.E(x + w/2), cy:T.N(y + h/2), vh:h*k };
+          folha.vp = { x:x + w/2, y:folha.H - (y + h/2), w:w, h:h, cx:T.E(x + w/2) + (D.dE || 0), cy:T.N(y + h/2), vh:h*k };
           return;
         }
         pilha.push({ pol:[[x, y], [x + w, y], [x + w, y + h], [x, y + h]] });
@@ -41632,13 +41634,26 @@ function AV_gerarDescSituacao(){
       /* 17/11/2026 (Fernando): com vários perímetros o DXF/DWG trazia só a visão aberta na tela (ex.: só a planta geral). Agora traz
          as pranchas da planta geral e de cada área, uma aba por prancha ("GERAL - FOLHA 01 de 01", "AREA 1 - FOLHA 01 de 01"…).
          opts.visaoAtual = só a da tela (o comportamento antigo). */
+      /* 30/11/2026 (Fernando, CTD 004-CP): no Model as visões ficavam uma POR CIMA da outra (mesma UTM: traços repetidos, textos em
+         3 tamanhos). Agora a planta geral fica na UTM real e cada área vai LADO A LADO, à direita: N real, E deslocado de um valor
+         redondo (múltiplo de 1.000 m), escrito no próprio Model acima de cada desenho. As viewports das pranchas seguem o deslocamento.
+         Sem sobreposição, sai também o congelamento de camadas por viewport (camadas sem sufixo, iguais às de uma visão só). */
       var todas = variasVisoes() && !opts.visaoAtual;
       if(todas){
-        await percorrerVisoes(true, async function(m){
-          D.sufModelo = "_" + (m.g ? "GERAL" : "AREA-" + String(numArea(m.i)).padStart(2, "0"));
+        var passo = 0, gE = 0, gN = 0;
+        await percorrerVisoes(true, async function(m, k){
+          D.dE = k*passo;
           await folhasDaVisao(nomeVisao(m));
+          if(!k){
+            var e = D.ext, ok = isFinite(e[0]);
+            passo = ok ? Math.ceil(((e[2] - e[0])*1.15 + 200)/1000)*1000 : 5000;
+            gE = ok ? e[0] : 0; gN = ok ? e[3] : 0;
+          }
+          var esq = gE + D.dE, hT = Math.max(2, passo*.012), topo = gN + hT*1.5;
+          D.texto(D.modelo, D.camada("ENP_IDENT_VISAO", "#C00000"), D.cor("#C00000"), esq, topo, hT,
+            nomeVisao(m) + (k ? " — E DESLOCADO EM +" + D.dE.toLocaleString("pt-BR") + " m (N REAL); E REAL = E LIDO − " + D.dE.toLocaleString("pt-BR") : " — COORDENADAS UTM REAIS"), 0, 0, 0, "ENP_ARIAL_NEGRITO");
         });
-        D.sufModelo = "";
+        D.dE = 0;
       } else await folhasDaVisao("");
       var txt = D.texto_();
       var c = doCadastro(), sufPer = todas ? "_GERAL-E-AREAS" : (ANEIS.length > 1 ? (ST.geral ? "_GERAL" : "_AREA-" + numArea(ST.area)) : "");
@@ -75946,7 +75961,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
    SERVIDOR_RECOMENDADO .... versão do último server.js publicado; abaixo disto só avisa (versao.js --servidor atualiza). */
-window.APP_VERSAO = '2026.11.30-3';
+window.APP_VERSAO = '2026.11.30-4';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.11.27-3';
 (function(){
