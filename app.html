@@ -35991,6 +35991,18 @@ function AV_gerarDescSituacao(){
   /* revisão 04/11/2026: MDP_imagemQuadro/MDP_imagensQuadro trocam o estado da aba (escala sem teto, sem vértices, sem DXF, área
      da vez) por vários await. Prévia, quadro, JPG, PDF e DXF da planta esperam a figura terminar (senão sairiam com esse estado). */
   var FIG_OCUP = 0, FIG_ESPERA = [];
+  /* 30/11/2026 (Fernando, CTD 001-CP SPS-07): FILA da Mesa. Exportações (PDF, memorial, DXF/DWG, GeoPackage, JPG), figuras da DESP 2
+     e a prévia da tela mudam o MESMO estado (área aberta, G, PAN, formato, cache do satélite). Rodando juntas — ex.: a prévia ou a
+     Figura 3B no meio do PDF das pranchas —, uma trocava a área no meio da outra: a prancha da Área 3 sem ortofoto saiu sem o
+     enquadramento e com o destaque na Área 4. Agora cada uma roda inteira, uma depois da outra. Chamadas de DENTRO de uma que já
+     está na fila passam { _dentro:true } (senão esperariam por si mesmas). */
+  var FILA_MESA = Promise.resolve(), FILA_N = 0;
+  function naFila(fn){
+    FILA_N++;
+    var r = FILA_MESA.then(function(){ return fn(); });
+    FILA_MESA = r.then(function(){ FILA_N--; }, function(){ FILA_N--; });
+    return r;
+  }
   function figInicio(){ FIG_OCUP++; }
   function figFim(){ if(--FIG_OCUP <= 0){ FIG_OCUP = 0; var w = FIG_ESPERA; FIG_ESPERA = []; w.forEach(function(ok){ ok(); }); } }
   function figLivre(){   // 26/11/2026: espera também o DXF adiado chegar (senão a planta sairia sem ele)
@@ -40080,7 +40092,7 @@ function AV_gerarDescSituacao(){
   window.MDP_imagensQuadro = async function(o){
     o = o || {};
     var a = analisar(); if(a.erro) throw new Error(a.erro);
-    if(ANEIS.length < 2) return [{ rot:"", url:await window.MDP_imagemQuadro(o) }];
+    if(ANEIS.length < 2) return [{ rot:"", url:await window.MDP_imagemQuadro(Object.assign({}, o, { _dentro:true })) }];
     var est0 = { geral:ST.geral, area:ST.area, inicio:ST.inicio, inverter:ST.inverter, esc:OPC.escala, folha:OPC.folha };
     var ordem = ordemIdx();
     var out = [];
@@ -40092,7 +40104,7 @@ function AV_gerarDescSituacao(){
         if(ordem[k] !== est0.area){ ST.inicio = 0; ST.inverter = false; } else { ST.inicio = est0.inicio; ST.inverter = est0.inverter; }
         G = null; PAN.x = 0; PAN.y = 0; CACHE_SAT.chave = ""; OPC.folha = 0;
         analisar(); OPC.escala = escLer();
-        var oo = Object.assign({}, o, { aviso:function(t){ if(o.aviso) o.aviso(rot + " (" + (k + 1) + "/" + ordem.length + "): " + t); } });
+        var oo = Object.assign({}, o, { _dentro:true, aviso:function(t){ if(o.aviso) o.aviso(rot + " (" + (k + 1) + "/" + ordem.length + "): " + t); } });
         out.push({ rot:rot, url:await window.MDP_imagemQuadro(oo) });
       }
     } finally {
@@ -40153,7 +40165,14 @@ function AV_gerarDescSituacao(){
   }
 
   function compRedesenhar(ms){ if(!compAberto()) return; clearTimeout(COMP.tmr); COMP.tmr = setTimeout(compPintar, ms == null ? 40 : ms); }
-  async function compPintar(){
+  // a prévia da tela também entra na fila da Mesa; pedidos seguidos (arrastar, zoom) viram UM desenho na vez dela
+  var _compFila = null;
+  function compPintar(){
+    if(_compFila) return _compFila;
+    _compFila = naFila(function(){ _compFila = null; return compPintar0(); });
+    return _compFila;
+  }
+  async function compPintar0(){
     var ov = compAberto(); if(!ov) return;
     var cv = $("mdp_comp_cv"), load = $("mdp_comp_load"), esq = $("mdp_comp_esq");
     if(!cv || !esq) return;
@@ -40888,7 +40907,8 @@ function AV_gerarDescSituacao(){
     // 15/10/2026: a Mesa (trilho, gavetas, doca) é montada AGORA, no mesmo instante em que o modal aparece —
     // antes ela só entrava depois do desenho do mapa e o layout antigo piscava durante essa espera.
     try{ if(window.MDP_aoMostrar) window.MDP_aoMostrar(); }catch(e){ console.warn("Mesa (abertura):", e); }
-    await compPintar();
+    if(FILA_N) compPintar();          // fila ocupada (ex.: conferência aberta durante uma exportação): desenha na vez dela, sem prender quem abriu
+    else await compPintar();
   };
   window.MDP_abrirPlanta = function(){ return window.MDP_abrirComposicao(); };   // nome antigo
 
@@ -41801,7 +41821,7 @@ function AV_gerarDescSituacao(){
     // 17/11/2026: com vários perímetros, o GeoPackage sai sempre da PLANTA GERAL (todas as áreas), e não da visão aberta na tela
     if(variasVisoes() && !opts.visaoAtual && !opts._naGeral){
       var rg = null;
-      await percorrerVisoes(true, async function(){ rg = await window.MDP_exportarGpkg(Object.assign({}, opts, { _naGeral:true, retornar:true })); }, true);
+      await percorrerVisoes(true, async function(){ rg = await window.MDP_exportarGpkg(Object.assign({}, opts, { _naGeral:true, retornar:true, _dentro:true })); }, true);
       if(!rg || !rg.blob || opts.retornar) return rg;
       if(window.FS_salvar) await window.FS_salvar(rg.blob, rg.nome);
       return;
@@ -41883,24 +41903,10 @@ function AV_gerarDescSituacao(){
     });
   }
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", cadDwgMostrar); else cadDwgMostrar();
-  /* 17/11/2026: com vários perímetros, "Planta (com/sem satélite)" (menu Download das abas, Dossiê) sai num PDF só com a planta
-     geral e a de cada área — antes saía só a visão que estivesse aberta na Mesa */
-  async function plantaTodasVisoes(sobre, sufixo, opts){
-    opts = opts || {};
-    if(!variasVisoes()) return window.MDP_pdfPlanta(Object.assign({ sobre:sobre, sufixo:sufixo }, opts));
-    opcDoCadastro();
-    var a = analisar(); if(a.erro){ alert(a.erro); return; }
-    if(!opts.retornar && !(await v2Gate())) return;                     // mesma conferência de antes de gerar
-    var blobs = [];
-    await percorrerVisoes(true, async function(){ var r = await window.MDP_pdfPlanta({ sobre:sobre, sufixo:sufixo, retornar:true }); if(r && r.blob) blobs.push(r.blob); });
-    if(!blobs.length) return;
-    var c = doCadastro(), blob = await juntarPdfs(blobs), nome = "PLANTA_SITUACAO_INFRA_" + (c.ferrovia || "FTN") + "_CTD-" + (c.ctd || "000") + "_GERAL-E-AREAS" + sufixo + ".pdf";
-    var load = $("mdp_comp_load"); if(load) load.style.display = "none";
-    if(opts.retornar) return { blob:blob, nome:nome };
-    await window.FS_salvar(blob, nome);
-  }
-  window.MDP_pdfPlantaCom = function(opts){ return plantaTodasVisoes({ satelite:true }, "_COM-SATELITE", opts); };
-  window.MDP_pdfPlantaSem = function(opts){ return plantaTodasVisoes({ satelite:false, ortofoto:false }, "_SEM-SATELITE", opts); };
+  /* 30/11/2026 (Fernando): "Planta (com/sem satélite)" do menu Download, do catálogo de documentos e do Dossiê = o MESMO PDF das
+     pranchas (geral + cada área, com e sem ortofoto). Antes cada botão tinha o próprio gerador e o resultado variava. */
+  window.MDP_pdfPlantaCom = function(opts){ return window.MDP_pdfPranchas(opts); };
+  window.MDP_pdfPlantaSem = function(opts){ return window.MDP_pdfPranchas(opts); };
 
   /* =======================================================================
      PAINEL
@@ -42362,54 +42368,29 @@ function AV_gerarDescSituacao(){
   };
   // PDF da planta geral + um de cada área (cada um na sua escala), um arquivo por perímetro
   /* hubMaterial — plantas (geral + uma por perímetro) e memoriais descritivos (um por perímetro), devolvendo {blob, nome} sem salvar */
+  /* 30/11/2026 (Fernando): o material técnico leva a MESMA planta do "PDF das pranchas" (um arquivo: geral + cada área, com e sem
+     ortofoto) e o MESMO memorial do botão Memorial (todas as áreas num PDF) — antes eram geradores próprios, com outro resultado. */
   window.MDP_pdfsTodos = async function(){
-    opcDoCadastro();   // 17/11/2026: material técnico gerado de qualquer aba — camadas do cadastro antes de guardar o estado
-    var a = analisar(); if(a.erro) return { erro:a.erro, plantas:[], memoriais:[] };
-    var est0 = { geral:ST.geral, area:ST.area, esc:OPC.escala, ini:ST.inicio, inv:ST.inverter }, pl = [], me = [], multi = ANEIS.length >= 2;
-    var modos = multi ? [{ g:true }].concat(ordemIdx().map(function(i){ return { g:false, i:i }; })) : [{ atual:true }];
-    try{
-      for(var k = 0; k < modos.length; k++){
-        var m = modos[k];
-        if(!m.atual){
-          ST.geral = m.g;
-          if(!m.g){ ST.area = m.i; if(m.i === est0.area){ ST.inicio = est0.ini; ST.inverter = est0.inv; } else { ST.inicio = 0; ST.inverter = false; } }
-          G = null; PAN.x = 0; PAN.y = 0; CACHE_SAT.chave = ""; OPC.folha = 0; analisar(); OPC.escala = escLer();
-        }
-        /* 29/10/2026 (Fernando): a planta do material técnico sai nas DUAS versões, com ortofoto e sem satélite (como no PDF das
-           pranchas); antes saía só a do estado atual da Mesa (sem ortofoto). Sem ortofoto no servidor, preparar() cai no satélite. */
-        var vp = [{ sobre:{ ortofoto:true, satelite:false }, sufixo:"_COM-ORTOFOTO" }, { sobre:{ satelite:false, ortofoto:false }, sufixo:"_SEM-SATELITE" }];
-        for(var vi = 0; vi < vp.length; vi++){ var r = await window.MDP_pdfPlanta({ sobre:vp[vi].sobre, sufixo:vp[vi].sufixo, retornar:true }); if(r && r.blob) pl.push(r); }
-        if(!multi || !m.g){ var q = await window.MDP_pdfMemorial({ retornar:true, areaAtual:true }); if(q && q.blob) me.push(q); }
-      }
-    } finally {
-      if(multi){
-        ST.geral = est0.geral; ST.area = est0.area; ST.inicio = est0.ini; ST.inverter = est0.inv; G = null; PAN.x = 0; PAN.y = 0; CACHE_SAT.chave = "";
-        analisar(); OPC.escala = escLer(); try{ sincronizarBarras(); renderTudo(); agendarPreview(60); }catch(e){}
-      }
-    }
-    return { plantas:pl, memoriais:me };
-  };
-  window.MDP_pdfPlantasTodas = async function(sobre, sufixo){
     opcDoCadastro();
-    var a = analisar(); if(a.erro){ alert(a.erro); return; }
-    if(ANEIS.length < 2){ return window.MDP_pdfPlanta({ sobre:sobre, sufixo:sufixo }); }
-    var est0 = { geral:ST.geral, area:ST.area, esc:OPC.escala };
-    try{
-      var modos = [{ g:true }].concat(ordemIdx().map(function(i){ return { g:false, i:i }; }));
-      for(var k = 0; k < modos.length; k++){
-        ST.geral = modos[k].g; if(!modos[k].g){ ST.area = modos[k].i; ST.inicio = 0; ST.inverter = false; }
-        G = null; PAN.x = 0; PAN.y = 0; CACHE_SAT.chave = ""; OPC.folha = 0;
-        analisar(); OPC.escala = escLer();
-        await window.MDP_pdfPlanta({ sobre:sobre, sufixo:sufixo });
-      }
-    } finally {
-      ST.geral = est0.geral; ST.area = est0.area; G = null; PAN.x = 0; PAN.y = 0; CACHE_SAT.chave = "";
-      analisar(); OPC.escala = escLer(); sincronizarBarras(); renderTudo(); agendarPreview(60);
-    }
+    var a = analisar(); if(a.erro) return { erro:a.erro, plantas:[], memoriais:[] };
+    var pl = await window.MDP_pdfPranchas({ retornar:true, _dentro:true });
+    var me = await window.MDP_pdfMemorial({ retornar:true, _dentro:true });
+    return { plantas:(pl && pl.blob) ? [pl] : [], memoriais:(me && me.blob) ? [me] : [] };
   };
+  // 30/11/2026: "PDF de todas (com/sem satélite)" da Mesa = o mesmo PDF das pranchas (um gerador só)
+  window.MDP_pdfPlantasTodas = function(){ return window.MDP_pdfPranchas(); };
   /* 19/10/2026: UM PDF com todas as pranchas — com e sem satélite. Vários perímetros: planta geral e depois cada área na ordem do
      estaqueamento; em cada uma, as pranchas com satélite seguidas das sem satélite. As páginas são juntadas com a pdf-lib. */
-  window.MDP_pdfPranchas = async function(){
+  /* 30/11/2026 (Fernando, CTD 001-CP SPS-07): o PDF da planta sai de UM gerador só — pranchasPdf() —, seja baixado sozinho
+     (Mesa › Exportar), no pacote "3 arquivos", no ZIP, no material técnico (MDP_pdfsTodos) ou no menu Download (com/sem satélite):
+     sempre o mesmo arquivo (geral + cada área, com e sem ortofoto). opts.retornar devolve { blob, nome } sem salvar. */
+  window.MDP_pdfPranchas = async function(opts){
+    opts = opts || {};
+    var r = await pranchasPdf(); if(!r) return;
+    if(opts.retornar) return r;
+    await window.FS_salvar(r.blob, r.nome);
+  };
+  async function pranchasPdf(){
     opcDoCadastro();
     var a = analisar(); if(a.erro){ alert(a.erro); return; }
     if(!window.PDFLib){ alert("A biblioteca de PDF (pdf-lib) ainda não carregou. Tente de novo em instantes."); return; }
@@ -42429,7 +42410,7 @@ function AV_gerarDescSituacao(){
         }
         for(var v = 0; v < vars.length; v++){
           aviso("PDF das pranchas… " + (multi ? (ST.geral ? "planta geral" : ("Área " + numArea(ST.area))) + " — " : "") + vars[v].rot);
-          var r = await window.MDP_pdfPlanta({ sobre:vars[v].sobre, sufixo:vars[v].suf, retornar:true });
+          var r = await window.MDP_pdfPlanta({ sobre:vars[v].sobre, sufixo:vars[v].suf, retornar:true, _dentro:true });
           if(r && r.blob) blobs.push(r.blob);
         }
       }
@@ -42450,8 +42431,8 @@ function AV_gerarDescSituacao(){
     var nome = "PLANTA_SITUACAO_INFRA_" + (c.ferrovia || "FTN") + "_CTD-" + (c.ctd || "000") + "_PRANCHAS.pdf";
     var blob = new Blob([await out.save()], { type:"application/pdf" });
     if(load) load.style.display = "none";
-    await window.FS_salvar(blob, nome);
-  };
+    return { blob:blob, nome:nome };
+  }
   window.MDP_render = function(){
     var ex = extras();
     if(ex.formato && FORMATOS[ex.formato]) OPC.formato = ex.formato;
@@ -43967,6 +43948,13 @@ function AV_gerarDescSituacao(){
     mo.observe(p, { attributes:true, attributeFilter:["class"] });
     if(p.classList.contains("ativa")){ analisar(); renderTudo(); agendarPreview(250); }
   }
+  // 30/11/2026: as saídas e figuras da Mesa entram na FILA (ver naFila); { _dentro:true } = chamada de dentro de uma que já está nela
+  ["MDP_pdfPranchas", "MDP_pdfPlanta", "MDP_pdfMemorial", "MDP_wordMemorial", "MDP_pdfsTodos", "MDP_exportarDxf", "MDP_exportarGpkg",
+   "MDP_imagensQuadro", "MDP_imagemQuadro", "MDP_jpgQuadro", "MDP_tabelaJpg"].forEach(function(n){
+    var f = window[n]; if(typeof f !== "function" || f._naFila) return;
+    var w = function(o){ var t = this, a = arguments; if(o && o._dentro) return f.apply(t, a); return naFila(function(){ return f.apply(t, a); }); };
+    w._naFila = true; window[n] = w;
+  });
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", ligar);
   else ligar();
 })();
@@ -75961,7 +75949,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
    SERVIDOR_RECOMENDADO .... versão do último server.js publicado; abaixo disto só avisa (versao.js --servidor atualiza). */
-window.APP_VERSAO = '2026.11.30-4';
+window.APP_VERSAO = '2026.11.30-5';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.11.27-3';
 (function(){
