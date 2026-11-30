@@ -11427,7 +11427,7 @@ A Nota Agronômica (N.A.) varia de 0,00 a 1,00, sendo que valores mais próximos
       <div class="ckd-filtros">
         <button type="button" class="on" aria-pressed="true" data-filtro="todos">Todos</button>
         <button type="button" aria-pressed="false" data-filtro="semresp">Sem resposta</button>
-        <button type="button" aria-pressed="false" data-filtro="nao">Não (pendências)</button>
+        <button type="button" aria-pressed="false" data-filtro="pend">Pendências documentais</button>
         <button type="button" aria-pressed="false" data-filtro="comdocs">Com documentos</button>
         <button type="button" aria-pressed="false" data-filtro="semdocs">Sem documentos</button>
       </div>
@@ -49449,6 +49449,12 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     var wl = PEND_SO_ESTES[tab && tab.titulo];
     return !wl || wl.indexOf(crit) >= 0;
   }
+  // 30/11/2026 (CTD 009-CP SPS-07): o item n.i é PENDÊNCIA DOCUMENTAL hoje? Mesma regra da tabela de pendências
+  // da Conclusão — "Não" + item elegível + não excluído pelo ×. "Não" fora disso (ex.: 2.1 "está em condomínio?")
+  // é só resposta: não pinta de vermelho nem conta como pendência no Checklist.
+  function ehPendDoc(n, i, lin){
+    return !!lin && lin.resp==="Não" && pendEhElegivel(CHECKLIST_TABS[n], lin.crit) && !pendExcluidas[n+"_"+i];
+  }
   var tabelasPAR={};
   function initTabelasPAR(){
     CHECKLIST_TABS.forEach(function(tab,n){
@@ -49473,7 +49479,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
           h+='<tr><td class="c-num">'+numItem(n,i)+'</td><td class="c-crit">'+esc(lin.crit)+'</td>';
           cols.forEach(function(c){
             var on=(lin.resp===c);
-            h+='<td class="c-resp">'+(on?'<span class="par-mk-ro'+(c==="Não"?" nao":"")+'" aria-label="'+esc(c)+'">X</span>':'')+'</td>';
+            h+='<td class="c-resp">'+(on?'<span class="par-mk-ro'+(c==="Não"&&ehPendDoc(n,i,lin)?" nao":"")+'" aria-label="'+esc(c)+'">X</span>':'')+'</td>';
           });
           h+='<td class="c-obs"><div class="par-obs-ro">'+esc(lin.obs||"")+'</div></td>';
           h+='<td class="c-docs">'+(lin.docs||[]).map(function(d,k){
@@ -49701,10 +49707,10 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     if(host) host.innerHTML=h;
   }
   window.PAR_setPend=function(key,field,v){ if(pendState[key]) pendState[key][field]=v; };
-  window.PAR_excluirPendChk=function(key){ pendExcluidas[key]=true;  atualizarPendencias(); if(window.PAR_gerarTexto) window.PAR_gerarTexto("conclusao"); };
-  window.PAR_incluirPendChk=function(key){ delete pendExcluidas[key]; atualizarPendencias(); if(window.PAR_gerarTexto) window.PAR_gerarTexto("conclusao"); };
+  window.PAR_excluirPendChk=function(key){ pendExcluidas[key]=true;  atualizarPendencias(); renderChecklist(); if(window.PAR_gerarTexto) window.PAR_gerarTexto("conclusao"); };
+  window.PAR_incluirPendChk=function(key){ delete pendExcluidas[key]; atualizarPendencias(); renderChecklist(); if(window.PAR_gerarTexto) window.PAR_gerarTexto("conclusao"); };
   window.PAR_getPendExcluidas=function(){ return pendExcluidas; };
-  window.PAR_setPendExcluidas=function(obj){ pendExcluidas = (obj && typeof obj==="object" && !Array.isArray(obj)) ? obj : {}; atualizarPendencias(); };
+  window.PAR_setPendExcluidas=function(obj){ pendExcluidas = (obj && typeof obj==="object" && !Array.isArray(obj)) ? obj : {}; atualizarPendencias(); renderChecklist(); };
   window.PAR_addPendExtra=function(){
     pendExtras.push({ident:"", pend:"", sol:""});
     atualizarPendencias();
@@ -50708,11 +50714,12 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     return { num:m[1]||"", letra:m[2]||"", grupo:p>0?resto.slice(0,p):"", nome:p>0?resto.slice(p+3):resto };
   }
   function ckdStats(){
-    var st={ itens:0, resp:0, sim:0, nao:0, na:0, docs:0, comDocs:0, porAba:[] };
+    var st={ itens:0, resp:0, sim:0, nao:0, na:0, pend:0, docs:0, comDocs:0, porAba:[] };
     CHECKLIST_TABS.forEach(function(tab,n){
-      var a={ itens:0, resp:0, nao:0, docs:0 };
-      (tabelasPAR[n]||[]).forEach(function(l){
-        a.itens++; if(l.resp) a.resp++; if(l.resp==="Não") a.nao++; a.docs+=(l.docs||[]).length;
+      // nao = pendências documentais (só o "Não" que vira pendência); sem = itens ainda sem resposta
+      var a={ itens:0, resp:0, nao:0, sem:0, docs:0 };
+      (tabelasPAR[n]||[]).forEach(function(l,i){
+        a.itens++; if(l.resp) a.resp++; else a.sem++; if(ehPendDoc(n,i,l)){ a.nao++; st.pend++; } a.docs+=(l.docs||[]).length;
         if(l.resp==="Sim") st.sim++; else if(l.resp==="Não") st.nao++; else if(l.resp) st.na++;
         if((l.docs||[]).length) st.comDocs++;
       });
@@ -50725,6 +50732,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     if(f==="semresp" && l.resp) return false;
     if(f==="sim" && l.resp!=="Sim") return false;
     if(f==="nao" && l.resp!=="Não") return false;
+    if(f==="pend" && !ehPendDoc(n,i,l)) return false;
     if(f==="na" && l.resp!=="Não Aplicável") return false;
     if(f==="comdocs" && !nd) return false;
     if(f==="semdocs" && nd) return false;
@@ -50747,10 +50755,16 @@ window.UFOTO_rodapeHTML=rodapeHTML;
       '<div class="ckd-num"><b>'+st.resp+'</b> de '+st.itens+'<small>itens respondidos</small></div></div>'+
       '<div class="ckd-pilha" aria-hidden="true"><i class="sim" style="width:'+ckdPct(st.sim,st.itens)+'%"></i><i class="nao" style="width:'+ckdPct(st.nao,st.itens)+'%"></i><i class="na" style="width:'+ckdPct(st.na,st.itens)+'%"></i></div>'+
       '<div class="ckd-legenda">'+
-        leg("sim","sim","Sim",st.sim)+leg("nao","nao","Não (pendências)",st.nao)+
-        leg("na","na","Não aplicável",st.na)+leg("semresp","","Sem resposta",sem)+
+        leg("sim","sim","Sim",st.sim)+leg("nao","nao","Não",st.nao)+
+        leg("na","na","Não aplicável",st.na)+leg("semresp","sem","Sem resposta (a marcar)",sem)+
+        leg("pend","nao",'Pendências documentais <small style="color:var(--label)">&nbsp;vão para a Conclusão</small>',st.pend,true)+
         leg("comdocs","doc",'Documentos anexados <small style="color:var(--label)">&nbsp;em '+st.comDocs+' ite'+(st.comDocs===1?"m":"ns")+'</small>',st.docs,true)+
       '</div>';
+  }
+  function ckdQtdPend(k){ return k+" pendência"+(k===1?"":"s"); }
+  // "· 1 sem resposta · 2 pendências" — sem resposta em âmbar (falta marcar), pendência documental em vermelho
+  function ckdMetaPend(a){
+    return (a.sem?' · <em class="sem">'+a.sem+' sem resposta</em>':'')+(a.nao?' · <em class="nao">'+ckdQtdPend(a.nao)+'</em>':'');
   }
   function ckdSumario(st){
     var box=ckdEl("ckd_sumario"), pul=ckdEl("ckd_pulos");
@@ -50760,15 +50774,17 @@ window.UFOTO_rodapeHTML=rodapeHTML;
       h+='<button type="button" class="ckd-sum-it'+(ok?" completo":"")+'" onclick="CKD_ir('+n+')" title="Ir para: '+esc(tab.titulo)+'">'+
         '<span class="nb">'+(t.num||n+1)+'</span><span class="tx"><b>'+esc(t.nome)+'</b>'+
         '<span class="ckd-mini"><i style="width:'+pct+'%"></i></span>'+
-        '<span class="mt">'+a.resp+'/'+a.itens+' respondidos'+(a.nao?' · <em class="nao">'+a.nao+' não</em>':'')+(a.docs?' · '+a.docs+' doc.':'')+'</span></span></button>';
-      p+='<button type="button" class="'+(ok?"completo":"")+'" data-pulo="'+n+'" onclick="CKD_ir('+n+')" title="'+esc(tab.titulo)+' — '+a.resp+'/'+a.itens+' respondidos'+(a.nao?', '+a.nao+' não':'')+'" aria-label="Ir para o tópico '+(n+1)+'">'+(n+1)+(a.nao?'<span class="pt" aria-hidden="true"></span>':'')+'</button>';
+        '<span class="mt">'+a.resp+'/'+a.itens+' respondidos'+ckdMetaPend(a)+(a.docs?' · '+a.docs+' doc.':'')+'</span></span></button>';
+      p+='<button type="button" class="'+(ok?"completo":"")+'" data-pulo="'+n+'" onclick="CKD_ir('+n+')" title="'+esc(tab.titulo)+' — '+a.resp+'/'+a.itens+' respondidos'+(a.sem?', '+a.sem+' sem resposta':'')+(a.nao?', '+ckdQtdPend(a.nao):'')+'" aria-label="Ir para o tópico '+(n+1)+'">'+(n+1)+(a.nao?'<span class="pt" aria-hidden="true"></span>':a.sem?'<span class="pt sem" aria-hidden="true"></span>':'')+'</button>';
     });
     if(box) box.innerHTML='<h2>Sumário</h2><div class="ckd-sumario-grade">'+h+'</div>';
     if(pul) pul.innerHTML=p;
   }
   function ckdItem(l, n, i){
     var num=numItem(n,i), id="ckd_"+n+"_"+i, nd=(l.docs||[]).length;
-    var h='<div class="ckd-linha ckd-item'+(l.resp==="Não"?" r-nao":l.resp==="Sim"?" r-sim":l.resp?" r-na":"")+'" data-solte="Solte para anexar ao item '+num+'"'+
+    // "Não" que não vira pendência documental (r-nao-ok): resposta dada, sem o vermelho de pendência
+    var h='<div class="ckd-linha ckd-item'+(l.resp==="Não"?(ehPendDoc(n,i,l)?" r-nao":" r-nao r-nao-ok"):l.resp==="Sim"?" r-sim":l.resp?" r-na":"")+'"'+
+      (l.resp==="Não"&&!ehPendDoc(n,i,l)?' title="Resposta “Não” — este item não gera pendência documental na Conclusão"':'')+' data-solte="Solte para anexar ao item '+num+'"'+
       ' ondragover="CKD_sobre(event,this)" ondragleave="CKD_sai(event,this)" ondrop="CKD_soltar(event,'+n+','+i+',this)">'+
       '<div class="c-num">'+num+'</div>'+
       '<div class="c-item" id="'+id+'_t">'+esc(l.crit)+'</div>'+
@@ -50813,7 +50829,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
       h+='<section class="ckd-topico'+(fechado?" fechado":"")+'" id="ckd_top_'+n+'" data-n="'+n+'">'+
         '<button type="button" class="ckd-top-cab" aria-expanded="'+(!fechado)+'" onclick="CKD_alternar('+n+')">'+CKD_SVG.seta+
         '<span class="tit">'+esc(tab.titulo)+'</span>'+
-        '<span class="meta"><span class="ckd-mini"><i style="width:'+pct+'%"></i></span>'+a.resp+'/'+a.itens+(a.nao?' · <em class="nao">'+a.nao+' não</em>':'')+(a.docs?' · '+a.docs+' doc.':'')+'</span></button>'+
+        '<span class="meta"><span class="ckd-mini"><i style="width:'+pct+'%"></i></span>'+a.resp+'/'+a.itens+ckdMetaPend(a)+(a.docs?' · '+a.docs+' doc.':'')+'</span></button>'+
         '<div class="ckd-grade">'+CKD_CAB+corpo+'</div></section>';
     });
     host.innerHTML=algum ? h : '<div class="ckd-vazio">Nenhum item corresponde ao filtro'+(CKD.busca?' “'+esc(CKD.busca)+'”':'')+'.</div>';
@@ -73361,6 +73377,14 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    - DOCUMENTAL (item respondido "Não", tabela de pendências do Parecer): é resposta dada e vai assim no relatório,
      com justificativa. Mantém o vermelho de sempre (css/051) — de propósito NÃO entra no âmbar. */
 #panel-desp1-checklist .ckd-sum-it:not(.completo) .nb{ background:var(--pend-claro); color:var(--pend-texto); box-shadow:inset 0 0 0 1px var(--pend-fio); }
+/* 30/11/2026 (CTD 009-CP SPS-07): item sem resposta conta no tópico ("N sem resposta", ponto âmbar no atalho);
+   "Não" que NÃO vira pendência documental (ex.: 2.1 "está em condomínio?") é só resposta — cinza, sem vermelho. */
+#panel-desp1-checklist em.sem{ font-style:normal; font-weight:700; color:var(--pend-texto); }
+#panel-desp1-checklist .ckd-pulos button .pt.sem{ background:var(--pend); }
+#panel-desp1-checklist .ckd-legenda .pt.sem{ background:var(--pend); }
+#panel-desp1-checklist .ckd-item.r-nao.r-nao-ok{ box-shadow:inset 3px 0 0 #8795A5; }
+#panel-desp1-checklist .ckd-item.r-nao.r-nao-ok .c-num{ color:inherit; }
+#panel-desp1-checklist .ckd-item.r-nao-ok .ckd-ck.nao.on{ background:#5E6E80; border-color:#5E6E80; color:#fff; }
 
 /* ---------- demais etiquetas de pendência espalhadas ---------- */
 .sgc-chip.sgc-falta, .sgc-falta .sgc-chip, .sgc-chip.aud-pend{ background:var(--pend-claro); color:var(--pend-texto); }
@@ -75949,7 +75973,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
    SERVIDOR_RECOMENDADO .... versão do último server.js publicado; abaixo disto só avisa (versao.js --servidor atualiza). */
-window.APP_VERSAO = '2026.11.30-5';
+window.APP_VERSAO = '2026.11.30-6';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.11.27-3';
 (function(){
