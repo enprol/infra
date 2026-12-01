@@ -23409,6 +23409,50 @@ function AV_gerarDescSituacao(){
   function sgqCaixa(marcada, texto){ return '<div class="sgq-cx">'+(marcada ? "☑" : "☐")+' '+esc(texto)+(marcada ? ' <em>(deixar marcada)</em>' : ' <em>(desmarcar no SGPD)</em>')+'</div>'; }
   const COL_REED = [["nome","Benfeitoria"],["metodo","Método de Depreciação"],["vida","Vida Útil (anos)",1],["idade","Idade (anos)",1],["conserv","Conservação"],
     ["residual","Residual (%)",1],["depreciacao","Depreciação (%)",1],["resultante","Depreciação Resultante (%)",1],["reedicao","Custo de Reedição (R$)",1]];
+  /* 01/12/2026: memória de cálculo de cada custo no SGPD = Anexo "Orçamentos" do material técnico (tabelas do RGV citadas no
+     Código da Composição), com a folha de rosto — o mesmo PDF anexado à mão em 30/11 (orcamento_CTD-004-CP.pdf). Um arquivo serve todas as linhas. */
+  function memNome(){ let c = ""; try{ c = window.__CTDsuf ? window.__CTDsuf() : ""; }catch(e){} return "orcamento_" + String(c || "cadastro").trim().replace(/\s+/g, "-") + ".pdf"; }
+  function memDisponivel(){ try{ return !!(window.AVFTN_disponiveis && window.AVFTN_disponiveis().orc); }catch(e){ return false; } }
+  function memBarra(n, temOutro){
+    if(!n) return "";
+    const ok = memDisponivel();
+    return '<div class="sgq-mem"><div><b>Tabela de Custos/Memória de Cálculo</b> (anexo .pdf de cada custo no SGPD): ' +
+      (ok ? '<code>' + esc(memNome()) + '</code> — o Anexo Orçamentos do material técnico, com as tabelas do RGV citadas no Código da Composição. O mesmo arquivo serve todas as linhas.'
+          : '<span class="sgq-dif">sem benfeitorias com tabela do RGV: não há orçamento para gerar (anexe a memória à mão).</span>') +
+      (temOutro ? '<br><span class="sgq-dif">Método Outro: o SGPD pede também o Arquivo de Cálculo (.pdf) com a conta da depreciação.</span>' : '') + '</div>' +
+      (ok ? '<div class="sgq-mem-bt"><button type="button" class="vbtn vbtn-ghost vbtn-sm" data-memcalc="ver">👁 Ver</button>' +
+            '<button type="button" class="vbtn vbtn-sm" data-memcalc="baixar">⬇ Baixar PDF</button></div>' : '') + '</div>';
+  }
+  let memGerando = false;
+  async function memGerar(ver, bt){
+    if(memGerando) return;
+    if(!window.AVFTN_buildBytes || !window.AVFTN_folhaRosto || !window.PDFLib){ alert("O gerador do material técnico não está disponível nesta página."); return; }
+    memGerando = true;
+    const nome = memNome(), pv = ver && window.DOCS_previaJanela ? window.DOCS_previaJanela("Memória de cálculo (SGPD)", bt, function(){ return memGerar(false, bt); }) : null;
+    const rot = bt ? bt.textContent : ""; if(bt){ bt.disabled = true; bt.textContent = "Gerando…"; }
+    try{
+      const sel = {}; (window.AVFTN_anexosOrdem ? window.AVFTN_anexosOrdem() : []).forEach(function(a){ sel[a.k] = a.k === "orc"; });
+      const bytes = await window.AVFTN_buildBytes({ sel:sel, memorial:false, so:"orc" });
+      if(!bytes || !bytes.length) throw new Error("o anexo Orçamentos saiu vazio");
+      const out = await PDFLib.PDFDocument.create();
+      const partes = [window.AVFTN_folhaRosto([{ n:3, t:"DESP 3", itens:["Anexo I — Orçamentos"] }]), bytes];
+      for(let i = 0; i < partes.length; i++){
+        const src = await PDFLib.PDFDocument.load(partes[i], { ignoreEncryption:true });
+        (await out.copyPages(src, src.getPageIndices())).forEach(function(pg){ out.addPage(pg); });
+      }
+      const blob = new Blob([await out.save()], { type:"application/pdf" });
+      if(ver){ if(pv) pv.mostrar(blob); else window.open(URL.createObjectURL(blob), "_blank"); return; }
+      if(window.FS_salvar) await window.FS_salvar(blob, nome);
+      else { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 5000); }
+    }catch(e){
+      console.error("memória de cálculo (SGPD):", e);
+      if(pv) pv.falhar("Não foi possível gerar a memória de cálculo: " + (e && e.message || e)); else alert("Não foi possível gerar a memória de cálculo: " + (e && e.message || e));
+    }finally{ memGerando = false; if(bt){ bt.disabled = false; bt.textContent = rot; } }
+  }
+  document.addEventListener("click", function(ev){
+    const b = ev.target && ev.target.closest && ev.target.closest("[data-memcalc]");
+    if(b && b.closest("#av_sg")) memGerar(b.getAttribute("data-memcalc") === "ver", b);
+  });
   let sgqTimer = 0;
   window.BNF_sgpdQuadros = function(){
     clearTimeout(sgqTimer);
@@ -23416,23 +23460,27 @@ function AV_gerarDescSituacao(){
       const nr = document.getElementById("av_sg_bnr_quadros"), rp = document.getElementById("av_sg_br_quadros");
       if(!nr && !rp) return;
       const qn = sgQuadros(itensSgpd(["131","132"])), qr = sgQuadros(itensSgpd(["121","122","123","124"]));
+      const mem = memDisponivel() ? memNome() : "";                // o mesmo PDF vai em todas as linhas (Tabela de Custos/Memória de Cálculo)
+      [qn.custoPrincipal, qn.acessorias, qr.vb3, qr.vb4].forEach(function(lista){ lista.forEach(function(l){ l.mem = mem || "—"; }); });
       if(nr){
         let h = sgqCaixa(!qn.principais.length, "Não há benfeitorias principais a serem indenizadas") +
-          sgqCaixa(!qn.acessorias.length, "Não há benfeitorias acessórias, máquinas e equipamentos a serem indenizados");
+          sgqCaixa(!qn.acessorias.length, "Não há benfeitorias acessórias, máquinas e equipamentos a serem indenizados") +
+          memBarra(qn.principais.length + qn.acessorias.length, qn.vb1.concat(qn.vb2).some(function(l){ return l.metodo === "Outro"; }));
         h += sgqTabela("Benfeitorias incluídas (Adicionar Benfeitoria)", [["nome","Descrição"],["situacao","Situação"],["fonteArea","Fonte da Área"],
           ["areaPrivativa","Área Privativa (m²)",1],["areaComum","Área de Uso Comum (m²)",1],["areaTotal","Área Total (m²)",1]], qn.principais);
         h += sgqTabela("Benfeitoria principal — custo de reprodução", [["nome","Benfeitoria"],["padrao","Padrão"],["areaTotal","Área Total (m²)",1],["coeficiente","Coeficiente",1],
-          ["areaEquiv","Área Equivalente (m²)",1],["projeto","Projeto Padrão"],["fonte","Fonte do Projeto"],["custoUnit","Custo Unitário (R$/m²)",1],["bdi","B.D.I (%)",1],["custo","Custo de Reprodução (R$)",1]], qn.custoPrincipal);
+          ["areaEquiv","Área Equivalente (m²)",1],["projeto","Projeto Padrão"],["fonte","Fonte do Projeto"],["custoUnit","Custo Unitário (R$/m²)",1],["bdi","B.D.I (%)",1],["custo","Custo de Reprodução (R$)",1],["mem","Tabela de Custos/Memória de Cálculo"]], qn.custoPrincipal);
         h += sgqTabela("VB1 — benfeitoria principal, custo de reedição", COL_REED, qn.vb1, qn.tot.vb1);
         h += sgqTabela("Benfeitorias acessórias, máquinas e equipamentos — custo de reprodução", [["nome","Benfeitoria"],["situacao","Situação"],["qtd","Quantidade",1],["unidade","Unidade"],
-          ["vu","V.U. (R$/Unid)",1],["fonte","Fonte do V.U."],["codigo","Código da Composição"],["bdi","B.D.I (%)",1],["custo","Custo de Reprodução (R$)",1]], qn.acessorias);
+          ["vu","V.U. (R$/Unid)",1],["fonte","Fonte do V.U."],["codigo","Código da Composição"],["bdi","B.D.I (%)",1],["custo","Custo de Reprodução (R$)",1],["mem","Tabela de Custos/Memória de Cálculo"]], qn.acessorias);
         h += sgqTabela("VB2 — acessórias, máquinas e equipamentos, custo de reedição", COL_REED, qn.vb2, qn.tot.vb2);
         nr.innerHTML = h + sgqResumo(qn, ["vb1","vb2"], "13", qn.tot.vb1 + qn.tot.vb2);
       }
       if(rp){
-        const COL_R = [["nome","Benfeitoria"],["situacao","Situação"],["qtd","Quantidade",1],["unidade","Unidade"],["vu","V.U (R$/Unid)",1],["fonte","Fonte do V.U."],["codigo","Código da Composição"],["valor","Valor total (R$)",1]];
+        const COL_R = [["nome","Benfeitoria"],["situacao","Situação"],["qtd","Quantidade",1],["unidade","Unidade"],["vu","V.U (R$/Unid)",1],["fonte","Fonte do V.U."],["codigo","Código da Composição"],["mem","Memória de Cálculo"],["valor","Valor total (R$)",1]];
         let h = sgqCaixa(!qr.vb3.length, "Não há benfeitorias reprodutivas sem exploração econômica a serem indenizadas") +
-          sgqCaixa(!qr.vb4.length, "Não há benfeitorias reprodutivas com exploração econômica a serem indenizadas");
+          sgqCaixa(!qr.vb4.length, "Não há benfeitorias reprodutivas com exploração econômica a serem indenizadas") +
+          memBarra(qr.vb3.length + qr.vb4.length, false);
         h += sgqTabela("VB3 — reprodutivas sem exploração econômica", COL_R, qr.vb3, qr.tot.vb3);
         h += sgqTabela("VB4 — reprodutivas com exploração econômica", COL_R, qr.vb4, qr.tot.vb4);
         rp.innerHTML = h + sgqResumo(qr, ["vb3","vb4"], "12", qr.tot.vb3 + qr.tot.vb4);
@@ -75199,6 +75247,12 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
 #av_sg table.sgq td.sgq-rep{box-shadow:inset 3px 0 0 #e7a33a; background:#fdf6e6;}
 #av_sg table.sgq tr.sgq-just td{font-size:11.5px; color:#5a6b7c; background:#fafbfc;}
 #av_sg table.sgq tfoot td{font-weight:800; text-align:right; padding:5px 7px; background:#f7fafd;}
+#av_sg .sgq-mem{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 14px; margin:10px 0 4px; padding:8px 10px;
+  border:1px solid #d3dbe4; border-left:3px solid var(--azul-esc, #0e3a66); border-radius:6px; background:#f7fafd; font-size:12px; color:var(--texto, #243447); text-align:left;}
+#av_sg .sgq-mem > div:first-child{flex:1 1 320px;}
+#av_sg .sgq-mem code{font-size:11.5px; background:#eef2f6; padding:1px 5px; border-radius:4px;}
+#av_sg .sgq-mem .sgq-dif{color:#9a6500;}
+#av_sg .sgq-mem-bt{display:flex; gap:6px;}
 #av_sg .sgq-resumo{display:flex; flex-wrap:wrap; gap:4px 18px; font-size:12px; color:var(--label, #5a6b7c); margin-top:8px;}
 #av_sg .sgq-resumo b{color:var(--azul-esc, #0e3a66);}
 #av_sg .sgq-resumo .sgq-dif{color:#9a6500;}
@@ -76633,7 +76687,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
    SERVIDOR_RECOMENDADO .... versão do último server.js publicado; abaixo disto só avisa (versao.js --servidor atualiza). */
-window.APP_VERSAO = '2026.12.01-6';
+window.APP_VERSAO = '2026.12.01-7';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.01-4';
 (function(){
