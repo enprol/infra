@@ -46816,12 +46816,16 @@ function AV_gerarDescSituacao(){
       });
     });
     document.querySelectorAll("#panel-desp1-vist .doc-tipo-sel").forEach(sel=>{
-      sel.addEventListener("change",function(){
+      sel.addEventListener("change",function(ev){
         var inp=document.getElementById(this.dataset.target); if(!inp) return;
         var isCNPJ=this.value==="cnpj";
         inp.dataset.docTipo=this.value;
         inp.maxLength=isCNPJ?18:14;
         inp.placeholder=isCNPJ?"00.000.000/0000-00":"000.000.000-00";
+        // 01/12/2026 (Fernando, SPS-07 CTD 005-CP): ao abrir o cadastro os campos são repostos na ordem gravada, com "change";
+        // quando o CPF/CNPJ (fb_*_cpf_tipo) vinha DEPOIS do número, este handler apagava o CPF recém-reposto (1.3 e 1.3.2).
+        // Só apaga quando o usuário troca o tipo na tela.
+        if(window.__CAD_RESTAURANDO || !(ev && ev.isTrusted)) return;
         inp.value="";
       });
     });
@@ -70246,6 +70250,15 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
       }
       travar(d, esp);
     });
+    // 01/12/2026 (SPS-07 CTD 005-CP): o seletor CPF/CNPJ apagava o fb_cpf ao abrir (js/119) e o espelho ficou vazio no arquivo.
+    // Espelho vazio com o Espólio preenchido → recopia sozinho (automação: CAD_automatico, não vira conflito).
+    if(esp && !window.__CAD_RESTAURANDO){
+      var faltam = ESP.filter(function(p){ var d = G(p[1]); return d && !String(d.value || "").trim() && gv(p[0]); });
+      if(faltam.length){
+        var f = function(){ faltam.forEach(function(p){ por(G(p[1]), gv(p[0])); }); };
+        if(window.CAD_automatico) window.CAD_automatico(f); else f();
+      }
+    }
     // 25/11/2026 (Fernando): no Espólio a linha Nome / RG / CPF repetia o Espólio de / RG / CPF → some (os valores continuam
     // sendo copiados, os relatórios leem fb_nome). Se o Nome gravado for diferente do Espólio de, a linha fica à vista.
     var row = G("fb_13_nome_row");
@@ -76158,7 +76171,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
    SERVIDOR_RECOMENDADO .... versão do último server.js publicado; abaixo disto só avisa (versao.js --servidor atualiza). */
-window.APP_VERSAO = '2026.12.01-1';
+window.APP_VERSAO = '2026.12.01-2';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.01-1';
 (function(){
