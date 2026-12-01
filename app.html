@@ -23128,6 +23128,13 @@ function AV_gerarDescSituacao(){
      (só a exibição sai com 2 casas). Heidecke: K = C(estado). Ross-Heidecke: x = idade/vida, α = ½(x + x²), K = α + (1 − α)·C.
      Outro: K = depreciação digitada. O SGPD ignora o Residual (%) em todos os métodos e não valida nada no diálogo;
      aqui a conta sai na hora e os erros aparecem antes de lançar. */
+  // 01/12/2026 (Fernando): grau BAIXO de vulnerabilidade confirmado no Relatório Socioeconômico → o padrão das não reprodutivas
+  // é "Sem depreciação" com a justificativa do grau baixo, qualquer que seja o fator da linha. Sem grau baixo, vale o fator.
+  const SG_JUSTIF_BAIXA = "Conforme relatório socioeconômico, o(a) proprietário(a) apresenta grau baixo de vulnerabilidade social; as benfeitorias foram avaliadas pelo custo de reprodução, sem aplicação de depreciação.";
+  function sgDepAuto(sgf, grau){
+    if(grau === 1) return { metodo:"Sem depreciação", depreciacao:"", justificativa:SG_JUSTIF_BAIXA };
+    return { metodo: sgf < 1 ? "Outro" : "Sem depreciação", depreciacao: sgf < 1 ? String(Math.round((1 - sgf) * 10000) / 100).replace(".", ",") : "" };
+  }
   const SG_HEIDECKE = [0, 0.0032, 0.0252, 0.0809, 0.181, 0.332, 0.526, 0.752, 1];   // C por estado: 1,0 · 1,5 · … · 5,0
   const SG_LIMITES = { nome:50, unidade:20, codigo:15, outraFonte:30, outraFonteArea:40, outroProjeto:40, justificativa:200 };
   const SG_ROTULOS = { nome:"Benfeitoria", unidade:"Unidade", codigo:"Código da Composição", outraFonte:"Outra fonte",
@@ -23343,6 +23350,8 @@ function AV_gerarDescSituacao(){
     const formas = ["Tab. " + m[1] + (pg ? ", p. " + pg : ""), "Tab." + m[1] + (pg ? ", p." + pg : ""), "Tab." + m[1] + (pg ? ",p." + pg : "")];
     return formas.find(function(f){ return f.length <= 15; }) || formas[2];
   }
+  // grau de vulnerabilidade do Relatório Socioeconômico (0 ausência, 1 baixa, 2 moderada, 3 alta; o confirmado na Conclusão, senão a Tabela 1)
+  function grauVuln(){ try{ return typeof window.REL_grauFaixa === "function" ? window.REL_grauFaixa() : null; }catch(e){ return null; } }
   function fatorDep(tr){ const f = brnum(tr.querySelector(".bnf-dep")?.value); return isFinite(f) && f > 0 ? f : 1; }
   // valores que vêm da linha (não ficam no dataset, a não ser que o usuário os sobrescreva)
   function automaticos(tr, tipo, compartUsr){
@@ -23358,8 +23367,7 @@ function AV_gerarDescSituacao(){
     }
     if(tipo !== "reprodutiva"){
       const sgf = a.compart ? Math.min(1, f * 2) : f;    // a metade da compartilhada vai no V.U., não na depreciação (0,5 → sem depreciação)
-      a.metodo = sgf < 1 ? "Outro" : "Sem depreciação";
-      a.depreciacao = sgf < 1 ? String(Math.round((1 - sgf) * 10000) / 100).replace(".", ",") : "";
+      Object.assign(a, sgDepAuto(sgf, grauVuln()));
     }
     if(tipo === "principal") a.areaPrivativa = tr.querySelector(".bnf-qtd")?.value || "";
     if(tipo === "reprodutiva"){                                         // o SGPD só tem Qtd × V.U.: o fator entra no V.U.
@@ -48866,7 +48874,8 @@ window.UFOTO_rodapeHTML=rodapeHTML;
   }
   window.REL_infoGrau=infoGrau;
   window.REL_grauConfirmado=function(){ return faixaConf()!==null; };
-  window.REL_confirmarGrau=function(){ aplicarGrauTextos(); try{ REL_gerarTexto("conclusao"); }catch(e){} try{ if(window.CAD_marcarSujo) window.CAD_marcarSujo(); }catch(e){} };
+  window.REL_grauFaixa=faixaFinal;   // 01/12/2026: js/105 (grau baixo → benfeitorias "Sem depreciação" no SGPD)
+  window.REL_confirmarGrau=function(){ aplicarGrauTextos(); try{ REL_gerarTexto("conclusao"); }catch(e){} try{ if(window.BNF_sgpdQuadros) window.BNF_sgpdQuadros(); }catch(e){} try{ if(window.CAD_marcarSujo) window.CAD_marcarSujo(); }catch(e){} };
   // Sem o grau confirmado na Conclusão o relatório não sai (PDF e Word, inclusive pela janela de saída e em lote).
   // Gerado direto: alerta e leva ao campo. Pedido com {retornar:true} (janela de saída, Baixar conjunto, lotes): devolve null
   // com um aviso que não trava a tela (alert pararia as rotinas em lote). A passagem de medição do Word ({medir:true}) segue.
@@ -76687,7 +76696,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
    SERVIDOR_RECOMENDADO .... versão do último server.js publicado; abaixo disto só avisa (versao.js --servidor atualiza). */
-window.APP_VERSAO = '2026.12.01-7';
+window.APP_VERSAO = '2026.12.01-8';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.01-4';
 (function(){
