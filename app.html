@@ -38339,7 +38339,8 @@ function AV_gerarDescSituacao(){
   var CHAVE_MIN = 35;
   /* 25/11/2026 (Fernando): com o "Quadro de áreas do imóvel" ligado no Carimbo (extras.quadro_areas), o pé da coluna guarda
      a altura dele, embaixo da tabela de coordenadas. resPe() no lugar da antiga constante RES_PE = 6. */
-  function quadroPlanta(){ try{ return (extras().quadro_areas && window.AREAS_quadro) ? window.AREAS_quadro(true) : null; }catch(e){ return null; } }
+  // 01/12/2026: no Alargamento o carimbo usa a conta simples (total − abrangida); o quadro da geometria da faixa não sai na planta
+  function quadroPlanta(){ try{ return (extras().quadro_areas && window.AREAS_quadro && !carimboAlarg()) ? window.AREAS_quadro(true) : null; }catch(e){ return null; } }
   function altQuadroPlanta(q){ return q ? 4.6 + ALT_CAB + q.linhas.length*3.6 + 3 : 0; }
   function resPe(){ return 6 + altQuadroPlanta(quadroPlanta()); }
   function chaveHmax(){ return Math.max(CHAVE_MIN, Math.min(TAB.h - 72.8, TAB.h*.42)); }
@@ -39522,8 +39523,56 @@ function AV_gerarDescSituacao(){
   }
   function autoCarimbo(c){
     var ap = areasParcela006(c);
+    if(carimboAlarg()){
+      var al = areasAlarg(c);
+      return { trecho:trechoAuto(c), segmento:segmentoAuto(), area_total_prop:al.totTxt, area_total_fonte:al.fonte,
+               area_total_desap:br(totalDesapHa(), 4) + " ha", area_remanescente:al.remTxt, parcela_006:ap.parc, rem_006:ap.rem };
+    }
     return { trecho:trechoAuto(c), segmento:segmentoAuto(), area_total_prop:haTxt(c.areaTotal),
              area_total_desap:br(totalDesapHa(), 4) + " ha", area_remanescente:remPropAuto(c), parcela_006:ap.parc, rem_006:ap.rem };
+  }
+  /* 01/12/2026 (Fernando): carimbo do ALARGAMENTO (hoje quase todo o SPS-07). O cliente quer a área registrada à frente e
+     uma conta simples, sem a geometria da faixa do projeto: Área total da propriedade (registrada na Técnica 1.4; sem ela, a
+     ocupada) − Área abrangida pelo projeto (soma dos KML) = Área remanescente. Vale quando alguma área da Técnica › Áreas de
+     Locação é do tipo "Alargamento" e o modelo é o padrão. */
+  function carimboAlarg(){
+    if(modeloCarimbo() !== "padrao") return false;
+    var A = window.REL_getAreas ? window.REL_getAreas() : [];
+    return (A || []).some(function(a){ return a && typeof a === "object" && a.tipo === "Alargamento"; });
+  }
+  function areasAlarg(c){
+    var ex = extras(), fonte = "registrada", tot = numBr(ex.area_total_prop || c.areaTotal);
+    if(!(tot > 0)){ tot = numBr(gv("fb_area_ocupada")); fonte = "ocupada"; }
+    if(!(tot > 0)) return { totTxt:"", remTxt:"", fonte:"" };
+    var abr = numBr(ex.area_total_desap); if(!(abr > 0)) abr = totalDesapHa();
+    var t4 = Math.round(tot*1e4)/1e4, d4 = Math.round(abr*1e4)/1e4;
+    return { totTxt:br(t4, 4) + " ha", remTxt:br(Math.round((t4 - d4)*1e4)/1e4, 4) + " ha", fonte:fonte };
+  }
+  /* faixa de áreas do carimbo no Alargamento. Com mais de um polígono, a prancha de cada área mostra a dela (identificada) e a
+     total; a planta geral e o cadastro de polígono único, um campo só de área abrangida pelo projeto. */
+  function carimboAlargLinha(c, ex, geralC, totDesap, perimTxt){
+    var al = areasAlarg(c), rem = ex.area_remanescente || al.remTxt;
+    var porArea = !geralC && ANEIS.length > 1 && aneisUtm().length > 1;
+    if(porArea){
+      var n = numArea(anelAtivo());
+      return [
+        { f:.20, l:"Área Total da\nPropriedade:", v:al.totTxt },
+        { f:.20, l:"Área Abrangida pelo\nProjeto (Área " + (n < 10 ? "0" : "") + n + "):", v:br(G.area_ha, 4) + " ha" },
+        { f:.20, l:"Área Abrangida pelo\nProjeto Total:", v:totDesap },
+        { f:.20, l:"Área Remanescente:", v:rem },
+        { f:.20, l:"Perímetro:", v:perimTxt } ];
+    }
+    return [
+      { f:.26, l:"Área Total da\nPropriedade:", v:al.totTxt },
+      { f:.26, l:"Área Abrangida pelo\nProjeto:", v:totDesap },
+      { f:.26, l:"Área Remanescente:", v:rem },
+      { f:.22, l:"Perímetro:", v:perimTxt } ];
+  }
+  // 01/12/2026 (Fernando): a célula da matrícula leva também o Livro / folha da Ficha (1.4); "Não possui" repetido sai uma vez só
+  function matriculaLivro(c){
+    var m = String(c.matricula || "").trim(), l = String(gv("fb_cart_livro") || "").trim();
+    if(!l || /^[-–—]+$/.test(l) || l.toLowerCase() === m.toLowerCase()) return m;
+    return m ? (m + " — " + l) : l;
   }
   function desenharCarimbo(P, T, c, ex, lim, op, pg){ CAMDXF(P, "ENP_CARIMBO");
     pg = pg || { n:1, total:1 };
@@ -39693,7 +39742,7 @@ function AV_gerarDescSituacao(){
         { f:.17, l:"Área Total da Propriedade\nParcela/Lote:", v:ex.area_parcela || ap6.parc },
         { f:.16, l:"Área a Desapropriar:\n" + (geralC ? "Planta geral" : "Parcela/Lote:"), v:aDesap },
         { f:.19, l:"Área Remanescente da\nPropriedade Parcela/Lote:", v:ex.area_remanescente || ap6.rem },
-        { f:.12, l:"Perímetro:", v:perimTxt } ] : [
+        { f:.12, l:"Perímetro:", v:perimTxt } ] : carimboAlarg() ? carimboAlargLinha(c, ex, geralC, totDesap, perimTxt) : [
         // 03/11/2026 (Fernando): ordem do modelo padrão — registrada, ocupada, remanescente da propriedade, a desapropriar, total a desapropriar, perímetro
         { f:.18, l:"Área Total da Propriedade\n(registrada):", v:areaProp },
         { f:.18, l:"Área Total da Propriedade\n(ocupada):", v:haTxt(gv("fb_area_ocupada")) },
@@ -39718,7 +39767,7 @@ function AV_gerarDescSituacao(){
         { f:.42, dupla:[ { l:"Propriedade:", v:c.denominacao || "" },
                          c.ocupante ? { lado:[ { l:"Proprietário(a):", v:c.proprietario, quebra:true }, { l:"Posseiro(a):", v:c.ocupante, quebra:true } ] }
                                     : { l:c.posseiro ? "Posseiro(a):" : "Expropriado(a):", v:c.posseiro || c.expropriado || "" } ] },
-        { f:.11, l:"Matrícula:", v:c.matricula || "", quebra:true, maxLin:3 },   // 03/11/2026: matrícula longa quebra em até 3 linhas (antes saía cortada)
+        { f:.11, l:"Matrícula /\nLivro-Folha:", v:matriculaLivro(c), quebra:true, maxLin:3 },   // 03/11/2026: matrícula longa quebra em até 3 linhas (antes saía cortada)
         { f:.20, l:"Datum:", v:"SIRGAS 2000 UTM " + G.fuso + "S" },
         { f:.09, l:"Escala:", v:"1/" + br(T.esc,0) },
         { f:.09, l:"Data:", v:dataImp },
@@ -40733,6 +40782,14 @@ function AV_gerarDescSituacao(){
       carCel("trecho", "Trecho", au.trecho, "vem do SPS (lote) da Assistência Social", { larga:true }) +
       carCel("segmento", "Segmento", au.segmento, "KM calculado no eixo a partir do KML", { obrig:true, aviso:(!ex.segmento && !au.segmento) ? "Sem KM no eixo (SPS sem estacas do projeto revisado): digite o segmento." : "" }) +
       carFixo("Município / UF", mun) + carFixo("Processo", "CTD-" + (c.ctd || "") + " · SPS-" + (c.lote || ""), "DO CADASTRO") + '</div></section>';
+    if(mod === "padrao" && carimboAlarg()){
+      // 01/12/2026: Alargamento — área total (registrada; sem ela, a ocupada) − abrangida pelo projeto = remanescente
+      h += '<section class="car-bloco"><header><i>03</i> Áreas <small>ha · Alargamento: conta simples</small></header><div class="car-grade">' +
+        carCel("area_total_prop", "Área total da propriedade", au.area_total_prop, "Técnica › 1.4 (registrada; sem ela, a ocupada)", { obrig:true, aviso:(!ex.area_total_prop && !au.area_total_prop) ? "Sem área registrada nem ocupada na Técnica (1.4): o carimbo sai sem a área total e sem a remanescente." : (au.area_total_fonte === "ocupada" && !ex.area_total_prop ? "Sem área registrada: vale a área ocupada." : "") }) +
+        carCel("area_total_desap", "Área abrangida pelo projeto (total)", au.area_total_desap, "somada do(s) KML da área abrangida pelo projeto") +
+        carCel("area_remanescente", "Área remanescente", au.area_remanescente, "área total − área abrangida pelo projeto") +
+        '</div></section>';
+    } else {
     h += '<section class="car-bloco"><header><i>03</i> Áreas <small>ha</small></header><div class="car-grade">' +
       carCel("area_total_prop", "Área total da propriedade (matrícula)", au.area_total_prop, "Técnica › 1.4 Propriedade", { obrig:true, aviso:(!ex.area_total_prop && !au.area_total_prop) ? "Área total não preenchida na Técnica (1.4): o carimbo sai sem ela e sem a remanescente." : "" }) +
       carCel("area_total_desap", "Área total abrangida pelo projeto", au.area_total_desap, "somada do(s) KML da área abrangida pelo projeto");
@@ -40743,6 +40800,7 @@ function AV_gerarDescSituacao(){
       h += carCel("area_rem_desap", "Área remanescente a desapropriar", "0,0000 ha", "descreva se houver") + carCel("area_remanescente", "Área remanescente da propriedade", au.area_remanescente, "KML da área total − faixa de domínio do projeto");
     }
     h += '</div></section>';
+    }
     h += '<section class="car-bloco"><header><i>04</i> Responsáveis e controle</header><div class="car-grade">' +
       '<div class="car-cel' + (vd ? " is-man" : "") + '" data-k="desenhista"><label for="car_desenhista">Desenhista <span class="car-tag t-man">ASSINA</span></label><select id="car_desenhista" onchange="MDP_carEdit(\'desenhista\',this)"><option value="">— selecione —</option>' +
         nomes.map(function(n){ return '<option value="' + esc(n) + '"' + (n === vd ? " selected" : "") + '>' + esc(n) + '</option>'; }).join("") +
@@ -41961,9 +42019,15 @@ function AV_gerarDescSituacao(){
     var aviso = function(msg){ return '<p class="hint-inline" style="flex:1 1 100%;margin:-4px 0 4px;color:#b3141b;font-weight:600">⚠ ' + esc(msg) + '</p>'; };
     h += inputEx("segmento", "Segmento", ph(au.segmento, "KM calculado no eixo a partir do KML"));
     if(G && !(ex0.segmento) && !au.segmento) h += aviso("Sem KM no eixo: este SPS não tem estacas do projeto revisado — o Segmento sairá em branco; digite-o aqui.");
-    h += inputEx("area_total_prop", "Área total da propriedade (matrícula)", ph(au.area_total_prop, "Técnica › 1.4 Propriedade"));
-    if(G && !(ex0.area_total_prop) && !au.area_total_prop) h += aviso("A área total do imóvel não está preenchida na Técnica (1.4 Propriedade): o carimbo sai sem ela e sem a área remanescente.");
-    if(mod === "sps04_006"){
+    var alg = mod === "padrao" && carimboAlarg();
+    h += inputEx("area_total_prop", alg ? "Área total da propriedade" : "Área total da propriedade (matrícula)", ph(au.area_total_prop, alg ? "Técnica › 1.4 (registrada; sem ela, a ocupada)" : "Técnica › 1.4 Propriedade"));
+    if(alg){
+      if(G && !(ex0.area_total_prop) && !au.area_total_prop) h += aviso("Sem área registrada nem ocupada na Técnica (1.4): o carimbo sai sem a área total e sem a remanescente.");
+      h += inputEx("area_remanescente", "Área remanescente", ph(au.area_remanescente, "área total − área abrangida pelo projeto"));
+    }
+    else if(G && !(ex0.area_total_prop) && !au.area_total_prop) h += aviso("A área total do imóvel não está preenchida na Técnica (1.4 Propriedade): o carimbo sai sem ela e sem a área remanescente.");
+    if(alg){ /* Alargamento: só área total e remanescente (acima) */ }
+    else if(mod === "sps04_006"){
       h += inputEx("area_parcela", "Área total da propriedade (parcela/lote)", ph(au.parcela_006, "remanescente + área abrangida pelo projeto"));
       h += inputEx("area_remanescente", "Área remanescente da propriedade (parcela/lote)", ph(au.rem_006, "área ocupada − sobreposição SIGEF + áreas vazias (mapas da DESP 2)"));
     } else {
@@ -76174,7 +76238,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
    SERVIDOR_RECOMENDADO .... versão do último server.js publicado; abaixo disto só avisa (versao.js --servidor atualiza). */
-window.APP_VERSAO = '2026.12.01-4';
+window.APP_VERSAO = '2026.12.01-5';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.01-4';
 (function(){
