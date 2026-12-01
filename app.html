@@ -8461,6 +8461,24 @@ RGV - Relatório Genérico de Valores - FIOL - Lote-5F - 4ª Revisão (SEI/MT n�
     <p class="av-sg-nota">Área total e a desapropriar, tipo de tratamento, fórmula RMA, variáveis e intervalo de confiança saem da avaliação abaixo.</p>
   </div>
 
+  <!-- 01/12/2026: Benfeitorias do laudo (SGPD, seções 11 e 12) nos quadros do SGPD (docs/sgpd/benfeitorias-campos.md).
+       Os quadros são montados por js/105 (BNF_sgpdQuadros) a partir dos itens 12/13 da Técnica e do "▸ SGPD" de cada linha. -->
+  <h2 class="vsec acc" onclick="FV_toggleSec(this)"><span>Benfeitorias não reprodutivas (laudo SGPD)</span><span class="acc-chevron">▾</span></h2>
+  <div class="vcard">
+    <p class="av-sg-nota">Como o SGPD mostra a aba, com as contas já feitas. Vem das benfeitorias da aba Técnica (item 13); cada linha se ajusta no "▸ SGPD" dela. Clique numa célula para copiar o valor.</p>
+    <div id="av_sg_bnr_quadros" class="sgq-box"></div>
+    <div class="vfield grow"><label for="av_sg_bnr_info">Informações complementares sobre as benfeitorias não reprodutivas <span class="hint-auto"> limite não visto no SGPD; 1500 como nas reprodutivas</span></label>
+      <textarea id="av_sg_bnr_info" rows="3" maxlength="1500"></textarea></div>
+  </div>
+
+  <h2 class="vsec acc" onclick="FV_toggleSec(this)"><span>Benfeitorias reprodutivas (laudo SGPD)</span><span class="acc-chevron">▾</span></h2>
+  <div class="vcard">
+    <p class="av-sg-nota">Vem do item 12 da aba Técnica; a seção (VB3 sem / VB4 com exploração econômica) se escolhe no "▸ SGPD" de cada linha. Clique numa célula para copiar o valor.</p>
+    <div id="av_sg_br_quadros" class="sgq-box"></div>
+    <div class="vfield grow"><label for="av_sg_br_info">Informações complementares referentes ao cálculo do valor das benfeitorias reprodutivas <span class="hint-auto"> até 1500 caracteres</span></label>
+      <textarea id="av_sg_br_info" rows="3" maxlength="1500"></textarea></div>
+  </div>
+
   <!-- 22/10/2026: Resultado da Avaliação do laudo (SGPD, seções 13 e 14). Metodologias com o texto exato do SGPD (spec §6);
        padrão do FTN visto no CTD-001: comparativo direto III/precisão II, evolutivo III, quantificação de custo III; FC 1,00.
        Os valores (VT, VB1–VB4, total, valor final) o SGPD calcula a partir das outras abas. -->
@@ -23104,6 +23122,192 @@ function AV_gerarDescSituacao(){
     RGV_PRINCIPAL: "RGV FTN SPS 3,4e5 (10443676)",      // texto do CTD-001 (custo da principal)
     RGV_ITEM: "RGV FTN SPS-3,4 E 5 (10443676)"          // texto do CTD-001 (acessórias e reprodutivas)
   };
+
+  /* ---------------- SGPD benfeitorias: contas (puras) — 01/12/2026, docs/sgpd/benfeitorias-campos.md
+     Fórmulas confirmadas gravando custos de teste no SGPD (CTD-002 lote 07): reedição = reprodução × (1 − K), K sem arredondar
+     (só a exibição sai com 2 casas). Heidecke: K = C(estado). Ross-Heidecke: x = idade/vida, α = ½(x + x²), K = α + (1 − α)·C.
+     Outro: K = depreciação digitada. O SGPD ignora o Residual (%) em todos os métodos e não valida nada no diálogo;
+     aqui a conta sai na hora e os erros aparecem antes de lançar. */
+  const SG_HEIDECKE = [0, 0.0032, 0.0252, 0.0809, 0.181, 0.332, 0.526, 0.752, 1];   // C por estado: 1,0 · 1,5 · … · 5,0
+  const SG_LIMITES = { nome:50, unidade:20, codigo:15, outraFonte:30, outraFonteArea:40, outroProjeto:40, justificativa:200 };
+  const SG_ROTULOS = { nome:"Benfeitoria", unidade:"Unidade", codigo:"Código da Composição", outraFonte:"Outra fonte",
+    outraFonteArea:"Outra Fonte (área)", outroProjeto:"Outro Projeto Referencial", justificativa:"Justificativa" };
+  function sgNum(s){ if(s == null || String(s).trim() === "") return NaN; return parseFloat(String(s).replace(/\./g, "").replace(",", ".")); }
+  function sgR2(n){ return Math.round(n * 100) / 100; }
+  function sgFmt(n){ return isFinite(n) ? sgR2(n).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".") : ""; }
+  // "2,5 – Entre regular e reparos simples" → 3 (posição na tabela de Heidecke); -1 se vazio
+  function sgConservIdx(v){
+    const m = /^\s*([1-5])[,.]([05])/.exec(String(v || ""));
+    if(!m) return -1;
+    const i = (Number(m[1]) - 1) * 2 + (m[2] === "5" ? 1 : 0);
+    return i <= 8 ? i : -1;
+  }
+  function sgAreaTotal(s){
+    const a = sgNum(s.areaPrivativa), c = sgNum(s.areaComum);
+    return isFinite(a) || isFinite(c) ? (isFinite(a) ? a : 0) + (isFinite(c) ? c : 0) : NaN;
+  }
+  // custo de reprodução como o SGPD monta. principal: área total × coeficiente × custo unitário; acessória: qtd × V.U.; ambos com B.D.I.
+  // reprodutiva: qtd × V.U. do SGPD (sem B.D.I nem reedição). linha = { qtd, vu } da linha do app.
+  function sgCustoReproducao(s, linha){
+    const bdi = sgNum(s.bdi), fb = 1 + (isFinite(bdi) ? bdi : 0) / 100;
+    if(s.tipo === "reprodutiva"){ const q = sgNum(linha.qtd), vu = sgNum(s.vuSgpd); return isFinite(q) && isFinite(vu) ? q * vu : NaN; }
+    if(s.tipo === "principal"){
+      const area = sgAreaTotal(s), coef = sgNum(s.coeficiente), vu = sgNum(linha.vu);
+      return isFinite(area) && isFinite(vu) ? area * (isFinite(coef) ? coef : 1) * vu * fb : NaN;
+    }
+    const q = sgNum(linha.qtd), vu = sgVuSgpd(s, linha);
+    return isFinite(q) && isFinite(vu) ? q * vu * fb : NaN;
+  }
+  // V.U. que vai ao SGPD na acessória: o da linha; na cerca compartilhada, a metade arredondada para cima no centavo (lançamento de 30/11)
+  function sgVuSgpd(s, linha){
+    const vu = sgNum(linha.vu);
+    return s.compart && isFinite(vu) ? Math.ceil(sgR2(vu * 100) / 2 - 1e-9) / 100 : vu;
+  }
+  /* Uma linha da Técnica por trecho (leader na planta); no SGPD, uma linha por tipo: soma as quantidades das linhas iguais
+     (mesmo tipo, código, V.U., unidade, situação, fonte, método, compartilhada ou não). Principal não junta (cada edificação é uma).
+     A compartilhada ganha " (compart.)" no nome. Cada grupo guarda as partes (quantidades de cada linha) para conferência. */
+  function sgAgrupar(itens){
+    const out = [], idx = {};
+    (itens || []).forEach(function(it){
+      const s = it.s, l = it.linha || {};
+      if(s.tipo === "principal"){ out.push(it); return; }
+      const chave = [s.tipo, s.secao || "", s.codigo, sgR2(sgNum(l.vu)), s.vuSgpd || "", String(s.unidade || "").toLowerCase(), s.situacao, !!s.excluir, s.fonte, s.outraFonte, s.mes, s.ano,
+        !!s.compart, s.metodo, s.depreciacao || "", s.conserv || "", s.vidaUtil || "", s.idade || "", s.bdi || ""].join("|");
+      const q = sgNum(l.qtd), t = isFinite(l.total) ? l.total : NaN;
+      if(idx[chave] == null){
+        const s2 = Object.assign({}, s);
+        if(s2.compart && !/\(compart\.?\)/i.test(s2.nome || "")) s2.nome = String(s2.nome || "").trim() + " (compart.)";
+        idx[chave] = out.length;
+        out.push({ s:s2, linha:{ qtd: isFinite(q) ? q : 0, vu:l.vu, total:t }, partes:[l.qtd] });
+      } else {
+        const g = out[idx[chave]];
+        g.linha.qtd += isFinite(q) ? q : 0;
+        g.linha.total = isFinite(g.linha.total) && isFinite(t) ? g.linha.total + t : NaN;
+        g.partes.push(l.qtd);
+        if(String(g.s.nome || "").length > 50 && String(s.nome || "").length <= 50 && s.nome) g.s.nome = s.compart && !/\(compart\.?\)/i.test(s.nome) ? s.nome + " (compart.)" : s.nome;
+      }
+    });
+    out.forEach(function(g){ if(g.partes) g.linha.qtd = String(Math.round(g.linha.qtd * 1e6) / 1e6).replace(".", ","); });   // sem arredondar: o aviso de 2 casas continua valendo
+    return out;
+  }
+  // { k (0–1, sem arredondar, null se falta dado), resultante (% com 2 casas), erros [], notas [] }
+  function sgDepreciacao(s){
+    const erros = [], notas = [], m = s.metodo || "Sem depreciação";
+    let k = null;
+    const pct = function(campo, rot){
+      const v = sgNum(s[campo]);
+      if(isFinite(v) && (v < 0 || v > 100)) erros.push(rot + " fora de 0 a 100 % (o SGPD aceita, mas a conta sai errada).");
+      return v;
+    };
+    if(m === "Sem depreciação"){
+      k = 0;
+      if(!String(s.justificativa || "").trim()) erros.push("Sem depreciação: o SGPD pede a Justificativa.");
+    } else {
+      const r = pct("residual", "Residual");
+      if(isFinite(r) && r !== 0) notas.push("O SGPD ignora o Residual (grava 0,00). Para considerá-lo, use o método Outro com a depreciação já com o residual: D = K × (1 − R).");
+      if(m === "Heidecke" || m === "Ross-Heidecke"){
+        const i = sgConservIdx(s.conserv), c = i < 0 ? null : SG_HEIDECKE[i];
+        if(i < 0) erros.push("Escolha o estado de conservação.");
+        if(m === "Heidecke") k = c;
+        else {
+          const vida = sgNum(s.vidaUtil), idade = sgNum(s.idade);
+          if(!(vida > 0)) erros.push("Informe a vida útil (maior que zero).");
+          if(!(idade >= 0)) erros.push("Informe a idade aparente.");
+          else if(vida > 0 && idade > vida) erros.push("Idade aparente maior que a vida útil (o SGPD aceita, mas a depreciação passa de 100 %).");
+          if(c != null && vida > 0 && idade >= 0){ const x = idade / vida, a = (x + x * x) / 2; k = a + (1 - a) * c; }
+        }
+      } else if(m === "Outro"){
+        const d = pct("depreciacao", "Depreciação");
+        if(!isFinite(d)) erros.push("Informe a depreciação (%)."); else k = d / 100;
+        notas.push("Método Outro: o SGPD pede o Arquivo de Cálculo (.pdf).");
+      }
+    }
+    return { k:k, resultante: k == null ? null : sgR2(k * 100), erros:erros, notas:notas };
+  }
+  // limites de caracteres do SGPD (só dos campos que o diálogo mostra para essa escolha)
+  function sgErrosLimite(s){
+    const usa = { nome:true, codigo: s.tipo !== "principal", unidade: s.tipo !== "principal",
+      outraFonte: s.fonte === "Outra", outraFonteArea: s.tipo === "principal" && s.fonteArea === "Outro",
+      outroProjeto: s.tipo === "principal" && s.projeto === "Outro: Especificar",
+      justificativa: s.tipo !== "reprodutiva" && (s.metodo || "Sem depreciação") === "Sem depreciação" };
+    const erros = [];
+    Object.keys(SG_LIMITES).forEach(function(k){
+      if(!usa[k]) return;
+      const n = String(s[k] == null ? "" : s[k]).length;
+      if(n > SG_LIMITES[k]) erros.push(SG_ROTULOS[k] + ": " + n + " caracteres; o SGPD aceita " + SG_LIMITES[k] + ".");
+      else if(!n && (k === "nome" || k === "outraFonte" || k === "outraFonteArea" || k === "outroProjeto" || (k === "unidade"))) erros.push(SG_ROTULOS[k] + ": vazio.");
+    });
+    if(s.tipo === "principal" && !/^\d{1,3}$/.test(String(s.pavimentos || ""))) erros.push("Pavimentos: só números, até 3 dígitos.");
+    return erros;
+  }
+  // tudo o que a linha mostra no painel SGPD. totalApp = total da linha no app (qtd × V.U. × fator), para comparar.
+  function sgResumo(s, linha, totalApp){
+    const custo = sgCustoReproducao(s, linha), erros = sgErrosLimite(s), notas = [];
+    const qn = sgNum(linha.qtd);
+    if(s.tipo !== "principal" && isFinite(qn) && Math.abs(qn * 100 - Math.round(qn * 100)) > 1e-6)
+      erros.push("Quantidade " + String(linha.qtd) + ": o SGPD só aceita 2 casas (" + sgFmt(qn) + "). Use uma unidade menor (ex.: m² em vez de ha).");
+    let dep = null, reedicao = NaN;
+    if(s.tipo !== "reprodutiva"){
+      dep = sgDepreciacao(s);
+      erros.push.apply(erros, dep.erros); notas.push.apply(notas, dep.notas);
+      if(dep.k != null && isFinite(custo)) reedicao = sgR2(custo * (1 - dep.k));
+    }
+    const valorSgpd = s.tipo === "reprodutiva" ? (isFinite(custo) ? sgR2(custo) : NaN) : reedicao;
+    if(isFinite(valorSgpd) && isFinite(totalApp) && Math.abs(valorSgpd - totalApp) > Math.max(0.05, Math.abs(totalApp) * 0.001))
+      notas.push("No SGPD esta linha dá R$ " + sgFmt(valorSgpd) + "; no total do app, R$ " + sgFmt(totalApp) + ".");
+    return { custo: isFinite(custo) ? sgR2(custo) : NaN, dep:dep, reedicao:reedicao, valorSgpd:valorSgpd, erros:erros, notas:notas };
+  }
+  /* Quadros como o SGPD mostra nas abas do laudo (benfeitorias-campos.md §11 e §12). itens = [{ s, linha:{qtd,vu,total} }].
+     A fonte sai como no SGPD: "Outra - <texto> (OCT/2025)" (mês em inglês, como o SGPD grava). "Excluir do valor final" não soma. */
+  const SG_MES_EN = { JAN:"JAN", FEV:"FEB", MAR:"MAR", ABR:"APR", MAI:"MAY", JUN:"JUN", JUL:"JUL", AGO:"AUG", SET:"SEP", OUT:"OCT", NOV:"NOV", DEZ:"DEC" };
+  function sgFonteTxt(s){
+    const db = (SG_MES_EN[s.mes] || s.mes || "") + "/" + (s.ano || "");
+    return (s.fonte === "Outra" ? "Outra - " + (s.outraFonte || "") : (s.fonte || "")) + " (" + db + ")";
+  }
+  function sgQuadros(itens){
+    const q = { principais:[], custoPrincipal:[], vb1:[], acessorias:[], vb2:[], vb3:[], vb4:[], tot:{ vb1:0, vb2:0, vb3:0, vb4:0 }, erros:0 };
+    const reed = function(s, r){
+      const m = s.metodo || "Sem depreciação", sem = m === "Sem depreciação", ross = m === "Ross-Heidecke", hei = ross || m === "Heidecke";
+      return { nome:s.nome, excluir:!!s.excluir, metodo:m, vida: ross ? sgFmt(sgNum(s.vidaUtil)) : "", idade: ross ? sgFmt(sgNum(s.idade)) : "",
+        conserv: hei ? String(s.conserv || "").split(/\s*[–-]\s*/)[0] : "", residual: sem ? "100,00" : "0,00",   // o SGPD grava assim (residual ignorado)
+        depreciacao: m === "Outro" ? sgFmt(sgNum(s.depreciacao)) : "", resultante: r.dep && r.dep.resultante != null ? sgFmt(r.dep.resultante) : "",
+        reedicao: sgFmt(r.reedicao), justificativa: sem ? (s.justificativa || "") : "" };
+    };
+    sgAgrupar(itens).forEach(function(it){
+      const partes = it.partes && it.partes.length > 1 ? it.partes.join(" + ") : "";
+      const s = it.s, l = it.linha || {}, r = sgResumo(s, l, l.total);
+      q.erros += r.erros.length;
+      const soma = !s.excluir && isFinite(r.valorSgpd) ? r.valorSgpd : 0;
+      if(s.tipo === "principal"){
+        const area = sgAreaTotal(s), coef = sgNum(s.coeficiente);
+        q.principais.push({ nome:s.nome, excluir:!!s.excluir, situacao:s.situacao, fonteArea: s.fonteArea === "Outro" ? "Outro - " + (s.outraFonteArea || "") : s.fonteArea,
+          areaPrivativa:sgFmt(sgNum(s.areaPrivativa)), areaComum:sgFmt(sgNum(s.areaComum)), areaTotal:sgFmt(area) });
+        q.custoPrincipal.push({ nome:s.nome, padrao:s.padrao || "", areaTotal:sgFmt(area), coeficiente:sgFmt(coef),
+          areaEquiv: sgFmt(area * (isFinite(coef) ? coef : 1)), projeto: s.projeto === "Outro: Especificar" ? "Outro - " + (s.outroProjeto || "") : s.projeto,
+          fonte:sgFonteTxt(s), custoUnit:sgFmt(sgNum(l.vu)), bdi:sgFmt(sgNum(s.bdi) || 0), custo:sgFmt(r.custo) });
+        q.vb1.push(reed(s, r)); q.tot.vb1 += soma;
+      } else if(s.tipo === "acessoria"){
+        q.acessorias.push({ nome:s.nome, excluir:!!s.excluir, situacao:s.situacao, qtd:sgFmt(sgNum(l.qtd)), unidade:s.unidade, vu:sgFmt(sgVuSgpd(s, l)), partes:partes, compart:!!s.compart,
+          fonte:sgFonteTxt(s), codigo:s.codigo, bdi:sgFmt(sgNum(s.bdi) || 0), custo:sgFmt(r.custo) });
+        q.vb2.push(reed(s, r)); q.tot.vb2 += soma;
+      } else {
+        const lin = { nome:s.nome, excluir:!!s.excluir, situacao:s.situacao, qtd:sgFmt(sgNum(l.qtd)), unidade:s.unidade, vu:sgFmt(sgNum(s.vuSgpd)), partes:partes,
+          fonte:sgFonteTxt(s), codigo:s.codigo, valor:sgFmt(r.valorSgpd) };
+        if(s.secao === "VB3"){ q.vb3.push(lin); q.tot.vb3 += soma; } else { q.vb4.push(lin); q.tot.vb4 += soma; }
+      }
+    });
+    // o SGPD não aceita dois custos com o mesmo nome na mesma aba (rodada 30/11)
+    const vistos = {};
+    [q.principais, q.acessorias, q.vb3, q.vb4].forEach(function(lista){ lista.forEach(function(l){ const k = String(l.nome || "").trim().toLowerCase(); vistos[k] = (vistos[k] || 0) + 1; }); });
+    q.repetidos = Object.keys(vistos).filter(function(k){ return k && vistos[k] > 1; });
+    [q.principais, q.acessorias, q.vb3, q.vb4, q.vb1, q.vb2].forEach(function(lista){ lista.forEach(function(l){ if(q.repetidos.indexOf(String(l.nome || "").trim().toLowerCase()) >= 0) l.repetido = true; }); });
+    q.erros += [q.principais, q.acessorias, q.vb3, q.vb4].reduce(function(n, lista){ return n + lista.filter(function(l){ return l.repetido; }).length; }, 0);
+    Object.keys(q.tot).forEach(function(k){ q.tot[k] = sgR2(q.tot[k]); });
+    q.tot.total = sgR2(q.tot.vb1 + q.tot.vb2 + q.tot.vb3 + q.tot.vb4);
+    return q;
+  }
+  /* ---------------- SGPD benfeitorias: fim das contas */
+
   function tipoDe(grupo){ return grupo === "131" ? "principal" : grupo === "132" ? "acessoria" : "reprodutiva"; }
   function padroes(tipo){
     // RGV-2 (27/11/2026, F5/D8): fonte e data-base do perfil de RGV do cadastro (js/209); RGV-1 continua como sempre
@@ -23133,16 +23337,29 @@ function AV_gerarDescSituacao(){
   function codigoComposicao(tabela){
     tabela = String(citacao(tabela).tabela || "").replace(/,\s*RGV-\d+\)/, ")");   // RGV-2: "Tabela 82 (pág. 169, RGV-2)" → "Tab. 82, p. 169"
     const m = /Tabela\s+(\S+)(?:\s*\(p[áa]gs?\.\s*([^)]+)\))?/i.exec(String(tabela || ""));
-    return m ? ("Tab. " + m[1] + (m[2] ? ", p. " + m[2].trim() : "")) : "";
+    if(!m) return "";
+    const pg = m[2] ? m[2].trim() : "";
+    // o SGPD aceita 15 caracteres: encurta como foi lançado à mão em 30/11 ("Tab.210, p.173")
+    const formas = ["Tab. " + m[1] + (pg ? ", p. " + pg : ""), "Tab." + m[1] + (pg ? ", p." + pg : ""), "Tab." + m[1] + (pg ? ",p." + pg : "")];
+    return formas.find(function(f){ return f.length <= 15; }) || formas[2];
   }
   function fatorDep(tr){ const f = brnum(tr.querySelector(".bnf-dep")?.value); return isFinite(f) && f > 0 ? f : 1; }
   // valores que vêm da linha (não ficam no dataset, a não ser que o usuário os sobrescreva)
-  function automaticos(tr, tipo){
+  function automaticos(tr, tipo, compartUsr){
     const f = fatorDep(tr), a = {};
     a.codigo = codigoComposicao(tr.dataset.tabela);
+    a.nome = String(tr.querySelector(".bnf-disc")?.value || "").split(/\r?\n/)[0].trim();   // 1ª linha da discriminação
+    if(tipo !== "principal") a.unidade = String(tr.querySelector(".bnf-unid")?.value || "").trim();
+    if(tipo === "acessoria"){
+      // 01/12/2026 (Fernando): cerca compartilhada = observação "…compartilhad…" ou fator 0,5 numa cerca. Na Técnica fica numa linha
+      // própria (leader na planta); no SGPD vai somada às do mesmo tipo, com V.U. pela metade e "Sem depreciação" (lançamento de 30/11).
+      const obs = String(tr.querySelector(".bnf-obs")?.value || ""), disc = String(tr.querySelector(".bnf-disc")?.value || "");
+      a.compart = typeof compartUsr === "boolean" ? compartUsr : (/compartilhad/i.test(obs) || (f === 0.5 && /cerca/i.test(disc)));
+    }
     if(tipo !== "reprodutiva"){
-      a.metodo = f < 1 ? "Outro" : "Sem depreciação";
-      a.depreciacao = f < 1 ? String(Math.round((1 - f) * 10000) / 100).replace(".", ",") : "";
+      const sgf = a.compart ? Math.min(1, f * 2) : f;    // a metade da compartilhada vai no V.U., não na depreciação (0,5 → sem depreciação)
+      a.metodo = sgf < 1 ? "Outro" : "Sem depreciação";
+      a.depreciacao = sgf < 1 ? String(Math.round((1 - sgf) * 10000) / 100).replace(".", ",") : "";
     }
     if(tipo === "principal") a.areaPrivativa = tr.querySelector(".bnf-qtd")?.value || "";
     if(tipo === "reprodutiva"){                                         // o SGPD só tem Qtd × V.U.: o fator entra no V.U.
@@ -23155,26 +23372,125 @@ function AV_gerarDescSituacao(){
   // valores finais para o SGPD (padrão ← automático ← o que o usuário mexeu)
   function sgFinal(tr, grupo){
     const tipo = tipoDe(grupo);
-    return Object.assign({ tipo:tipo }, padroes(tipo), automaticos(tr, tipo), sgLer(tr));
+    const u = sgLer(tr);
+    return Object.assign({ tipo:tipo }, padroes(tipo), automaticos(tr, tipo, u.compart), u);
   }
   window.BNF_sgpd = function(grupo){
     const tab = document.querySelector('.bnf-tab[data-grupo="'+grupo+'"]');
     return tab ? [...tab.querySelectorAll("tbody tr.bnf-lin")].map(function(tr){ return Object.assign(lerTr(tr), { sgpd:sgFinal(tr, grupo) }); }) : [];
   };
 
+  /* ---------- 01/12/2026: quadros no formato do SGPD (DESP 3 › Avaliação FTN, tópicos "Benfeitorias … (laudo SGPD)") ----------
+     Vêm das linhas dos itens 12/13 (Técnica) e do "▸ SGPD" de cada linha. Clicar numa célula copia o valor (o SGPD só aceita teclado). */
+  function itensSgpd(grupos){
+    const out = [];
+    grupos.forEach(function(g){
+      document.querySelectorAll('.bnf-tab[data-grupo="'+g+'"] tbody tr.bnf-lin').forEach(function(tr){ out.push({ s:sgFinal(tr, g), linha:linhaApp(tr) }); });
+    });
+    return out;
+  }
+  function sgqTabela(titulo, cols, linhas, total){
+    if(!linhas.length) return "";
+    let h = '<div class="sgq-tit">'+esc(titulo)+'</div><div class="sgq-wrap"><table class="sgq"><thead><tr>'+cols.map(function(c){ return '<th>'+esc(c[1])+'</th>'; }).join("")+'</tr></thead><tbody>';
+    linhas.forEach(function(l){
+      h += '<tr'+(l.excluir ? ' class="sgq-exc" title="Excluir do valor final do laudo: não soma no total"' : '')+'>' + cols.map(function(c, i){
+        const v = l[c[0]] == null ? "" : String(l[c[0]]);
+        const rep = i === 0 && l.repetido;
+        return '<td class="sgq-c'+(c[2] ? " sgq-n" : "")+(rep ? " sgq-rep" : "")+'" title="'+(rep ? "Nome repetido: o SGPD não aceita dois com o mesmo nome. " : "")+'Clique para copiar">'+(i === 0 && l.excluir ? '<span class="sgq-x">⊘</span> ' : '')+esc(v)+'</td>';
+      }).join("") + '</tr>';
+      if(l.partes || l.compart) h += '<tr class="sgq-just"><td colspan="'+cols.length+'">' + (l.partes ? 'Soma das linhas da Técnica (cada uma com seu leader na planta): ' + esc(l.partes) + (l.unidade ? " " + esc(l.unidade) : "") : '') +
+        (l.compart ? (l.partes ? ' · ' : '') + 'Cerca compartilhada: V.U. pela metade (arredondado para cima) e sem depreciação' : '') + '</td></tr>';
+      if(l.justificativa) h +='<tr class="sgq-just"><td colspan="'+cols.length+'">Justificativa: <span class="sgq-c" title="Clique para copiar">'+esc(l.justificativa)+'</span></td></tr>';
+    });
+    h += '</tbody>';
+    if(total != null) h += '<tfoot><tr><td colspan="'+(cols.length - 1)+'">Total</td><td class="sgq-n">R$ '+sgFmt(total)+'</td></tr></tfoot>';
+    return h + '</table></div>';
+  }
+  function sgqCaixa(marcada, texto){ return '<div class="sgq-cx">'+(marcada ? "☑" : "☐")+' '+esc(texto)+(marcada ? ' <em>(deixar marcada)</em>' : ' <em>(desmarcar no SGPD)</em>')+'</div>'; }
+  const COL_REED = [["nome","Benfeitoria"],["metodo","Método de Depreciação"],["vida","Vida Útil (anos)",1],["idade","Idade (anos)",1],["conserv","Conservação"],
+    ["residual","Residual (%)",1],["depreciacao","Depreciação (%)",1],["resultante","Depreciação Resultante (%)",1],["reedicao","Custo de Reedição (R$)",1]];
+  let sgqTimer = 0;
+  window.BNF_sgpdQuadros = function(){
+    clearTimeout(sgqTimer);
+    sgqTimer = setTimeout(function(){
+      const nr = document.getElementById("av_sg_bnr_quadros"), rp = document.getElementById("av_sg_br_quadros");
+      if(!nr && !rp) return;
+      const qn = sgQuadros(itensSgpd(["131","132"])), qr = sgQuadros(itensSgpd(["121","122","123","124"]));
+      if(nr){
+        let h = sgqCaixa(!qn.principais.length, "Não há benfeitorias principais a serem indenizadas") +
+          sgqCaixa(!qn.acessorias.length, "Não há benfeitorias acessórias, máquinas e equipamentos a serem indenizados");
+        h += sgqTabela("Benfeitorias incluídas (Adicionar Benfeitoria)", [["nome","Descrição"],["situacao","Situação"],["fonteArea","Fonte da Área"],
+          ["areaPrivativa","Área Privativa (m²)",1],["areaComum","Área de Uso Comum (m²)",1],["areaTotal","Área Total (m²)",1]], qn.principais);
+        h += sgqTabela("Benfeitoria principal — custo de reprodução", [["nome","Benfeitoria"],["padrao","Padrão"],["areaTotal","Área Total (m²)",1],["coeficiente","Coeficiente",1],
+          ["areaEquiv","Área Equivalente (m²)",1],["projeto","Projeto Padrão"],["fonte","Fonte do Projeto"],["custoUnit","Custo Unitário (R$/m²)",1],["bdi","B.D.I (%)",1],["custo","Custo de Reprodução (R$)",1]], qn.custoPrincipal);
+        h += sgqTabela("VB1 — benfeitoria principal, custo de reedição", COL_REED, qn.vb1, qn.tot.vb1);
+        h += sgqTabela("Benfeitorias acessórias, máquinas e equipamentos — custo de reprodução", [["nome","Benfeitoria"],["situacao","Situação"],["qtd","Quantidade",1],["unidade","Unidade"],
+          ["vu","V.U. (R$/Unid)",1],["fonte","Fonte do V.U."],["codigo","Código da Composição"],["bdi","B.D.I (%)",1],["custo","Custo de Reprodução (R$)",1]], qn.acessorias);
+        h += sgqTabela("VB2 — acessórias, máquinas e equipamentos, custo de reedição", COL_REED, qn.vb2, qn.tot.vb2);
+        nr.innerHTML = h + sgqResumo(qn, ["vb1","vb2"], "13", qn.tot.vb1 + qn.tot.vb2);
+      }
+      if(rp){
+        const COL_R = [["nome","Benfeitoria"],["situacao","Situação"],["qtd","Quantidade",1],["unidade","Unidade"],["vu","V.U (R$/Unid)",1],["fonte","Fonte do V.U."],["codigo","Código da Composição"],["valor","Valor total (R$)",1]];
+        let h = sgqCaixa(!qr.vb3.length, "Não há benfeitorias reprodutivas sem exploração econômica a serem indenizadas") +
+          sgqCaixa(!qr.vb4.length, "Não há benfeitorias reprodutivas com exploração econômica a serem indenizadas");
+        h += sgqTabela("VB3 — reprodutivas sem exploração econômica", COL_R, qr.vb3, qr.tot.vb3);
+        h += sgqTabela("VB4 — reprodutivas com exploração econômica", COL_R, qr.vb4, qr.tot.vb4);
+        rp.innerHTML = h + sgqResumo(qr, ["vb3","vb4"], "12", qr.tot.vb3 + qr.tot.vb4);
+      }
+    }, 120);
+  };
+  // linha final: total no SGPD × total do item no app, e quantos erros faltam corrigir nos "▸ SGPD"
+  function sgqResumo(q, chaves, item, totSgpd){
+    const appTxt = document.getElementById("bnf_tot_" + item)?.textContent || "", app = brnum(appTxt.replace(/^R\$\s*/, ""));
+    const dif = isFinite(app) && Math.abs(app - totSgpd) > 0.05;
+    return '<div class="sgq-resumo">' + chaves.map(function(k){ return '<span>' + k.toUpperCase() + ' <b>R$ ' + sgFmt(q.tot[k]) + '</b></span>'; }).join("") +
+      '<span>Total no SGPD <b>R$ ' + sgFmt(totSgpd) + '</b></span><span' + (dif ? ' class="sgq-dif"' : '') + '>Item ' + item + ' no app <b>' + esc(appTxt || "—") + '</b>' +
+      (dif ? ' (diferente: confira método, coeficiente, B.D.I ou linhas excluídas)' : '') + '</span>' +
+      (q.repetidos.length ? '<span class="sgq-dif">⚠ nome repetido (o SGPD não aceita): ' + esc(q.repetidos.map(function(n){ return n.length > 40 ? n.slice(0, 40) + "…" : n; }).join("; ")) +
+        '. Junte as linhas iguais ou diferencie o nome no "▸ SGPD".</span>' : '') +
+      (q.erros ? '<span class="sgq-dif">⚠ ' + q.erros + ' erro(s) a corrigir nos painéis "▸ SGPD" das linhas (aba Técnica)</span>' : '') + '</div>';
+  }
+  document.addEventListener("click", function(ev){
+    const c = ev.target && ev.target.closest && ev.target.closest(".sgq-c");
+    if(!c || !c.closest("#av_sg")) return;
+    const t = c.textContent.replace(/^⊘\s*/, "").trim();
+    try{ navigator.clipboard.writeText(t); }catch(e){}
+    c.classList.add("sgq-copiado"); setTimeout(function(){ c.classList.remove("sgq-copiado"); }, 700);
+  });
+
   function esc(s){ return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;"); }
   function campoSel(k, rot, lista, v, vazio){
     return '<label class="bnf-sg-f"><span>'+rot+'</span><select data-k="'+k+'">'+(vazio ? '<option value="">Selecione</option>' : '')+
       lista.map(function(o){ return '<option'+(o === v ? ' selected' : '')+'>'+esc(o)+'</option>'; }).join("")+'</select></label>';
   }
-  function campoTxt(k, rot, v, extra){ return '<label class="bnf-sg-f'+(extra ? " "+extra : "")+'"><span>'+rot+'</span><input type="text" data-k="'+k+'" value="'+esc(v)+'"></label>'; }
+  // o = { max, num (decimal 2 casas), dig (só dígitos), ro (só leitura), dica }
+  const SG_DECIMAIS = ["bdi","coeficiente","areaPrivativa","areaComum","residual","depreciacao","vidaUtil","idade","vuSgpd"];
+  const SG_DICA_COEF = "Coeficientes médios da NBR 12.721, 5.7.3: a) garagem (subsolo) 0,50–0,75; b) área privativa (unidade autônoma padrão) 1,00; " +
+    "c) área privativa (salas com acabamento) 1,00; d) área privativa (salas sem acabamento) 0,75–0,90; e) área de loja sem acabamento 0,40–0,60; " +
+    "f) varandas 0,75–1,00; g) terraços ou áreas descobertas sobre lajes 0,30–0,60; h) estacionamento sobre terreno 0,05–0,10; " +
+    "i) área de projeção do terreno sem benfeitoria 0,00; j) área de serviço de residência unifamiliar padrão baixo (aberta) 0,50; " +
+    "k) barrilete 0,50–0,75; l) caixa d'água 0,50–0,75; m) casa de máquinas 0,50–0,75; n) piscinas 0,50–0,75; o) quintais, calçadas, jardins etc. 0,10–0,30.";
+  function campoTxt(k, rot, v, extra, o){
+    o = o || {};
+    const max = o.max || SG_LIMITES[k], n = String(v == null ? "" : v).length;
+    return '<label class="bnf-sg-f'+(extra ? " "+extra : "")+'"'+(o.dica ? ' title="'+esc(o.dica)+'"' : '')+'><span>'+rot+
+      (max ? ' <em class="bnf-sg-cont'+(n > max ? ' exc' : '')+'" data-cont="'+k+'">'+n+'/'+max+'</em>' : '')+(o.dica ? ' ⓘ' : '')+'</span>'+
+      '<input type="text"'+(k ? ' data-k="'+k+'"' : '')+' value="'+esc(v)+'"'+(max ? ' maxlength="'+max+'"' : '')+
+      (o.num || SG_DECIMAIS.indexOf(k) >= 0 ? ' inputmode="decimal" class="bnf-sg-num"' : o.dig ? ' inputmode="numeric"' : '')+(o.ro ? ' readonly tabindex="-1" class="bnf-sg-ro"' : '')+'></label>';
+  }
   function campoChk(k, rot, v){ return '<label class="bnf-sg-f bnf-sg-chk"><input type="checkbox" data-k="'+k+'"'+(v ? " checked" : "")+'> '+rot+'</label>'; }
   function blocoDep(s){
-    let h = campoSel("metodo", "Método de depreciação", SG.METODOS, s.metodo);
-    if(s.metodo === "Heidecke" || s.metodo === "Ross-Heidecke") h += campoSel("conserv", "Estado de conservação", SG.CONSERV, s.conserv, true) + campoTxt("residual", "Residual (%)", s.residual);
+    let h = campoSel("metodo", "Método de depreciação", SG.METODOS, s.metodo).replace("<label", '<label title="No SGPD, trocar de método apaga o que foi digitado nos campos do método. Aqui os valores ficam guardados."');
+    const dicaRes = "O SGPD ignora o Residual (grava 0,00 em todos os métodos).";
+    if(s.metodo === "Heidecke" || s.metodo === "Ross-Heidecke") h += campoSel("conserv", "Estado de conservação", SG.CONSERV, s.conserv, true) + campoTxt("residual", "Residual (%)", s.residual, "", { dica:dicaRes });
     if(s.metodo === "Ross-Heidecke") h += campoTxt("vidaUtil", "Vida útil (anos)", s.vidaUtil) + campoTxt("idade", "Idade aparente (anos)", s.idade);
-    if(s.metodo === "Outro") h += campoTxt("residual", "Residual (%)", s.residual) + campoTxt("depreciacao", "Depreciação (%)", s.depreciacao);
-    return h + '<label class="bnf-sg-f bnf-sg-larga"><span>Justificativa</span><textarea data-k="justificativa" rows="2">'+esc(s.justificativa)+'</textarea></label>';
+    if(s.metodo === "Outro") h += campoTxt("residual", "Residual (%)", s.residual, "", { dica:dicaRes }) + campoTxt("depreciacao", "Depreciação (%)", s.depreciacao);
+    if(!s.metodo || s.metodo === "Sem depreciação"){
+      const n = String(s.justificativa || "").length;
+      h += '<label class="bnf-sg-f bnf-sg-larga"><span>Justificativa <em class="bnf-sg-cont'+(n > 200 ? ' exc' : '')+'" data-cont="justificativa">'+n+'/200</em></span>'+
+        '<textarea data-k="justificativa" rows="2" maxlength="200">'+esc(s.justificativa)+'</textarea></label>';
+    }
+    return h;
   }
   function fonteDataBase(s, rotFonte){
     return campoSel("fonte", rotFonte, SG.FONTES, s.fonte) + (s.fonte === "Outra" ? campoTxt("outraFonte", "Outra " + rotFonte.replace(/^Fonte/, "fonte"), s.outraFonte, "bnf-sg-media") : "") +
@@ -23192,14 +23508,18 @@ function AV_gerarDescSituacao(){
         '<label class="bnf-sg-f bnf-sg-media"><span>Seção</span><select data-k="secao">' +
           '<option value="VB3"'+(s.secao === "VB3" ? " selected" : "")+'>12.1 Sem exploração econômica (VB3)</option>' +
           '<option value="VB4"'+(s.secao === "VB4" ? " selected" : "")+'>12.2 Com exploração econômica (VB4)</option></select></label>' +
+        campoTxt("nome", "Benfeitoria", s.nome, "bnf-sg-media") + campoTxt("unidade", "Unidade", s.unidade) +
         situacao(s) + fonteDataBase(s, "Fonte do V.U") + campoTxt("vuSgpd", "V.U (R$/Unid) no SGPD", s.vuSgpd) + campoTxt("codigo", "Código da Composição", s.codigo);
     } else if(s.tipo === "acessoria"){
-      h += '<div class="bnf-sg-tit">Custo de benfeitoria acessória (SGPD, 11.3)</div>' + situacao(s) + campoTxt("bdi", "B.D.I (%)", s.bdi) +
+      h += '<div class="bnf-sg-tit">Custo de benfeitoria acessória (SGPD, 11.3)</div>' +
+        campoTxt("nome", "Benfeitoria", s.nome, "bnf-sg-media") + campoTxt("unidade", "Unidade", s.unidade) + situacao(s) +
+        campoChk("compart", "Cerca compartilhada — no SGPD: V.U. pela metade, sem depreciação, somada às linhas iguais", s.compart).replace("bnf-sg-chk", "bnf-sg-chk bnf-sg-larga") + campoTxt("bdi", "B.D.I (%)", s.bdi) +
         fonteDataBase(s, "Fonte do V.U") + campoTxt("codigo", "Código da Composição", s.codigo) +
         '<div class="bnf-sg-tit">Custo de reedição</div>' + blocoDep(s);
     } else {
       h += '<div class="bnf-sg-tit">Benfeitoria principal (SGPD, 11.1 — Adicionar Benfeitoria)</div>' +
-        campoTxt("pavimentos", "Pavimentos", s.pavimentos) + campoSel("posicao", "Posição do imóvel", SG.POSICAO, s.posicao, true) + campoSel("padrao", "Padrão", SG.PADRAO, s.padrao, true) +
+        campoTxt("nome", "Descrição", s.nome, "bnf-sg-media") +
+        campoTxt("pavimentos", "Pavimentos", s.pavimentos, "", { max:3, dig:true }) + campoSel("posicao", "Posição do imóvel", SG.POSICAO, s.posicao, true) + campoSel("padrao", "Padrão", SG.PADRAO, s.padrao, true) +
         campoSel("fundacoes", "Fundações", SG.FUNDACOES, s.fundacoes, true) + campoSel("estrutura", "Estrutura", SG.ESTRUTURA, s.estrutura, true) +
         campoSel("fechExt", "Fechamentos externos", SG.FECHAMENTOS, s.fechExt, true) + campoSel("fechInt", "Fechamentos internos", SG.FECHAMENTOS, s.fechInt, true) +
         campoSel("acabExt", "Acabamentos externos", SG.ACAB_EXT, s.acabExt, true) + campoSel("acabInt", "Acabamentos internos", SG.ACAB_INT, s.acabInt, true) +
@@ -23207,21 +23527,55 @@ function AV_gerarDescSituacao(){
         campoSel("esqPortas", "Esquadrias (portas)", SG.ESQ_PORTAS, s.esqPortas, true) + campoSel("esqJanelas", "Esquadrias (janelas)", SG.ESQ_JANELAS, s.esqJanelas, true) +
         campoSel("cobEst", "Cobertura (estrutura)", SG.COB_EST, s.cobEst, true) + campoSel("cobTelhas", "Cobertura (telhas)", SG.COB_TELHAS, s.cobTelhas, true) +
         '<div class="bnf-sg-tit">Área</div>' + situacao(s) + campoSel("fonteArea", "Fonte da área", SG.FONTE_AREA, s.fonteArea) +
+        (s.fonteArea === "Outro" ? campoTxt("outraFonteArea", "Outra Fonte", s.outraFonteArea, "bnf-sg-media") : "") +
         campoTxt("areaPrivativa", "Área privativa (m²)", s.areaPrivativa) + campoTxt("areaComum", "Área de uso comum (m²)", s.areaComum) +
+        campoTxt("", "Área total (m²) — calculada", sgFmt(sgAreaTotal(s)), "", { ro:true }).replace('<input', '<input data-area-total') +
         '<div class="bnf-sg-tit">Custo de reprodução (11.2)</div>' + campoSel("projeto", "Projeto padrão referencial", SG.PROJETOS, s.projeto) +
-        fonteDataBase(s, "Fonte do Projeto Padrão") + campoTxt("coeficiente", "Coeficiente", s.coeficiente) + campoTxt("bdi", "B.D.I (%)", s.bdi) +
+        (s.projeto === "Outro: Especificar" ? campoTxt("outroProjeto", "Outro Projeto Referencial", s.outroProjeto, "bnf-sg-media") : "") +
+        fonteDataBase(s, "Fonte do Projeto Padrão") + campoTxt("coeficiente", "Coeficiente", s.coeficiente, "", { dica:SG_DICA_COEF }) + campoTxt("bdi", "B.D.I (%)", s.bdi) +
         '<div class="bnf-sg-tit">Custo de reedição</div>' + blocoDep(s);
     }
-    box.innerHTML = h;
+    box.innerHTML = h + '<div class="bnf-sg-res bnf-sg-larga" aria-live="polite"></div>';
     marcaPendente(tr, s);
   }
-  // quantos atributos da principal faltam (o SGPD pede todos no diálogo Adicionar Benfeitoria)
+  // linha do app para as contas do SGPD
+  function linhaApp(tr){
+    const q = tr.querySelector(".bnf-qtd")?.value || "", vu = tr.querySelector(".bnf-vu")?.value || "";
+    const qn = brnum(q), vn = brnum(vu), dn = brnum(tr.querySelector(".bnf-dep")?.value);
+    return { qtd:q, vu:vu, total: isFinite(qn) && isFinite(vn) ? qn * vn * (isFinite(dn) ? dn : 1) : NaN };
+  }
+  // quadro do resultado (custo de reprodução, depreciação, reedição) e lista de erros/avisos, sem refazer os campos (não tira o foco)
+  function atualizaRes(tr, s, r){
+    const det = tr.nextElementSibling, box = det && det.querySelector(".bnf-sg-res");
+    if(!box) return;
+    let h = '<div class="bnf-sg-conta">';
+    if(s.tipo === "reprodutiva") h += '<span>Valor total no SGPD <b>' + (isFinite(r.custo) ? "R$ " + sgFmt(r.custo) : "—") + '</b></span>';
+    else {
+      h += '<span>Custo de reprodução <b>' + (isFinite(r.custo) ? "R$ " + sgFmt(r.custo) : "—") + '</b></span>' +
+        '<span>Depreciação resultante <b>' + (r.dep && r.dep.resultante != null ? sgFmt(r.dep.resultante) + " %" : "—") + '</b></span>' +
+        '<span>Custo de reedição <b>' + (isFinite(r.reedicao) ? "R$ " + sgFmt(r.reedicao) : "—") + '</b></span>';
+    }
+    h += '</div>';
+    if(r.erros.length) h += '<ul class="bnf-sg-erros">' + r.erros.map(function(m){ return '<li>' + esc(m) + '</li>'; }).join("") + '</ul>';
+    if(r.notas.length) h += '<ul class="bnf-sg-notas">' + r.notas.map(function(m){ return '<li>' + esc(m) + '</li>'; }).join("") + '</ul>';
+    box.innerHTML = h;
+    const at = det.querySelector("[data-area-total]");
+    if(at) at.value = sgFmt(sgAreaTotal(s));
+    det.querySelectorAll("[data-cont]").forEach(function(em){
+      const k = em.dataset.cont, n = String(s[k] == null ? "" : s[k]).length, max = k === "pavimentos" ? 3 : SG_LIMITES[k];
+      em.textContent = n + "/" + max; em.classList.toggle("exc", n > max);
+    });
+  }
+  // atributos da principal que faltam (o SGPD pede todos no diálogo Adicionar Benfeitoria) + erros de limite e de conta
   function marcaPendente(tr, s){
     const tg = tr.querySelector(".bnf-sg-tg"); if(!tg) return;
     const falta = s.tipo === "principal" ? ["posicao","padrao","fundacoes","estrutura","fechExt","fechInt","acabExt","acabInt","pisos","forros","esqPortas","esqJanelas","cobEst","cobTelhas"].filter(function(k){ return !s[k]; }).length : 0;
+    const l = linhaApp(tr), r = sgResumo(s, l, l.total);
     const aberto = !tr.nextElementSibling.hidden;
-    tg.textContent = (aberto ? "▾ SGPD" : "▸ SGPD") + (falta ? " · faltam " + falta : "");
-    tg.classList.toggle("pend", !!falta);
+    tg.textContent = (aberto ? "▾ SGPD" : "▸ SGPD") + (falta ? " · faltam " + falta : "") + (r.erros.length ? " · ⚠ " + r.erros.length : "");
+    tg.title = r.erros.join("\n");
+    tg.classList.toggle("pend", !!(falta || r.erros.length));
+    if(aberto) atualizaRes(tr, s, r);
   }
   function grupoDe(tr){ const t = tr.closest(".bnf-tab"); return t ? t.dataset.grupo : ""; }
   function ligarSg(tr){
@@ -23235,11 +23589,17 @@ function AV_gerarDescSituacao(){
     });
     const mudou = function(ev){
       const el = ev.target, k = el && el.dataset && el.dataset.k; if(!k) return;
+      if(k === "pavimentos" && /\D/.test(el.value)) el.value = el.value.replace(/\D/g, "").slice(0, 3);   // como no SGPD: só dígitos
+      if(ev.type === "change" && SG_DECIMAIS.indexOf(k) >= 0 && el.value.trim()){                        // máscara de 2 casas ao sair do campo
+        const n = brnum(el.value);
+        if(isFinite(n)) el.value = sgFmt(n);
+      }
       const o = sgLer(tr);
       o[k] = el.type === "checkbox" ? el.checked : el.value;
       tr.dataset.sg = JSON.stringify(o);
-      if(ev.type === "change" && (k === "metodo" || k === "fonte")) montarSg(tr, grupoDe(tr));   // abre/fecha os campos que dependem
+      if(ev.type === "change" && (k === "metodo" || k === "fonte" || k === "fonteArea" || k === "projeto" || k === "compart")) montarSg(tr, grupoDe(tr));   // abre/fecha os campos que dependem
       else marcaPendente(tr, sgFinal(tr, grupoDe(tr)));
+      window.BNF_sgpdQuadros();
       try{ if(window.CAD_marcarSujo && !window.__CAD_RESTAURANDO) window.CAD_marcarSujo(); }catch(e){}
     };
     det.addEventListener("input", mudou); det.addEventListener("change", mudou);
@@ -23276,7 +23636,8 @@ function AV_gerarDescSituacao(){
     tr.querySelectorAll("input,textarea").forEach(el=> el.addEventListener("input", function(){
       BNF_recalc();
       const det = tr.nextElementSibling;                                        // qtd/dep/V.U. mudam os automáticos do SGPD
-      if(det && !det.hidden && !/bnf-disc|bnf-obs/.test(el.className)) montarSg(tr, grupoDe(tr));
+      if(!det || /bnf-obs/.test(el.className)) return;
+      if(!det.hidden) montarSg(tr, grupoDe(tr)); else marcaPendente(tr, sgFinal(tr, grupoDe(tr)));
     }));
     if(dados){
       const set=(cls,v)=>{ const e=tr.querySelector(cls); if(e&&v!=null) e.value=v; };
@@ -23329,6 +23690,7 @@ function AV_gerarDescSituacao(){
       tot12: document.getElementById("bnf_tot_12")?.textContent,
       tot13: document.getElementById("bnf_tot_13")?.textContent
     };
+    window.BNF_sgpdQuadros();
   };
 
   // grava/repõe as linhas dos itens 12/13 no cadastro (12.1/12.2/12.3/12.4 e 13)
@@ -74807,6 +75169,39 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
 }
 #panel-avaliacao .bnf-sg-chk input, #panel-desp1-tecnica .bnf-sg-chk input{width:15px !important; height:15px;}
 #panel-avaliacao .bnf-sg-par, #panel-desp1-tecnica .bnf-sg-par{display:flex; gap:6px;}
+/* 01/12/2026: conta do SGPD na hora (reprodução, depreciação, reedição), contador de caracteres e erros */
+#panel-avaliacao .bnf-sg-cont, #panel-desp1-tecnica .bnf-sg-cont{font-style:normal; font-size:10px; color:#8a98a8; margin-left:4px;}
+#panel-avaliacao .bnf-sg-cont.exc, #panel-desp1-tecnica .bnf-sg-cont.exc{color:#b42318; font-weight:700;}
+#panel-avaliacao .bnf-sg input.bnf-sg-num, #panel-desp1-tecnica .bnf-sg input.bnf-sg-num{text-align:right;}
+#panel-avaliacao .bnf-sg input.bnf-sg-ro, #panel-desp1-tecnica .bnf-sg input.bnf-sg-ro{background:#eef2f6; color:#243447; text-align:right;}
+#panel-avaliacao .bnf-sg-res, #panel-desp1-tecnica .bnf-sg-res{border-top:1px solid #d3dbe4; padding-top:6px; font-size:12px; text-align:left;}
+#panel-avaliacao .bnf-sg-conta, #panel-desp1-tecnica .bnf-sg-conta{display:flex; flex-wrap:wrap; gap:6px 18px; color:var(--label, #5a6b7c);}
+#panel-avaliacao .bnf-sg-conta b, #panel-desp1-tecnica .bnf-sg-conta b{color:var(--azul-esc, #0e3a66); margin-left:4px;}
+#panel-avaliacao .bnf-sg-erros, #panel-avaliacao .bnf-sg-notas, #panel-desp1-tecnica .bnf-sg-erros, #panel-desp1-tecnica .bnf-sg-notas{margin:6px 0 0; padding-left:18px; font-size:11.5px;}
+#panel-avaliacao .bnf-sg-erros, #panel-desp1-tecnica .bnf-sg-erros{color:#9a6500;}
+#panel-avaliacao .bnf-sg-notas, #panel-desp1-tecnica .bnf-sg-notas{color:#5a6b7c;}
+/* 01/12/2026: quadros das benfeitorias no formato do SGPD (Avaliação FTN › Aspectos Gerais) */
+#av_sg .sgq-box{margin-bottom:10px;}
+#av_sg .sgq-cx{font-size:12.5px; color:var(--texto, #243447); margin:2px 0;}
+#av_sg .sgq-cx em{font-style:normal; color:#8a98a8; font-size:11.5px;}
+#av_sg .sgq-tit{font-size:12px; font-weight:800; color:var(--azul-esc, #0e3a66); margin:12px 0 4px;}
+#av_sg .sgq-wrap{overflow-x:auto; border:1px solid #d3dbe4; border-radius:6px;}
+#av_sg table.sgq{border-collapse:collapse; width:100%; font-size:12px; min-width:640px;}
+#av_sg table.sgq th{background:#eef2f6; color:#3b4b5c; font-weight:700; text-align:left; padding:5px 7px; border-bottom:1px solid #d3dbe4; white-space:nowrap;}
+#av_sg table.sgq td{padding:4px 7px; border-bottom:1px solid #edf1f5; text-align:left; color:var(--texto, #243447);}
+#av_sg table.sgq td:first-child{min-width:220px;}
+#av_sg table.sgq td.sgq-n{text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums;}
+#av_sg table.sgq .sgq-c{cursor:copy;}
+#av_sg table.sgq .sgq-c:hover{background:#f2f7fd;}
+#av_sg table.sgq .sgq-copiado{background:#dff3e4 !important;}
+#av_sg table.sgq tr.sgq-exc td{color:#8a98a8;}
+#av_sg table.sgq .sgq-x{color:#b42318;}
+#av_sg table.sgq td.sgq-rep{box-shadow:inset 3px 0 0 #e7a33a; background:#fdf6e6;}
+#av_sg table.sgq tr.sgq-just td{font-size:11.5px; color:#5a6b7c; background:#fafbfc;}
+#av_sg table.sgq tfoot td{font-weight:800; text-align:right; padding:5px 7px; background:#f7fafd;}
+#av_sg .sgq-resumo{display:flex; flex-wrap:wrap; gap:4px 18px; font-size:12px; color:var(--label, #5a6b7c); margin-top:8px;}
+#av_sg .sgq-resumo b{color:var(--azul-esc, #0e3a66);}
+#av_sg .sgq-resumo .sgq-dif{color:#9a6500;}
 @media (max-width:600px){
   #panel-avaliacao .bnf-sg-media, #panel-desp1-tecnica .bnf-sg-media{grid-column:auto;}
 }
@@ -76238,7 +76633,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
    SERVIDOR_RECOMENDADO .... versão do último server.js publicado; abaixo disto só avisa (versao.js --servidor atualiza). */
-window.APP_VERSAO = '2026.12.01-5';
+window.APP_VERSAO = '2026.12.01-6';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.01-4';
 (function(){
