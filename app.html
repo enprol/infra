@@ -23131,7 +23131,11 @@ function AV_gerarDescSituacao(){
   // 01/12/2026 (Fernando): grau BAIXO de vulnerabilidade confirmado no Relatório Socioeconômico → o padrão das não reprodutivas
   // é "Sem depreciação" com a justificativa do grau baixo, qualquer que seja o fator da linha. Sem grau baixo, vale o fator.
   const SG_JUSTIF_BAIXA = "Conforme relatório socioeconômico, o(a) proprietário(a) apresenta grau baixo de vulnerabilidade social; as benfeitorias foram avaliadas pelo custo de reprodução, sem aplicação de depreciação.";
+  // 01/12/2026 (Fernando): sem vulnerabilidade (grau 0, o confirmado ou, sem confirmação, o da Tabela 1) → Ross-Heidecke,
+  // estado 3,0 (reparos simples), vida útil 20 anos, idade aparente 5 anos, em todas as não reprodutivas (K = 30,90 %).
+  const SG_ROSS_PADRAO = { metodo:"Ross-Heidecke", conserv:"3,0 – Reparos simples", vidaUtil:"20,00", idade:"5,00", depreciacao:"", justificativa:"" };
   function sgDepAuto(sgf, grau){
+    if(grau === 0) return Object.assign({}, SG_ROSS_PADRAO);
     if(grau === 1) return { metodo:"Sem depreciação", depreciacao:"", justificativa:SG_JUSTIF_BAIXA };
     return { metodo: sgf < 1 ? "Outro" : "Sem depreciação", depreciacao: sgf < 1 ? String(Math.round((1 - sgf) * 10000) / 100).replace(".", ",") : "" };
   }
@@ -23205,7 +23209,11 @@ function AV_gerarDescSituacao(){
     }
     // ainda longo: tira palavras do meio (o começo diz o que é; o fim, a variante)
     const pw = t.split(" ");
-    while(pw.length > 2 && pw.join(" ").length > max) pw.splice(Math.floor(pw.length / 2), 1);
+    while(pw.length > 2 && pw.join(" ").length > max){
+      const k = Math.floor(pw.length / 2);
+      pw.splice(k, 1);
+      if(k > 1 && /^(c\/|s\/|p\/|de|do|da|e|com|em)$/i.test(pw[k - 1])) pw.splice(k - 1, 1);   // sem conectivo solto ("c/ —")
+    }
     t = pw.join(" "); if(cabe()) return t;
     t = t.slice(0, max);
     const sp = t.lastIndexOf(" ");
@@ -23278,7 +23286,13 @@ function AV_gerarDescSituacao(){
         if(String(g.s.nome || "").length > 50 && String(s.nome || "").length <= 50 && s.nome) g.s.nome = s.compart && !/\(compart\.?\)/i.test(s.nome) ? sgAbreviar(s.nome, SG_LIMITES.nome - 11) + " (compart.)" : s.nome;
       }
     });
-    out.forEach(function(g){ if(g.partes) g.linha.qtd = String(Math.round(g.linha.qtd * 1e6) / 1e6).replace(".", ","); });   // soma sem arredondar; a conta arredonda a soma (sgQtd)
+    out.forEach(function(g){
+      if(!g.partes) return;
+      const qn = g.linha.qtd;
+      g.linha.qtd = String(Math.round(qn * 1e6) / 1e6).replace(".", ",");   // soma sem arredondar; a conta arredonda a soma (sgQtd)
+      // 01/12/2026 (Fernando): o V.U. é o do RGV e não muda para chegar a um valor; por isso não se troca ha ↔ m²
+      // (mudaria o V.U.). Fica a unidade do RGV e só a quantidade é arredondada a 2 casas.
+    });
     return out;
   }
   // { k (0–1, sem arredondar, null se falta dado), resultante (% com 2 casas), erros [], notas [] }
@@ -23382,7 +23396,7 @@ function AV_gerarDescSituacao(){
           fonte:sgFonteTxt(s), codigo:s.codigo, bdi:sgFmt(sgNum(s.bdi) || 0), custo:sgFmt(r.custo) });
         q.vb2.push(reed(s, r)); q.tot.vb2 += soma;
       } else {
-        const lin = { nome:s.nome, excluir:!!s.excluir, situacao:s.situacao, qtd:sgFmt(sgNum(l.qtd)), unidade:s.unidade, vu:sgFmt(sgNum(s.vuSgpd)), partes:partes,
+        const lin = { nome:s.nome, excluir:!!s.excluir, situacao:s.situacao, qtd:sgFmt(sgNum(l.qtd)), unidade:s.unidade, vu:sgFmt(sgNum(s.vuSgpd)), partes:partes, conv:s.conv || "",
           fonte:sgFonteTxt(s), codigo:s.codigo, valor:sgFmt(r.valorSgpd) };
         if(s.secao === "VB3"){ q.vb3.push(lin); q.tot.vb3 += soma; } else { q.vb4.push(lin); q.tot.vb4 += soma; }
       }
@@ -23490,8 +23504,9 @@ function AV_gerarDescSituacao(){
         const rep = i === 0 && l.repetido;
         return '<td class="sgq-c'+(c[2] ? " sgq-n" : "")+(rep ? " sgq-rep" : "")+'" title="'+(rep ? "Nome repetido: o SGPD não aceita dois com o mesmo nome. " : "")+'Clique para copiar">'+(i === 0 && l.excluir ? '<span class="sgq-x">⊘</span> ' : '')+esc(v)+'</td>';
       }).join("") + '</tr>';
-      if(l.partes || l.compart) h += '<tr class="sgq-just"><td colspan="'+cols.length+'">' + (l.partes ? 'Soma das linhas da Técnica (cada uma com seu leader na planta): ' + esc(l.partes) + (l.unidade ? " " + esc(l.unidade) : "") : '') +
-        (l.compart ? (l.partes ? ' · ' : '') + 'Cerca compartilhada: V.U. pela metade (arredondado para cima) e sem depreciação' : '') + '</td></tr>';
+      if(l.partes || l.compart || l.conv) h += '<tr class="sgq-just"><td colspan="'+cols.length+'">' + (l.partes ? 'Soma das linhas da Técnica (cada uma com seu leader na planta): ' + esc(l.partes) + (l.unidade && !l.conv ? " " + esc(l.unidade) : "") : '') +
+        (l.conv ? (l.partes ? ' · ' : '') + 'Convertido para caber nas 2 casas do SGPD: ' + esc(l.conv) : '') +
+        (l.compart ? (l.partes || l.conv ? ' · ' : '') + 'Cerca compartilhada: V.U. pela metade (arredondado para cima)' : '') + '</td></tr>';
       if(l.justificativa) h +='<tr class="sgq-just"><td colspan="'+cols.length+'">Justificativa: <span class="sgq-c" title="Clique para copiar">'+esc(l.justificativa)+'</span></td></tr>';
     });
     h += '</tbody>';
@@ -23546,6 +23561,11 @@ function AV_gerarDescSituacao(){
     if(b && b.closest("#av_sg")) memGerar(b.getAttribute("data-memcalc") === "ver", b);
   });
   let sgqTimer = 0;
+  // 01/12/2026: os mesmos quadros como dado (lançar/conferir no SGPD linha a linha)
+  window.BNF_sgpdDados = function(){
+    return { naoReprodutivas: sgQuadros(itensSgpd(["131","132"])), reprodutivas: sgQuadros(itensSgpd(["121","122","123","124"])),
+      memoria: memDisponivel() ? memNome() : "" };
+  };
   window.BNF_sgpdQuadros = function(){
     clearTimeout(sgqTimer);
     sgqTimer = setTimeout(function(){
@@ -76780,7 +76800,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
    SERVIDOR_RECOMENDADO .... versão do último server.js publicado; abaixo disto só avisa (versao.js --servidor atualiza). */
-window.APP_VERSAO = '2026.12.01-9';
+window.APP_VERSAO = '2026.12.01-10';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.01-4';
 (function(){
