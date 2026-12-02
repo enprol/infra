@@ -48831,6 +48831,32 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     if(!a || (!a.ini && !a.fim)) return "";
     return "KM "+(a.ini||"___")+" ao KM "+(a.fim||"___")+(a.tipo?(" ("+a.tipo+")"):"");
   }
+  // 02/12/2026 (Fernando): lado do eixo depois do tipo — "KM x ao KM y (Faixa de Domínio) – Lado Direito".
+  // Fonte: DESP 3 › Aspectos Gerais › av_sg_lado ("Perímetro N: Direito", calculado pelo KML × estacas).
+  // O perímetro N do KML é a N-ésima área de Faixa de Domínio/Alargamento (mesma ordem do KM automático);
+  // Área Remanescente não tem perímetro e fica sem lado. Texto de uma linha só ("Direito") vale para todas.
+  function ladosDosPerimetros(){
+    const t=f19("av_sg_lado"); if(!t) return {por:[], unico:""};
+    const por=[]; let achou=false;
+    t.split(/\r?\n/).forEach(l=>{ const m=l.match(/^\s*per[ií]metro\s*(\d+)\s*:\s*(.+?)\s*$/i); if(m){ achou=true; por[+m[1]-1]=m[2]; } });
+    return achou ? {por:por, unico:""} : {por:[], unico:t.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).length===1 ? t.trim() : ""};
+  }
+  function ladoFrase(v){
+    v=String(v||"").trim(); if(!v) return "";
+    if(/sobre o eixo/i.test(v)) return "Sobre o eixo";
+    const d=/direit/i.test(v), e=/esquerd/i.test(v);
+    return d&&e ? "Lados Direito e Esquerdo" : d ? "Lado Direito" : e ? "Lado Esquerdo" : "";
+  }
+  window.REL_areasTextoComLado=function(){
+    const L=ladosDosPerimetros(); let j=0;
+    return areas.map(a=>{
+      const t=areaTexto(a);
+      if(!ehDesap(a)) return t;
+      const lado=ladoFrase(L.unico || L.por[j++]);   // conta o perímetro mesmo se esta área estiver sem KM
+      if(!t) return t;
+      return lado ? (t+" – "+lado) : t;
+    }).filter(x=>x);
+  };
   // 30/11/2026 (Fernando): imóvel sem matrícula (Ficha 1.4 › Matrícula "Não possui", ou "Posse" escrito nela) → posse
   window.REL_posse=function(){
     const sem=!!(window.FB_semMatricula && window.FB_semMatricula());
@@ -49311,7 +49337,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
       par(qual);
       if(areasArr.length){
         par(segMark);
-        areasArr.forEach((a,i)=>K.push(new Paragraph({alignment:AlignmentType.CENTER,spacing:{after:60},children:[R("ÁREA "+(i+1)+": "+a,{bold:true})]})));
+        window.REL_areasTextoComLado().forEach((a,i)=>K.push(new Paragraph({alignment:AlignmentType.CENTER,spacing:{after:60},children:[R("ÁREA "+(i+1)+": "+a,{bold:true})]})));   // 02/12/2026: com o lado (igual ao PDF)
       }
       // quadro de identificação (dentro do item 2)
       const dados=window.REL_quadroLinhas();   // 30/11/2026: lista única (PDF, Word e tela); posse = sem matrícula + área ocupada
@@ -49796,11 +49822,11 @@ window.UFOTO_rodapeHTML=rodapeHTML;
           if(iseg>=0) qual=qual.slice(0,iseg).trim();
           paragrafo(qual);
           // bloco das áreas: KM inicial/final da faixa de domínio e da remanescente
-          const areasArr=(window.REL_getAreas?window.REL_getAreas():[]).map(a=>areaTexto(a)).filter(x=>x);
+          const areasArr=window.REL_areasTextoComLado();   // 02/12/2026: com o lado do eixo
           if(areasArr.length){
             paragrafo(segMark);
             pdf.setFont(FONT,"bold"); pdf.setFontSize(11); pdf.setTextColor(0,0,0);
-            areasArr.forEach((a,i)=>{ ensure(6); pdf.text("ÁREA "+(i+1)+": "+a, CX, yc, {align:"center"}); yc+=6; }); yc+=3;
+            areasArr.forEach((a,i)=>{ pdf.splitTextToSize("ÁREA "+(i+1)+": "+a, cw).forEach(ln=>{ ensure(6); pdf.text(ln, CX, yc, {align:"center"}); yc+=6; }); }); yc+=3;
           }
           quadroIdent();
         })();
@@ -50946,16 +50972,12 @@ window.UFOTO_rodapeHTML=rodapeHTML;
       campo("NIRF", pf("par_nirf"));
       yc+=2;
       // Áreas de Locação — identificadas igual à capa: uma por linha, "ÁREA N: KM x ao KM y (Tipo)"
-      var areasLoc=(window.REL_getAreas?window.REL_getAreas():[]).map(function(a){
-        if(!a) return "";
-        if(typeof a==="string") return a.trim();
-        if(!a.ini && !a.fim) return "";
-        return "KM "+(a.ini||"___")+" ao KM "+(a.fim||"___")+(a.tipo?(" ("+a.tipo+")"):"");
-      }).filter(function(x){ return x; });
+      // 02/12/2026 (Fernando): com o lado do eixo depois do tipo — "(Faixa de Domínio) – Lado Direito" (js/123)
+      var areasLoc=window.REL_areasTextoComLado ? window.REL_areasTextoComLado() : [];
       if(areasLoc.length){
         ensure(6+areasLoc.length*6);
         pdf.setFont(FONT,"bold"); pdf.setFontSize(10.5); pdf.setTextColor(0,0,0);
-        areasLoc.forEach(function(a,i){ ensure(6); pdf.text("ÁREA "+(i+1)+": "+a, CX, yc, {align:"center"}); yc+=6; });
+        areasLoc.forEach(function(a,i){ pdf.splitTextToSize("ÁREA "+(i+1)+": "+a, cw).forEach(function(ln){ ensure(6); pdf.text(ln, CX, yc, {align:"center"}); yc+=6; }); });
         yc+=5;
       } else if(pf("par_area_km")){
         ensure(8); pdf.setFont(FONT,"bold"); pdf.setFontSize(10.5); pdf.setTextColor(0,0,0);
@@ -69922,11 +69944,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
       ["Matrícula", val("rel_matricula")], ["Área total (ha)", val("rel_area_total")], ["Área abrangida pelo projeto (ha)", val("rel_area_desap")],
       ["CIB/ITR", val("rel_cib")], ["Cartório / registro", val("rel_cartorio")]
     ].filter(function(d){ return d[1]; });
-    var areas=(window.REL_getAreas ? window.REL_getAreas() : []).map(function(a){
-      if(!a) return ""; if(typeof a==="string") return a.trim();
-      if(!a.ini && !a.fim) return "";
-      return "KM "+(a.ini||"___")+" ao KM "+(a.fim||"___")+(a.tipo?(" ("+a.tipo+")"):"");
-    }).filter(Boolean);
+    var areas=window.REL_areasTextoComLado ? window.REL_areasTextoComLado() : [];   // 02/12/2026: com o lado (igual ao PDF)
     var h='';
     if(areas.length) h+='<div class="rel-q-areas">'+areas.map(function(a,i){ return '<b>ÁREA '+(i+1)+':</b> '+esc(a); }).join('<br>')+'</div>';
     if(dados.length) h+='<table class="rel-q"><caption>Expropriado e processo de desapropriação de referência</caption>'
@@ -76901,7 +76919,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
    SERVIDOR_RECOMENDADO .... versão do último server.js publicado; abaixo disto só avisa (versao.js --servidor atualiza). */
-window.APP_VERSAO = '2026.12.02-3';
+window.APP_VERSAO = '2026.12.02-4';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.02-3';
 (function(){
