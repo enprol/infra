@@ -8242,7 +8242,7 @@ RGV - Relatório Genérico de Valores - FIOL - Lote-5F - 4ª Revisão (SEI/MT n�
     </div>
 
     <div class="bnf-total-geral">TOTAL 13 (13.1 + 13.2): <strong id="bnf_tot_13">R$ 0,00</strong></div>
-    <p class="bnf-nota">A depreciação segue o método Ross-Heidecke: D = (100 − k) / 100. O Valor Total = Quantidade × Valor Unitário × Depreciação. "▸ SGPD" em cada linha abre os campos do laudo no SGPD, já com os termos padrão do FTN.</p>
+    <p class="bnf-nota">Valores como no laudo do SGPD: quantidade com 2 casas; Valor Total = custo de reedição = Quantidade × Valor Unitário × (1 − depreciação resultante). Grau baixo de vulnerabilidade: sem depreciação; sem vulnerabilidade: Ross-Heidecke (estado 3,0, vida 20, idade 5); demais: pela coluna Depreciação. Linhas iguais somam no total (por isso o total pode diferir da soma das linhas em 1 centavo). "▸ SGPD" em cada linha abre os campos do laudo no SGPD, já com os termos padrão do FTN.</p>
   </div>
   </div>
 
@@ -21441,10 +21441,11 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     if(nrep.length){
       if(rep.length) ensure(doc,ctx,120); else novaPagina(doc,ctx);
       secBar(doc,ctx,"MEMORIAL DE CÁLCULO DE BENFEITORIAS NÃO REPRODUTIVAS");
-      if(!rep.length) paragrafo(doc,ctx,"Valor Total = Quantidade × Valor Unitário × Depreciação (método de Ross-Heidecke: D = (100 − k) / 100).",8.5);
+      // 02/12/2026: o valor das não reprodutivas é o custo de reedição do laudo do SGPD (js/105, plano de paridade)
+      paragrafo(doc,ctx,"Valor Total = Quantidade × Valor Unitário × (1 − depreciação resultante): custo de reedição pelo método indicado na coluna Deprec. (Ross-Heidecke: K = α + (1 − α)·C, com α = ½(x + x²) e x = idade/vida útil; sem depreciação: K = 0), como no laudo do SGPD.",8.5);
       nrep.forEach(marca);
       tabela([{t:"Discriminação / memória de cálculo",w:42,al:"l"},{t:"Unid.",w:7,al:"c"},{t:"Deprec.",w:12,al:"c"},{t:"Qtd.",w:9,al:"r"},{t:"Vl. unitário (R$)",w:14,al:"r"},{t:"Vl. total (R$)",w:16,al:"r"}],
-        nrep.map(function(l){ return [l.disc, l.unid, l.dep, l.qtd, l.vu, (l.total || "").replace(/^R\$\s*/, "")]; }),
+        nrep.map(function(l){ return [l.disc, l.unid, l.depSgpd || l.dep, l.qtd, l.vuSgpd || l.vu, (l.total || "").replace(/^R\$\s*/, "")]; }),
         ["TOTAL DAS BENFEITORIAS NÃO REPRODUTIVAS", tot("bnf_tot_13")]);
     }
     if(fontes.length){
@@ -21845,7 +21846,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
         secBar(doc,ctx,"13 — BENFEITORIAS NÃO REPRODUTIVAS");
         const linhas13 = window.BNF_lerLinhas("13").filter(l=>l.disc || l.vu);
         if(linhas13.length){
-          linhas13.forEach(l=> escreverItem(l, (li)=> (li.dep?("Deprec.: "+li.dep+"  |  "):"") ));
+          linhas13.forEach(l=> escreverItem(l, (li)=> ((li.depSgpd||li.dep)?("Deprec.: "+(li.depSgpd||li.dep)+"  |  "):"") ));
         } else {
           paragrafo(doc,ctx,"(Sem itens lançados no Quadro 13 — Benfeitorias Não Reprodutivas.)");
         }
@@ -23450,6 +23451,15 @@ function AV_gerarDescSituacao(){
   }
   // grau de vulnerabilidade do Relatório Socioeconômico (0 ausência, 1 baixa, 2 moderada, 3 alta; o confirmado na Conclusão, senão a Tabela 1)
   function grauVuln(){ try{ return typeof window.REL_grauFaixa === "function" ? window.REL_grauFaixa() : null; }catch(e){ return null; } }
+  // 02/12/2026 (decisão D): grau não confirmado → vale a Tabela 1, com aviso (o grau decide a depreciação)
+  function avisoGrau(){
+    let conf = true; try{ conf = typeof window.REL_grauConfirmado === "function" ? window.REL_grauConfirmado() : true; }catch(e){}
+    const g = grauVuln();
+    if(conf || g == null) return "";
+    const nome = ["ausência de vulnerabilidade", "baixa vulnerabilidade", "vulnerabilidade moderada", "alta vulnerabilidade"][g] || "";
+    return '<div class="sgq-mem"><div><b class="sgq-dif">⚠ Grau de vulnerabilidade não confirmado</b> na Conclusão do Relatório Socioeconômico: a depreciação usa o da Tabela 1 (' +
+      esc(nome) + '). Confirme o grau para fechar o valor.</div></div>';
+  }
   function fatorDep(tr){ const f = brnum(tr.querySelector(".bnf-dep")?.value); return isFinite(f) && f > 0 ? f : 1; }
   // valores que vêm da linha (não ficam no dataset, a não ser que o usuário os sobrescreva)
   function automaticos(tr, tipo, compartUsr){
@@ -23575,7 +23585,7 @@ function AV_gerarDescSituacao(){
       const mem = memDisponivel() ? memNome() : "";                // o mesmo PDF vai em todas as linhas (Tabela de Custos/Memória de Cálculo)
       [qn.custoPrincipal, qn.acessorias, qr.vb3, qr.vb4].forEach(function(lista){ lista.forEach(function(l){ l.mem = mem || "—"; }); });
       if(nr){
-        let h = sgqCaixa(!qn.principais.length, "Não há benfeitorias principais a serem indenizadas") +
+        let h = avisoGrau() + sgqCaixa(!qn.principais.length, "Não há benfeitorias principais a serem indenizadas") +
           sgqCaixa(!qn.acessorias.length, "Não há benfeitorias acessórias, máquinas e equipamentos a serem indenizados") +
           memBarra(qn.principais.length + qn.acessorias.length, qn.vb1.concat(qn.vb2).some(function(l){ return l.metodo === "Outro"; }));
         h += sgqTabela("Benfeitorias incluídas (Adicionar Benfeitoria)", [["nome","Descrição"],["situacao","Situação"],["fonteArea","Fonte da Área"],
@@ -23809,34 +23819,59 @@ function AV_gerarDescSituacao(){
       if(dados.sg && typeof dados.sg === "object"){ tr.dataset.sg = JSON.stringify(dados.sg); }
       const fonteEl = tr.querySelector(".bnf-fonte");
       if(fonteEl && dados.tabela){ fonteEl.textContent = textoFonte(dados.tabela); }
+      const aj = qtd2(tr);                                                   // cadastro antigo com mais de 2 casas: ajusta e avisa
+      if(aj && window.__BNF_AJUSTES) window.__BNF_AJUSTES.push({ disc:String(dados.disc || "").split(/\r?\n/)[0].slice(0, 60), de:aj.de, para:aj.para, unid:dados.unid || "" });
     }
+    const qEl = tr.querySelector(".bnf-qtd");
+    if(qEl) qEl.addEventListener("change", function(){ if(qtd2(tr) !== undefined){ BNF_recalc(); } });   // 2 casas ao sair do campo
     marcaPendente(tr, sgFinal(tr, grupo));
     BNF_recalc();
     return tr;
   };
 
+  /* 02/12/2026 (Fernando, docs/sgpd/plano-paridade-valores-benfeitorias.md): o app dá o MESMO valor do SGPD.
+     Quantidade com 2 casas em cada linha (decisão B); valor da linha = o do SGPD (reprodutiva: qtd × V.U.; não reprodutiva:
+     custo de REEDIÇÃO, já depreciado — decisão A); total de cada grupo = total dos quadros do SGPD (linhas iguais somadas,
+     cada custo arredondado a 2 casas, "Excluir do valor final" não soma). */
+  function qtd2(tr){
+    const el = tr.querySelector(".bnf-qtd"); if(!el) return null;
+    const v = String(el.value || "").trim(), n = brnum(v);
+    if(!v || !isFinite(n)) return null;
+    const novo = sgFmt(n);
+    if(novo !== v) el.value = novo;                                       // grafia: 2 casas e milhar ("1.420,00")
+    return Math.abs(n - sgR2(n)) > 1e-9 ? { de:v, para:novo } : null;   // só conta como ajuste se o número mudou
+  }
+  function valorLinha(tr, grupo){
+    const s = sgFinal(tr, grupo), l = linhaApp(tr), r = sgResumo(s, l, NaN);
+    return { v: isFinite(r.valorSgpd) ? r.valorSgpd : (isFinite(l.total) ? sgR2(l.total) : 0), excluir: !!s.excluir, s:s, r:r, l:l };
+  }
+  // texto da depreciação e V.U. como foram para o SGPD (para o PDF; não vão para o cadastro)
+  function depTxt(s, r){
+    if(s.tipo === "reprodutiva") return "";
+    const m = s.metodo || "Sem depreciação";
+    if(m === "Sem depreciação") return m;
+    const pct = r.dep && r.dep.resultante != null ? sgFmt(r.dep.resultante) + " %" : "";
+    return m === "Ross-Heidecke" ? "Ross-Heidecke " + String(s.conserv || "").split(/\s*[–-]\s*/)[0] + " (" + pct + ")" : m + " " + pct;
+  }
   window.BNF_recalc = function(){
     let tot12=0, tot13=0;
     ["121","122","123","124","131","132"].forEach(grupo=>{
       const tab=document.querySelector('.bnf-tab[data-grupo="'+grupo+'"]');
       if(!tab) return;
-      let soma=0;
       tab.querySelectorAll("tbody tr.bnf-lin").forEach(tr=>{
-        const qtd=brnum(tr.querySelector(".bnf-qtd")?.value);
-        const vu=brnum(tr.querySelector(".bnf-vu")?.value);
-        const depStr=tr.querySelector(".bnf-dep")?.value || "";
-        const depNum=brnum(depStr);
-        // se depreciação for número (fator), multiplica; se for texto (PRODUTIVA/IMATURO), ignora
-        const fator = isFinite(depNum) ? depNum : 1;
-        const total = (isFinite(qtd)?qtd:0) * (isFinite(vu)?vu:0) * fator;
-        const cel=tr.querySelector(".bnf-vtotal");
-        if(cel) cel.textContent = money(total);
-        soma += total;
+        const x = valorLinha(tr, grupo), cel=tr.querySelector(".bnf-vtotal");
+        if(cel){
+          cel.textContent = money(x.v);
+          cel.title = x.excluir ? "Excluir do valor final do laudo: não soma no total" : (x.s.tipo === "reprodutiva" ? "Quantidade × V.U. (como no SGPD)" : "Custo de reedição (como no SGPD): " + depTxt(x.s, x.r));
+          cel.classList.toggle("bnf-exc", x.excluir);
+        }
       });
+      const soma = sgQuadros(itensSgpd([grupo])).tot.total;
       const totEl=document.getElementById("bnf_tot_"+grupo);
       if(totEl) totEl.textContent = money(soma);
       if(grupo==="131" || grupo==="132") tot13 += soma; else tot12 += soma;
     });
+    tot12 = sgR2(tot12); tot13 = sgR2(tot13);
     const tot12El=document.getElementById("bnf_tot_12");
     if(tot12El) tot12El.textContent = money(tot12);
     const tot13El=document.getElementById("bnf_tot_13");
@@ -23937,13 +23972,15 @@ function AV_gerarDescSituacao(){
   };
   // cadastro antigo: edificação (Tabela 48, ou unidade m²) vai para 13.1; o resto para 13.2 (o ⇅ da linha troca)
   function ehPrincipal(l){ return /^Tabela 48\b/.test(l.tabela || "") || /^m(²|2)$/i.test(String(l.unid || "").trim()); }
-  window.BNF_setLinhas = function(dados){
+  // totAntigos = avBenfTotais gravado no cadastro: se o total recalculado (regra do SGPD) mudar, avisa (decisão C: só grava ao salvar)
+  window.BNF_setLinhas = function(dados, totAntigos){
     if(!dados) return;
     var d = Object.assign({}, dados);
     if(d["13"] && !d["131"] && !d["132"]){
       d["131"] = d["13"].filter(ehPrincipal);
       d["132"] = d["13"].filter(function(l){ return !ehPrincipal(l); });
     }
+    window.__BNF_AJUSTES = [];
     GRUPOS.forEach(function(g){
       var tab = document.querySelector('.bnf-tab[data-grupo="'+g+'"]');
       if(!tab) return;
@@ -23951,7 +23988,30 @@ function AV_gerarDescSituacao(){
       (d[g]||[]).forEach(function(lin){ window.BNF_addLinha(g, lin); });
     });
     window.BNF_recalc();
+    var aj = window.__BNF_AJUSTES; window.__BNF_AJUSTES = null;
+    var mud = [];
+    if(totAntigos){
+      [["tot12","Item 12 (reprodutivas)"],["tot13","Item 13 (não reprodutivas)"]].forEach(function(p){
+        var a = brnum(String(totAntigos[p[0]] || "").replace(/R\$\s*/, "")), n = brnum(String((window.__AV_BENF__ || {})[p[0]] || "").replace(/R\$\s*/, ""));
+        if(isFinite(a) && isFinite(n) && Math.abs(a - n) >= 0.005) mud.push(p[1] + ": " + money(a) + " → " + money(n));
+      });
+    }
+    window.__BNF_AVISO = (mud.length || aj.length) ? { totais:mud, qtds:aj } : null;
+    avisoRecalc();
   };
+  // aviso ao abrir: totais/quantidades mudaram pela regra do SGPD (some quando o cadastro é salvo ou outro é aberto)
+  function avisoRecalc(){
+    document.querySelectorAll(".bnf-aviso-recalc").forEach(function(e){ e.remove(); });
+    var a = window.__BNF_AVISO; if(!a) return;
+    var h = '<b>Valores recalculados pela regra do SGPD</b> (02/12/2026; o cadastro só muda quando você salvar).';
+    if(a.totais.length) h += '<br>' + a.totais.map(esc).join("<br>");
+    if(a.qtds.length) h += '<br>Quantidade com 2 casas: ' + a.qtds.map(function(q){ return esc(q.disc) + " " + esc(q.de) + " → " + esc(q.para) + (q.unid ? " " + esc(q.unid) : ""); }).join("; ");
+    ["bnf_tot_12","bnf_tot_13"].forEach(function(id){
+      var t = document.getElementById(id), box = t && t.closest(".bnf-total-geral");
+      if(!box) return;
+      var div = document.createElement("div"); div.className = "bnf-aviso-recalc"; div.innerHTML = h; box.after(div);
+    });
+  }
   function lerTr(tr){
     var sg = sgLer(tr);
     return {
@@ -23973,7 +24033,17 @@ function AV_gerarDescSituacao(){
     if(grupo === "13") return window.BNF_lerLinhas("131").concat(window.BNF_lerLinhas("132"));
     const tab=document.querySelector('.bnf-tab[data-grupo="'+grupo+'"]');
     if(!tab) return [];
-    return [...tab.querySelectorAll("tbody tr.bnf-lin")].map(lerTr);
+    // depSgpd / vuSgpd: o que foi para o SGPD (método e V.U. da compartilhada), só para o PDF — não enumeráveis, não vão para o cadastro
+    return [...tab.querySelectorAll("tbody tr.bnf-lin")].map(function(tr){
+      const o = lerTr(tr);
+      try{
+        const x = valorLinha(tr, grupo);
+        Object.defineProperty(o, "depSgpd", { value: depTxt(x.s, x.r), enumerable:false });
+        Object.defineProperty(o, "vuSgpd", { value: x.s.tipo === "reprodutiva" ? (x.s.vuSgpd || o.vu) : sgFmt(sgVuSgpd(x.s, x.l)), enumerable:false });
+        Object.defineProperty(o, "excluir", { value: x.excluir, enumerable:false });
+      }catch(e){}
+      return o;
+    });
   };
 
   document.addEventListener("DOMContentLoaded", function(){
@@ -45478,7 +45548,7 @@ function AV_gerarDescSituacao(){
     etapa("PDF do laudo de origem (Ficha)", function(){ if(window.FB_setOrigemDocs) window.FB_setOrigemDocs(pacote.fbOrigemDocs || []); });
     etapa("mapas avulsos (Técnica)", function(){ if(window.MAV_set) window.MAV_set(pacote.tecMapas || []); });
     etapa("figuras (DESP 2)", function(){ if(pacote.d2figs && window.D2_setFigs) window.D2_setFigs(pacote.d2figs); });
-    etapa("benfeitorias reprodutivas/não reprodutivas (itens 12/13)", function(){ if(pacote.avBenf && window.BNF_setLinhas) window.BNF_setLinhas(pacote.avBenf); });
+    etapa("benfeitorias reprodutivas/não reprodutivas (itens 12/13)", function(){ if(pacote.avBenf && window.BNF_setLinhas) window.BNF_setLinhas(pacote.avBenf, pacote.avBenfTotais); });
     etapa("amostra de mercado (Terra Nua)", function(){ if(pacote.avAmostra && window.AV_preencherAmostra) window.AV_preencherAmostra(pacote.avAmostra); });
     etapa("recálculo da avaliação", function(){ if(typeof window.AV_recalcular==="function") window.AV_recalcular(); });
     // cadastros salvos com "– FTN" no código passam a mostrar a UF (29/09/2026); a pasta é renomeada no próximo Salvar
@@ -75369,6 +75439,10 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
 #av_sg .sgq-resumo{display:flex; flex-wrap:wrap; gap:4px 18px; font-size:12px; color:var(--label, #5a6b7c); margin-top:8px;}
 #av_sg .sgq-resumo b{color:var(--azul-esc, #0e3a66);}
 #av_sg .sgq-resumo .sgq-dif{color:#9a6500;}
+/* 02/12/2026: valores pela regra do SGPD — aviso ao abrir (totais/quantidades mudaram) e linha "Excluir do valor final" */
+.bnf-aviso-recalc{margin:6px 0 10px; padding:8px 10px; border:1px solid #e7c27a; border-left:3px solid #c98a12; border-radius:6px;
+  background:#fdf6e6; color:#6b4a06; font-size:12px; line-height:1.45; text-align:left;}
+#panel-avaliacao td.bnf-vtotal.bnf-exc, #panel-desp1-tecnica td.bnf-vtotal.bnf-exc{color:#8a98a8; text-decoration:line-through;}
 @media (max-width:600px){
   #panel-avaliacao .bnf-sg-media, #panel-desp1-tecnica .bnf-sg-media{grid-column:auto;}
 }
@@ -76800,7 +76874,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
    SERVIDOR_RECOMENDADO .... versão do último server.js publicado; abaixo disto só avisa (versao.js --servidor atualiza). */
-window.APP_VERSAO = '2026.12.01-10';
+window.APP_VERSAO = '2026.12.02-1';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.01-4';
 (function(){
