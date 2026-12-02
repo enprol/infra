@@ -23571,6 +23571,17 @@ function AV_gerarDescSituacao(){
     if(b && b.closest("#av_sg")) memGerar(b.getAttribute("data-memcalc") === "ver", b);
   });
   let sgqTimer = 0;
+  // 02/12/2026: resumo para a Auditoria do cadastro (js/191): erros dos painéis, nomes repetidos, recálculo não salvo, grau não confirmado
+  window.BNF_auditar = function(){
+    const qn = sgQuadros(itensSgpd(["131","132"])), qr = sgQuadros(itensSgpd(["121","122","123","124"]));
+    const n = qn.principais.length + qn.acessorias.length + qr.vb3.length + qr.vb4.length;
+    let conf = true; try{ conf = typeof window.REL_grauConfirmado === "function" ? window.REL_grauConfirmado() : true; }catch(e){}
+    const g = grauVuln();
+    return { linhas:n, erros:qn.erros + qr.erros, repetidos:(qn.repetidos || []).concat(qr.repetidos || []),
+      tot12:qr.tot.total, tot13:qn.tot.total, aviso:window.__BNF_AVISO || null,
+      grauNaoConf: !conf && g != null && (qn.principais.length + qn.acessorias.length) > 0,
+      grauNome: ["ausência de vulnerabilidade", "baixa vulnerabilidade", "vulnerabilidade moderada", "alta vulnerabilidade"][g] || "" };
+  };
   // 01/12/2026: os mesmos quadros como dado (lançar/conferir no SGPD linha a linha)
   window.BNF_sgpdDados = function(){
     return { naoReprodutivas: sgQuadros(itensSgpd(["131","132"])), reprodutivas: sgQuadros(itensSgpd(["121","122","123","124"])),
@@ -71309,6 +71320,20 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
       if(!d.sgpd.falta && !d.sgpd.atencao) achado(L, G_SG, "ok", "Dados de Propriedade e Proprietário prontos para lançar", "", { acao:"sgpd" });
     }
     if(d.checklistDocs === 0) achado(L, G_SG, "atencao", "Nenhum documento anexado ao check list do Jurídico", "O Checklist Documental (Relatório Documental do SGPD) sairia só com a folha de rosto.");
+    /* 02/12/2026: benfeitorias — o item 12/13 do app segue a regra do SGPD (docs/sgpd/plano-paridade-valores-benfeitorias.md) */
+    var b = d.benf;
+    if(b && b.linhas){
+      var R = function(x){ return "R$ " + Number(x || 0).toLocaleString("pt-BR", { minimumFractionDigits:2, maximumFractionDigits:2 }); };
+      if(b.repetidos && b.repetidos.length) achado(L, G_SG, "erro", "Benfeitoria com nome repetido", "O SGPD não aceita dois custos com o mesmo nome na mesma aba: " + b.repetidos.join("; ") + ". Mudar o nome no \"▸ SGPD\" da linha.");
+      if(b.erros) achado(L, G_SG, "atencao", b.erros + (b.erros === 1 ? " ponto a corrigir" : " pontos a corrigir") + " nos painéis \"▸ SGPD\" das benfeitorias", "Ver a linha marcada com ⚠ na Técnica (itens 12/13).");
+      if(b.grauNaoConf) achado(L, G_SG, "atencao", "Depreciação das benfeitorias pelo grau da Tabela 1", "O grau não está confirmado na Conclusão do Relatório Socioeconômico; o valor usa " + b.grauNome + ". Confirmar o grau fecha o valor.", { id:"rel_grau_conf" });
+      if(b.aviso){
+        var det = (b.aviso.totais || []).concat((b.aviso.qtds || []).map(function(q){ return q.disc + ": " + q.de + " → " + q.para + (q.unid ? " " + q.unid : ""); }));
+        achado(L, G_SG, "atencao", "Valores das benfeitorias recalculados pela regra do SGPD, ainda não salvos", det.join(" · ") + ". Salvar o cadastro grava os valores novos.");
+      }
+      if(!(b.repetidos && b.repetidos.length) && !b.erros && !b.grauNaoConf && !b.aviso)
+        achado(L, G_SG, "ok", "Benfeitorias prontas para o SGPD", "Item 12: " + R(b.tot12) + " · item 13: " + R(b.tot13) + " (mesmos valores dos quadros do SGPD).");
+    }
     return L;
   }
 
@@ -71480,6 +71505,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     try{ d.total_kml = window.MDP_areaTotalKml ? window.MDP_areaTotalKml() : ""; }catch(e){}
     try{ if(typeof window.REL_grauConfirmado === "function") d.grauConfirmado = !!window.REL_grauConfirmado(); }catch(e){}
     try{ if(typeof window.PAR_totalDocs === "function") d.checklistDocs = window.PAR_totalDocs() | 0; }catch(e){}
+    try{ if(typeof window.BNF_auditar === "function") d.benf = window.BNF_auditar(); }catch(e){}
     return d;
   }
 
@@ -76874,7 +76900,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
    SERVIDOR_RECOMENDADO .... versão do último server.js publicado; abaixo disto só avisa (versao.js --servidor atualiza). */
-window.APP_VERSAO = '2026.12.02-1';
+window.APP_VERSAO = '2026.12.02-2';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.01-4';
 (function(){
