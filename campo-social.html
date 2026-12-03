@@ -4068,6 +4068,9 @@ function pacote(f){
       if(c.t === "tog"){ campos[c.k.replace(/^campos\./, "")] = { __chk: !!getv(f, c.k) }; return; }
       if(c.t !== "chks") return;
       var marc = getv(f, c.k) || [];
+      // grupo de escolha única (todas as opções exclusivas, ex.: PF/PJ = rádios na web) sem resposta: não manda nada,
+      // senão a web desmarcaria o padrão dela (PF) e ficaria sem tipo nenhum
+      if(!marc.length && c.x && c.x.length === c.o.length) return;
       c.ids.forEach(function(id, i){ campos[id] = { __chk: marc.indexOf(c.o[i]) >= 0 }; });
     });
   });
@@ -4091,7 +4094,11 @@ function pacote(f){
     if(ehNI(cp[id])){ campos[id] = ""; campos[id + "_ni"] = { __chk:true }; }
   });
   if(/^\s*n[ãa]o possui\s*$/i.test(String(cp.fb_matricula || ""))){ campos.fb_matricula = "Não possui"; campos.fb_mat_nao_possui = { __chk:true }; }
-  if(cp.fb_aplicador && !cp.fb_ass_nome) campos.fb_ass_nome = cp.fb_aplicador;
+  // nome da assinatura em maiúsculas, como o FB_APLICADORES da web (js/119) grava ao escolher o aplicador
+  if(cp.fb_aplicador && !cp.fb_ass_nome) campos.fb_ass_nome = String(cp.fb_aplicador).toUpperCase();
+  // data: o app usa <input type=date> (AAAA-MM-DD); a web usa dd/mm/aaaa com máscara (js/113)
+  var md = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(cp.fb_data || ""));
+  if(md) campos.fb_data = md[3] + "/" + md[2] + "/" + md[1];
   // estado civil: a lista da web é em maiúsculas (SOLTEIRO(A)…); o informante é sempre pessoa física (CPF)
   ["fb_estcivil","fb_ocup_estcivil"].forEach(function(id){ if(cp[id]) campos[id] = String(cp[id]).toUpperCase(); });
   if(cp.fb_ocup_cpf) campos.fb_ocup_cpf_tipo = "cpf";
@@ -4108,6 +4115,11 @@ function pacote(f){
   var t1 = ((f.relTabelas || {})[1]) || [], s1 = t1.filter(function(l){ return l && l.resp === "Sim"; }).length;
   if(t1.some(function(l){ return l && l.resp; })) campos.rel_grau_vuln = IVS_FAIXAS[s1 === 0 ? 0 : (s1 <= 2 ? 1 : (s1 <= 5 ? 2 : 3))][2];
   if(cp.fb_prop_mesmo_end) END_PROP.forEach(function(p){ var k0 = p[0].replace("campos.",""), k1 = p[1].replace("campos.",""); if(cp[k0]) campos[k1] = cp[k0]; });
+  // a web aplica os campos na ordem das chaves: o tipo (CPF/CNPJ) tem de vir ANTES do número, senão a máscara de CPF
+  // corta o CNPJ em 11 dígitos (js/119 ligarMascaras)
+  var primeiro = {};
+  ["fb_cpf_tipo", "fb_ocup_cpf_tipo"].forEach(function(k){ if(k in campos){ primeiro[k] = campos[k]; delete campos[k]; } });
+  campos = Object.assign(primeiro, campos);
   return {
     _app: "ENPROL-FichaSocial", _v: 1,
     _geradoEm: new Date().toISOString(),
@@ -4487,8 +4499,10 @@ function concluirImport(o, nomeArqv, local, tipo, motivo){
           if(v2 && typeof v2 === "object") cc[id2] = !!v2.__chk;
         }
       }); });
-      // formatos da web de volta aos do app: grau "0"–"3", estado civil em maiúsculas
+      // formatos da web de volta aos do app: grau "0"–"3", estado civil em maiúsculas, data dd/mm/aaaa
       var cc0 = nf.campos || {};
+      var dd = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(cc0.fb_data || ""));
+      if(dd) cc0.fb_data = dd[3] + "-" + dd[2] + "-" + dd[1];
       if(/^[0-3]$/.test(String(cc0.rel_grau_conf || ""))) cc0.rel_grau_conf = GRAU_OPC[+cc0.rel_grau_conf];
       ["fb_estcivil","fb_ocup_estcivil"].forEach(function(id){
         var def = defDe("campos." + id), v = String(cc0[id] || "").toUpperCase();

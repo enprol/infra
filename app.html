@@ -54722,6 +54722,23 @@ window.DRL_gerarPDF=async function(opts){
     }
   };
 
+  /* 03/12/2026: arquivos de versões antigas do app (ainda nos celulares) trazem formatos que a web não aceita:
+     data AAAA-MM-DD (a máscara dd/mm/aaaa a embaralhava), "CPF"/"CNPJ" em maiúsculas e o tipo DEPOIS do número
+     (a máscara de CPF cortava o CNPJ). Normaliza e põe o tipo na frente. Mexe no próprio objeto `campos`. */
+  function SC_formatos(campos){
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(campos.fb_data || ""));
+    if(m) campos.fb_data = m[3] + "/" + m[2] + "/" + m[1];
+    var tipos = {};
+    ["fb_cpf_tipo", "fb_ocup_cpf_tipo"].forEach(function(k){
+      if(campos[k] == null) return;
+      tipos[k] = String(campos[k]).toLowerCase(); delete campos[k];
+    });
+    var resto = {}; Object.keys(campos).forEach(function(k){ resto[k] = campos[k]; delete campos[k]; });
+    Object.keys(tipos).forEach(function(k){ campos[k] = tipos[k]; });
+    Object.keys(resto).forEach(function(k){ campos[k] = resto[k]; });
+    return campos;
+  }
+
   /* ---------------- Ficha Social (Anexo B) vinda do app das assistentes ----------- */
   window.CAMPOSOC_importar = function(input){
     var file = input && input.files && input.files[0];
@@ -54734,6 +54751,7 @@ window.DRL_gerarPDF=async function(opts){
           throw new Error("Este arquivo não é uma Ficha Social do app das assistentes sociais.");
 
         var campos = o.campos || {};
+        SC_formatos(campos);
         var nPreenchidos = Object.keys(campos).filter(function(k){
           var v = campos[k];
           return (v && typeof v === "object") ? !!v.__chk : (v != null && String(v).trim());
@@ -54750,7 +54768,9 @@ window.DRL_gerarPDF=async function(opts){
                 + (o.relTabelas ? ("• Tabelas 1 e 2 de vulnerabilidade + classificação IVS\n") : "")
                 + (o.parChecklist ? ("• Check list documental do Parecer Jurídico\n") : "")
                 + "• " + (o.fotos||[]).length + " fotografia(s) → 5.3\n"
-                + "• relato de campo e grau de vulnerabilidade → Relatório Técnico\n"
+                // 03/12/2026: o app novo não manda relato nem local/data (escritos aqui, no PC); manda o grau CONFIRMADO
+                + (campos.rel_grau_conf != null && campos.rel_grau_conf !== "" ? "• grau de vulnerabilidade confirmado → Conclusão do Relatório Técnico\n" : "")
+                + (campos.rel_34_relato ? "• relato de campo → Relatório Técnico\n" : "")
                 + ((o.assinaturas && o.assinaturas.fb) ? "• assinatura do(a) vistoriador(a)\n" : "");
         if(jaTem) msg += "\nATENÇÃO: " + jaTem + " campo(s) já preenchido(s) serão substituídos.";
         msg += "\n\nImportar agora?";
@@ -54775,8 +54795,15 @@ window.DRL_gerarPDF=async function(opts){
         }
         if(o.parChecklist && window.PAR_setChecklist) window.PAR_setChecklist(o.parChecklist);
         if(o.fotos && o.fotos.length && window.FB_setFotos){
-          var atuais = (window.FB_getFotos ? window.FB_getFotos() : []) || [];
-          window.FB_setFotos(atuais.concat(o.fotos));
+          // 03/12/2026: com a legenda (o app manda as legendas num array à parte) e sem repetir foto que já está no 5.3
+          var atuais = (window.FB_getFotos ? window.FB_getFotos() : []) || [], vistas = {}, novas = [];
+          atuais.forEach(function(x){ var sr = (typeof x === "string") ? x : (x && x.src) || ""; if(sr) vistas[assinatura({ src:sr })] = true; });
+          o.fotos.forEach(function(x, i){
+            var sr = (typeof x === "string") ? x : (x && x.src) || ""; if(!sr) return;
+            var sg = assinatura({ src:sr }); if(vistas[sg]) return; vistas[sg] = true;
+            novas.push({ src:sr, legenda:(typeof x === "object" && x.legenda) || (o.legendas && o.legendas[i]) || "" });
+          });
+          if(novas.length) window.FB_setFotos(atuais.concat(novas));
         }
         if(o.assinaturas && o.assinaturas.fb){
           window.__ASSIN__ = window.__ASSIN__ || {fb:null, rel:null};
@@ -54863,6 +54890,7 @@ window.DRL_gerarPDF=async function(opts){
         if(!o || o._app !== "ENPROL-FichaSocial")
           throw new Error("Este arquivo não é uma Ficha Social do app das assistentes sociais.");
         var campos = o.campos || {}, G = function(id){ return document.getElementById(id); };
+        SC_formatos(campos);
         var lista = [];     // {sec, rot, atual, novo, auto, ap}
         function cmp(sec, rot, atual, novo, ap){
           var nv = sc_txt(novo); if(!nv) return;                 // vazio no arquivo nunca apaga
@@ -54889,8 +54917,18 @@ window.DRL_gerarPDF=async function(opts){
             var outro = null;
             if(e.type === "radio" && e.name){ Array.prototype.forEach.call(document.querySelectorAll('input[type="radio"]'), function(r){ if(r.name === e.name && r.checked) outro = r; }); }
             var rotOp = function(x){ var l = x.closest("label"); return sc_txt(l ? l.textContent : (x.value || x.id)); };
-            lista.push({ sec:sec, rot:rot, atual: outro ? rotOp(outro) : "", novo: e.type === "radio" ? rotOp(e) : "marcar", auto:!outro,
-              ap:(function(e, id){ return function(){ e.checked = true; sc_dispara(e, id); }; })(e, id) });
+            // 03/12/2026: caixa exclusiva ("N/A", "Nenhuma", "Não se aplica"…, data-nenhum) e as demais do mesmo grupo não convivem:
+            // marcar uma desmarca a(s) outra(s) — e isso aparece para confirmar, porque tira marca que já estava no cadastro
+            var grp = e.type === "checkbox" && e.closest(".fb-checks"), tirar = [];
+            if(grp) tirar = Array.prototype.filter.call(grp.querySelectorAll('input[type="checkbox"]:checked'), function(c){
+              return c !== e && (e.hasAttribute("data-nenhum") ? !c.hasAttribute("data-nenhum") : c.hasAttribute("data-nenhum"));
+            });
+            lista.push({ sec:sec, rot:rot, atual: outro ? rotOp(outro) : tirar.map(rotOp).join(", "),
+              novo: e.type === "radio" ? rotOp(e) : (tirar.length ? rotOp(e) + " (desmarca: " + tirar.map(rotOp).join(", ") + ")" : "marcar"), auto:!outro && !tirar.length,
+              ap:(function(e, id, tirar){ return function(){
+                tirar.forEach(function(c){ if(c.checked){ c.checked = false; sc_dispara(c, c.id); } });
+                e.checked = true; sc_dispara(e, id);
+              }; })(e, id, tirar) });
             return;
           }
           if(v && typeof v === "object") return;
@@ -77031,7 +77069,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
    SERVIDOR_RECOMENDADO .... versão do último server.js publicado; abaixo disto só avisa (versao.js --servidor atualiza). */
-window.APP_VERSAO = '2026.12.03-2';
+window.APP_VERSAO = '2026.12.03-3';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.03-2';
 (function(){
