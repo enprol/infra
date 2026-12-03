@@ -5681,6 +5681,7 @@ body.ativ-pesquisa{ overflow:hidden; }
       <button type="button" class="pg-btn" id="pgBtnPadroes" onclick="PADROES_abrir()" title="Cabeçalho, rodapé, capa, tabelas e logotipos dos PDFs de todos os cadastros"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4M10 12h6M10 16h6"/></svg>Padrões de documento</button>
       <button type="button" class="pg-btn" id="pgBtnMapa" onclick="PG_mapaAlternar()" aria-expanded="false"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6 9 4z"/><path d="M9 4v14M15 6v14"/></svg>Mapa Geral</button>
       <button type="button" class="pg-btn" id="pgBtnGraf" onclick="PG_grafAlternar()" aria-expanded="false"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/></svg>Gráficos</button>
+      <button type="button" class="pg-btn" id="pgBtnEntregas" onclick="ENTV_abrir()" hidden title="Versões do material técnico registradas no Baixar material técnico, de todos os cadastros (gerencial)"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="9" r="5.5"/><path d="M8.6 13.4 7 21l5-2.6 5 2.6-1.6-7.6"/></svg>Entregas</button>
       <button type="button" class="pg-btn" id="pgxBtnFiltros" onclick="PGX_toggleFiltros()"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Filtros<span class="pgx-badge" id="pgxFiltN" hidden></span></button>
       <button type="button" class="pg-btn" id="pgxBtnValores" onclick="PGX_toggleValores()" title="Mostrar só as áreas e valores (R$) do cálculo da terra nua — em negrito, o que entrou no cálculo de cada cadastro"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v18M16.5 7.5H10a2.75 2.75 0 0 0 0 5.5h4a2.75 2.75 0 0 1 0 5.5H7"/></svg>Valores</button>
       <button type="button" class="pg-btn" onclick="PGX_exportar()" title="Baixar a visão atual em CSV (abre no Excel)"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg>Exportar</button>
@@ -44936,7 +44937,10 @@ function AV_gerarDescSituacao(){
     var hoje = new Date(), semana = new Date(Date.now() - 7 * 86400000);
     var d = dialogo("ses_aud",
       '<div class="ses-usr ses-aud" role="document" aria-labelledby="ses_a_tit">' +
-      '<div class="ses-usr-cab"><h2 id="ses_a_tit">Auditoria</h2><button type="button" class="ses-x" id="ses_a_fechar" aria-label="Fechar">×</button></div>' +
+      '<div class="ses-usr-cab"><h2 id="ses_a_tit">Auditoria</h2>' +
+      (window.ENTV_montar ? '<div class="ses-abas" role="tablist" aria-label="Partes da auditoria"><button type="button" role="tab" id="ses_a_t_reg" aria-selected="true" aria-controls="ses_a_reg">Registros</button><button type="button" role="tab" id="ses_a_t_ent" aria-selected="false" aria-controls="ses_a_ent" tabindex="-1">Entregas</button></div>' : '') +
+      '<button type="button" class="ses-x" id="ses_a_fechar" aria-label="Fechar">×</button></div>' +
+      '<div id="ses_a_reg" role="tabpanel" aria-labelledby="ses_a_t_reg">' +
       '<div class="ses-integ" id="ses_a_integ" role="status">Conferindo a corrente…</div>' +
       '<form class="ses-novo ses-aud-filtro" id="ses_a_form"><div class="ses-novo-lin">' +
       '<label>De<input id="ses_a_de" class="data-br" inputmode="numeric" placeholder="dd/mm/aaaa" value="' + dataBR(isoDia(semana)) + '"></label>' +
@@ -44946,8 +44950,24 @@ function AV_gerarDescSituacao(){
       '<button type="submit" class="ses-pri">Filtrar</button></div></form>' +
       '<div class="ses-aud-total" id="ses_a_total" role="status"></div>' +
       '<div class="ses-usr-tab-wrap"><table class="ses-usr-tab"><caption class="ses-sr">Registros de auditoria</caption><thead><tr><th scope="col">Quando</th><th scope="col">Usuário</th><th scope="col">Máquina</th><th scope="col">Ação</th><th scope="col">Cadastro / alvo</th><th scope="col">Resultado</th><th scope="col">Detalhe</th></tr></thead><tbody id="ses_a_lista"></tbody></table></div>' +
-      '<div class="ses-erro" id="ses_a_erro" role="alert"></div></div>');
+      '<div class="ses-erro" id="ses_a_erro" role="alert"></div></div>' +
+      '<div id="ses_a_ent" role="tabpanel" aria-labelledby="ses_a_t_ent" hidden></div></div>');
     $("ses_a_fechar").onclick = function(){ d.close(); };
+    /* E4 (03/12/2026): aba Entregas = visão geral das versões entregues (js/212) */
+    if($("ses_a_t_reg")){
+      var aba = function(ent){
+        $("ses_a_reg").hidden = ent; $("ses_a_ent").hidden = !ent;
+        [["ses_a_t_reg", !ent], ["ses_a_t_ent", ent]].forEach(function(p){ var b = $(p[0]); b.setAttribute("aria-selected", String(p[1])); b.tabIndex = p[1] ? 0 : -1; });
+        if(ent && !$("ses_a_ent").firstChild) window.ENTV_montar($("ses_a_ent"));
+      };
+      $("ses_a_t_reg").onclick = function(){ aba(false); };
+      $("ses_a_t_ent").onclick = function(){ aba(true); };
+      d.querySelector(".ses-abas").onkeydown = function(ev){
+        if(ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+        ev.preventDefault(); var ent = $("ses_a_ent").hidden; aba(ent); $(ent ? "ses_a_t_ent" : "ses_a_t_reg").focus();
+      };
+      d.addEventListener("close", function(){ var r = $("ses_a_ent"); if(r && r._entvLimpar) r._entvLimpar(); }, { once:true });
+    }
     $("ses_a_form").onsubmit = function(ev){ ev.preventDefault(); carregar(); };
     d.showModal();
     async function chamar(c){
@@ -75406,7 +75426,301 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
 .ent-sec{ color:var(--gl-mut,#55616F); font-size:12px; }
 
 @media (max-width:760px){ .ent-conf, .ent-pronto{ grid-template-columns:1fr; } .ent-campos{ grid-template-columns:1fr; } .ent-filete{ display:none; } }
-</style><script>/* ===== RGV — motor do modelo de terra nua por perfil (F1, 27/11/2026) =====
+</style><style>
+/* Versões entregues — visão geral (E4, 03/12/2026; js/212). Dentro da moldura .ses-usr/.ses-aud (css/147).
+   Linha do tempo (.ent-tl…) e etiqueta de conferência (.ent-conf-res) vêm do css/191. Prefixo .entv- */
+.entv-dlg .entv-sub{ margin:2px 0 12px; font-size:12.5px; }
+.entv-filtro .ses-novo-lin label.entv-txt-l{ flex:2 1 240px; }
+.entv-chk{ display:inline-flex !important; flex-direction:row !important; align-items:center; gap:6px; margin-top:8px; font:500 12.5px var(--gl-font) !important; letter-spacing:0 !important; color:var(--gl-txt,#1E2935) !important; cursor:pointer; }
+.entv-chk input{ width:15px; height:15px !important; margin:0; padding:0 !important; accent-color:var(--gl-navy,#1B3A5C); }
+.entv-cols{ display:grid; grid-template-columns:240px minmax(0,1fr); gap:0; height:clamp(420px, calc(100vh - 250px), 760px); border:1px solid #E3E8EE; border-radius:10px; overflow:hidden; }
+.entv-arv{ overflow:auto; padding:8px 6px; background:#F8FAFC; border-right:1px solid #E3E8EE; font:500 13px var(--gl-font); }
+.entv-arv details{ margin:0; }
+.entv-arv summary{ display:flex; align-items:center; gap:6px; padding:5px 6px; border-radius:6px; cursor:pointer; color:var(--gl-ink,#0F2236); font-weight:600; list-style:none; }
+.entv-arv summary::-webkit-details-marker{ display:none; }
+.entv-arv summary::before{ content:"\25B8"; width:12px; color:var(--gl-mut,#5A6B7C); font-size:11px; transition:transform .15s; }
+.entv-arv details[open] > summary::before{ transform:rotate(90deg); }
+.entv-arv summary > span:first-of-type{ flex:1; min-width:0; }
+.entv-arv .entv-sps{ margin-left:12px; }
+.entv-arv ul{ list-style:none; margin:2px 0 4px 14px; padding:0; }
+.entv-n{ margin-left:auto; color:var(--gl-mut,#5A6B7C); font-weight:500; font-size:12px; font-variant-numeric:tabular-nums; }
+.entv-ctd{ display:flex; align-items:center; gap:6px; width:100%; margin:0 0 2px; padding:5px 8px; border:1px solid transparent; border-radius:6px; background:none; cursor:pointer; font:500 12.5px var(--gl-font); color:var(--gl-navy,#1B3A5C); text-align:left; }
+.entv-ctd:hover{ background:#EEF3F9; border-color:#DCE1E8; }
+.entv-ctd.on{ background:#fff; border-color:#1F6FC0; box-shadow:inset 3px 0 0 #1F6FC0; font-weight:650; }
+.entv-nome{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.entv-det{ display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; }
+.entv-tlbox{ flex:0 1 auto; max-height:45%; overflow:auto; padding:12px 16px 4px; }
+.entv-visbox{ flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
+.entv-visbox:empty{ display:none; }
+.entv-det:has(.entv-visbox:empty) .entv-tlbox{ max-height:none; flex:1 1 auto; }
+.entv-det:has(.entv-visor) .entv-tlbox{ max-height:32%; }
+.entv-vazio{ margin:14px 4px; font-size:13px; }
+.entv-cab{ display:flex; align-items:baseline; gap:10px; margin-bottom:8px; }
+.entv-cab h3{ margin:0; font:650 15px/1.3 var(--gl-disp,var(--gl-font)); color:var(--gl-ink,#0F2236); }
+.entv-cab h3:focus{ outline:none; }
+.entv-cab .entv-abrir{ margin-left:auto; }
+.entv-tl .ent-tl-i{ padding:6px 0 8px; }
+.entv-tl .ent-tl-i.entv-on .ent-tl-selo{ background:#1B3A5C; color:#fff; }
+.entv-dlg .ses-sec{ min-height:30px; padding:0 12px; border:1px solid #CBD3DD; border-radius:8px; background:#fff; color:var(--gl-navy,#1B3A5C); font:600 12.5px var(--gl-font); cursor:pointer; }
+.ses-aud .entv .ses-sec{ min-height:30px; padding:0 12px; font-size:12.5px; }
+.entv .ses-sec:disabled{ opacity:.6; cursor:default; }
+.entv-visor{ display:flex; flex-direction:column; flex:1 1 auto; min-height:0; border-top:1px solid #E3E8EE; }
+.entv-visor-bar{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; padding:8px 12px; background:#F8FAFC; font-size:13px; }
+.entv-visor-bar b{ color:var(--gl-ink,#0F2236); }
+.entv-visor-bar b:focus{ outline:none; }
+.entv-visor-bar > .ses-mut{ font-size:12px; }
+.entv-visor-acs{ margin-left:auto; display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.entv-visor-acs .ent-conf-res{ margin-top:0; }
+.entv-fechar-pdf{ width:30px; height:30px; }
+.entv-anulada{ margin:0; border-radius:0; border-width:1px 0 0; }
+.entv-ir{ display:flex; align-items:center; gap:6px; padding:6px 12px; overflow-x:auto; border-top:1px solid #EDF0F4; white-space:nowrap; }
+.entv-ir-rot{ font-size:12px; color:var(--gl-mut,#5A6B7C); flex:none; }
+.entv-chip{ flex:none; max-width:240px; overflow:hidden; text-overflow:ellipsis; padding:3px 10px; border:1px solid #DCE1E8; border-radius:999px; background:#fff; font:500 12px var(--gl-font); color:var(--gl-navy,#1B3A5C); cursor:pointer; }
+.entv-chip:hover:not(:disabled){ background:#EEF3F9; }
+.entv-chip.on{ background:var(--gl-sel,#E7EDF4); border-color:#1F6FC0; font-weight:650; }
+.entv-chip:disabled{ opacity:.55; cursor:default; }
+.entv-pdf{ position:relative; flex:1 1 auto; min-height:260px; background:#525659; }
+.entv-pdf iframe{ position:absolute; inset:0; width:100%; height:100%; border:0; }
+.entv-pdf-msg{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:20px; text-align:center; color:#fff; font:500 13px var(--gl-font); }
+/* abas Registros | Entregas da tela Auditoria (js/111) */
+.ses-abas{ display:inline-flex; gap:2px; padding:3px; margin-left:16px; margin-right:auto; border-radius:9px; background:#EEF1F4; }
+.ses-abas button{ min-height:30px; padding:0 14px; border:0; border-radius:7px; background:transparent; font:600 12.5px var(--gl-font); color:var(--gl-mut,#5A6B7C); cursor:pointer; }
+.ses-abas button[aria-selected="true"]{ background:#fff; color:var(--gl-ink,#0F2236); box-shadow:0 1px 2px rgba(15,34,54,.15); }
+@media (max-width:760px){ .entv-cols{ grid-template-columns:1fr; height:auto; } .entv-arv{ max-height:30vh; border-right:0; border-bottom:1px solid #E3E8EE; } .entv-pdf{ min-height:60vh; } }
+/* no dialog próprio (Painel Geral): a janela ocupa a altura da tela e o painel de duas colunas fica com o resto */
+.entv-dlg{ height:min(92vh,980px); box-sizing:border-box; display:flex; flex-direction:column; }
+.entv-dlg .entv-raiz, .entv-dlg .entv{ flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
+.entv-dlg .entv-cols{ flex:1 1 auto; height:auto; min-height:0; }
+.entv-det:has(.entv-visor) .entv-tlbox{ max-height:28%; }
+.entv-pdf{ min-height:200px; }
+</style><script>
+/* Versões entregues — visão geral (E4, 03/12/2026 — docs/decisoes/2026-12-02-versoes-entregues.md §6.3, §6.5.4 e §6.5.5).
+   Gerencial. Árvore seção › SPS › CTD à esquerda; à direita a linha do tempo do CTD e o PDF da entrega escolhida, com
+   "Ir para" por item (itens[].paginas -> #page=N). Entra de dois jeitos:
+     - aba Entregas da tela Auditoria (menu do nome, js/111) -> ENTV_montar(container)
+     - botão Entregas do Painel Geral, só quando o login não é exigido (Q5) -> ENTV_abrir() (dialog próprio)
+   O PDF abre num iframe DENTRO do dialog (a pré-visualização comum é uma div e não aparece por cima de um showModal). */
+(function(){
+  "use strict";
+  var API = (typeof window.CAD_SERVIDOR_URL === "string" ? window.CAD_SERVIDOR_URL : "").replace(/\/+$/, "");
+  function $(id){ return document.getElementById(id); }
+  function el(tag, cls, txt){ var e = document.createElement(tag); if(cls) e.className = cls; if(txt != null) e.textContent = txt; return e; }
+  function nFmt(n){ return n > 99 ? String(n) : ("0" + n).slice(-2); }
+  function dataBR(iso){ var x = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ""); return x ? x[3] + "/" + x[2] + "/" + x[1] : ""; }
+  function dataISO(br){ var t = String(br || "").trim(); if(!t) return ""; var x = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t); if(!x) return null;
+    var d = new Date(+x[3], +x[2] - 1, +x[1]); return d.getMonth() === +x[2] - 1 && d.getDate() === +x[1] ? x[3] + "-" + x[2] + "-" + x[1] : null; }
+  function quando(iso){ var d = new Date(iso); if(isNaN(d)) return ""; var z = function(n){ return ("0" + n).slice(-2); };
+    return z(d.getDate()) + "/" + z(d.getMonth() + 1) + "/" + d.getFullYear() + " " + z(d.getHours()) + ":" + z(d.getMinutes()); }
+  function quem(u, maq){ var n = u && typeof u === "object" ? (u.nome || u.login) : u; return n ? String(n) : (maq ? "máquina " + maq : ""); }
+  function curto(nome){ return String(nome || "").split(" - ")[0]; }
+  function mb(b){ return b ? (b / 1048576).toFixed(1).replace(".", ",") + " MB" : ""; }
+  function urlEnt(secao, ctd, resto){ return API + "/api/cadastros/" + encodeURIComponent(secao) + "/" + encodeURIComponent(ctd) + "/entregas" + (resto || ""); }
+  function svg(d){ return '<svg viewBox="0 0 24 24" aria-hidden="true" class="ent-ico">' + d + "</svg>"; }
+
+  function montar(raiz){
+    var E = { dados:null, sel:null, ent:null, url:null, pag:0, conf:null, gen:0 };
+    raiz.textContent = ""; raiz.classList.add("entv");
+    var f = el("form", "ses-novo ses-aud-filtro entv-filtro");
+    f.innerHTML = '<div class="ses-novo-lin">' +
+      '<label>De<input class="data-br entv-de" inputmode="numeric" placeholder="dd/mm/aaaa" autocomplete="off"></label>' +
+      '<label>Até<input class="data-br entv-ate" inputmode="numeric" placeholder="dd/mm/aaaa" autocomplete="off"></label>' +
+      '<label class="entv-txt-l">Contém<input class="entv-txt" placeholder="CTD, protocolo, destino, observação…" autocomplete="off"></label>' +
+      '<button type="submit" class="ses-pri">Filtrar</button></div>' +
+      '<label class="entv-chk"><input type="checkbox" class="entv-anul" checked> Mostrar anuladas</label>';
+    raiz.appendChild(f);
+    var tot = el("div", "ses-aud-total entv-tot"); tot.setAttribute("role", "status"); raiz.appendChild(tot);
+    var erro = el("div", "ses-erro"); erro.setAttribute("role", "alert"); raiz.appendChild(erro);
+    var cols = el("div", "entv-cols"); var arv = el("nav", "entv-arv"); arv.setAttribute("aria-label", "Cadastros com entregas");
+    var det = el("section", "entv-det");
+    var tlBox = el("div", "entv-tlbox"), visBox = el("div", "entv-visbox");   // o visor fica à parte: redesenhar a lista não recarrega o PDF
+    det.appendChild(tlBox); det.appendChild(visBox);
+    cols.appendChild(arv); cols.appendChild(det); raiz.appendChild(cols);
+    var q = function(c){ return f.querySelector(c); };
+    f.onsubmit = function(ev){ ev.preventDefault(); carregar(); };
+    q(".entv-anul").onchange = function(){ desenharArvore(); desenharDetalhe(); };
+
+    function visiveis(l){ return q(".entv-anul").checked ? l : l.filter(function(e){ return e.situacao !== "anulada"; }); }
+    async function carregar(){
+      erro.textContent = "";
+      var de = dataISO(q(".entv-de").value), ate = dataISO(q(".entv-ate").value);
+      if(de === null || ate === null){ erro.textContent = "Use as datas no formato dd/mm/aaaa (ou deixe em branco para todas)."; return; }
+      tot.textContent = "Lendo as entregas…";
+      var u = API + "/api/entregas?de=" + (de || "") + "&ate=" + (ate || "") + "&texto=" + encodeURIComponent(q(".entv-txt").value.trim());
+      try{
+        var r = await fetch(u, { credentials:"same-origin", cache:"no-store" }), j = await r.json().catch(function(){ return {}; });
+        if(!r.ok){ tot.textContent = ""; erro.textContent = j.erro || ("Erro " + r.status); return; }
+        E.dados = j;
+      }catch(x){ tot.textContent = ""; erro.textContent = "Sem resposta do servidor (" + (x && x.message || x) + ")."; return; }
+      if(E.sel && !lista(E.sel)){ E.sel = null; E.ent = null; fecharPdf(); }
+      desenharArvore(); desenharDetalhe(); desenharVisor();
+    }
+    function lista(s){ var a = E.dados && E.dados.arvore; return a && a[s.secao] && a[s.secao][s.sps] && a[s.secao][s.sps][s.ctd] || null; }
+    function desenharArvore(){
+      arv.textContent = "";
+      var a = (E.dados && E.dados.arvore) || {}, nEnt = 0, nCad = 0, ult = "";
+      Object.keys(a).sort().forEach(function(sec){
+        var dS = el("details", "entv-sec"); dS.open = true; var sS = el("summary"); dS.appendChild(sS); var cS = 0;
+        Object.keys(a[sec]).sort(function(x, y){ return x.localeCompare(y, "pt-BR", { numeric:true }); }).forEach(function(sps){
+          var dG = el("details", "entv-sps"); dG.open = true; var sG = el("summary"); dG.appendChild(sG); var cG = 0;
+          var ul = el("ul");
+          Object.keys(a[sec][sps]).sort(function(x, y){ return x.localeCompare(y, "pt-BR", { numeric:true }); }).forEach(function(ctd){
+            var l = visiveis(a[sec][sps][ctd]); if(!l.length) return;
+            l.forEach(function(e){ if(e.situacao !== "anulada" && e.data_entrega > ult) ult = e.data_entrega; });
+            cG += l.length; nCad++;
+            var li = el("li"), b = el("button", "entv-ctd"); b.type = "button";
+            var on = E.sel && E.sel.secao === sec && E.sel.sps === sps && E.sel.ctd === ctd; if(on){ b.classList.add("on"); b.setAttribute("aria-current", "true"); }
+            b.appendChild(el("span", "entv-nome", curto(ctd))); b.appendChild(el("span", "entv-n", String(l.length))); b.title = ctd;
+            b.onclick = function(){ E.sel = { secao:sec, sps:sps, ctd:ctd }; E.ent = null; fecharPdf(); desenharArvore(); desenharDetalhe(); desenharVisor(); var h = det.querySelector("h3"); if(h) h.focus(); };
+            li.appendChild(b); ul.appendChild(li);
+          });
+          if(!cG) return;
+          sG.appendChild(el("span", null, sps === "SEM-SPS" ? "Sem SPS" : sps)); sG.appendChild(el("span", "entv-n", String(cG)));
+          dG.appendChild(ul); dS.appendChild(dG); cS += cG;
+        });
+        if(!cS) return;
+        sS.appendChild(el("span", null, sec)); sS.appendChild(el("span", "entv-n", String(cS)));
+        arv.appendChild(dS); nEnt += cS;
+      });
+      if(!nEnt) arv.appendChild(el("p", "ses-mut entv-vazio", E.dados ? "Nenhuma entrega no filtro." : ""));
+      tot.textContent = E.dados ? (nEnt + (nEnt === 1 ? " entrega" : " entregas") + " · " + nCad + (nCad === 1 ? " cadastro" : " cadastros") + (ult ? " · última em " + dataBR(ult) : "")) : "";
+    }
+    function fecharPdf(){ E.gen++; if(E.url){ URL.revokeObjectURL(E.url); E.url = null; } E.conf = null; E.pag = 0; }
+    function desenharDetalhe(){
+      var det = tlBox; det.textContent = "";
+      if(!E.sel){ det.appendChild(el("p", "ses-mut entv-vazio", E.dados ? "Escolha um cadastro à esquerda para ver as entregas." : "")); return; }
+      var l = visiveis(lista(E.sel) || []);
+      var cab = el("div", "entv-cab"); var h = el("h3", null, curto(E.sel.ctd)); h.tabIndex = -1; cab.appendChild(h);
+      cab.appendChild(el("span", "ses-mut", E.sel.sps === "SEM-SPS" ? E.sel.secao : E.sel.sps));
+      if(window.PG_abrirCadastro){ var bo = el("button", "ses-sec entv-abrir", "Abrir o cadastro"); bo.type = "button";
+        bo.onclick = function(){ var s = E.sel; fecharTudo(); setTimeout(function(){ window.PG_abrirCadastro(s.ctd, s.secao); }, 30); }; cab.appendChild(bo); }
+      det.appendChild(cab);
+      var val = l.filter(function(e){ return e.situacao !== "anulada"; }), ultN = val.length ? Math.max.apply(null, val.map(function(e){ return e.n; })) : 0;
+      var ol = el("ol", "ent-tl entv-tl");
+      l.forEach(function(e){
+        var anul = e.situacao === "anulada", li = el("li", "ent-tl-i" + (anul ? " anulada" : "") + (E.ent === e.n ? " entv-on" : ""));
+        var lin = el("div", "ent-tl-lin");
+        lin.appendChild(el("span", "ent-tl-selo", "Nº " + nFmt(e.n) + " · " + dataBR(e.data_entrega)));
+        if(anul) lin.appendChild(el("span", "ent-tag ent-tag-anul", "Anulada")); else if(e.n === ultN) lin.appendChild(el("span", "ent-tag ent-tag-rec", "Mais recente"));
+        var info = []; if(e.destino || e.protocolo) info.push([e.destino, e.protocolo].filter(Boolean).join(" "));
+        if(e.paginas) info.push(e.paginas + " p.");
+        lin.appendChild(el("span", "ent-tl-info", info.join("   ")));
+        var bv = el("button", "ses-sec entv-ver", E.ent === e.n ? "Aberta" : "Ver"); bv.type = "button"; bv.disabled = E.ent === e.n; bv.setAttribute("data-n", e.n);
+        bv.setAttribute("aria-label", "Ver a entrega Nº " + nFmt(e.n)); bv.onclick = function(){ ver(e); };
+        var acs = el("span", "ent-tl-acs"); acs.appendChild(bv); lin.appendChild(acs); li.appendChild(lin);
+        li.appendChild(el("div", "ent-tl-sub", anul
+          ? "Anulada em " + quando(e.anulacao && e.anulacao.em) + (quem(e.anulacao && e.anulacao.usuario, e.anulacao && e.anulacao.maquina) ? " por " + quem(e.anulacao.usuario, e.anulacao.maquina) : "") + " — motivo: " + (e.anulacao && e.anulacao.motivo || "")
+          : "registrada em " + quando(e.registrado_em) + (quem(e.usuario, e.maquina) ? " por " + quem(e.usuario, e.maquina) : "") + (e.obs ? " · " + e.obs : "")));
+        ol.appendChild(li);
+      });
+      if(!l.length) det.appendChild(el("p", "ses-mut entv-vazio", "Só há entregas anuladas neste cadastro (marque Mostrar anuladas)."));
+      det.appendChild(ol);
+      if(E.ent && !l.some(function(x){ return x.n === E.ent; })){ E.ent = null; fecharPdf(); desenharVisor(); }   // a escolhida saiu do filtro
+    }
+    function entAtual(){ return E.ent && E.sel ? (lista(E.sel) || []).filter(function(x){ return x.n === E.ent; })[0] : null; }
+    function desenharVisor(){ visBox.textContent = ""; var e = entAtual(); if(e) visBox.appendChild(visor(e)); }
+    function desenharConf(){
+      var a = visBox.querySelector(".entv-visor-acs"); if(!a) return;
+      var old = a.querySelector(".ent-conf-res"); if(old) old.remove();
+      if(!E.conf) return;
+      var c = el("span", "ent-conf-res " + (E.conf.estado === "..." ? "" : E.conf.estado)); c.setAttribute("role", "status");
+      if(E.conf.estado === "...") c.textContent = "Conferindo…";
+      else { c.innerHTML = E.conf.estado === "ok" ? svg('<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/>') : svg('<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>'); c.appendChild(document.createTextNode(E.conf.txt)); }
+      a.insertBefore(c, a.firstChild);
+    }
+    function visor(e){
+      var v = el("div", "entv-visor");
+      var bar = el("div", "entv-visor-bar");
+      bar.appendChild(el("b", null, "Entrega Nº " + nFmt(e.n) + " — " + dataBR(e.data_entrega)));
+      bar.appendChild(el("span", "ses-mut", [e.paginas ? e.paginas + " p." : "", mb(e.bytes), "código " + String(e.sha256 || "").slice(0, 8)].filter(Boolean).join(" · ")));
+      var acs = el("span", "entv-visor-acs");
+      var bc = el("button", "ses-sec", "Conferir"); bc.type = "button"; bc.title = "Recalcula o código do PDF guardado e compara com o registrado"; bc.onclick = function(){ conferir(e); }; acs.appendChild(bc);
+      var bb = el("button", "ses-sec", "Baixar"); bb.type = "button"; bb.disabled = !E.url;
+      bb.onclick = function(){ var a = document.createElement("a"); a.href = E.url; a.download = e.arquivo || ("Entrega " + nFmt(e.n) + ".pdf"); document.body.appendChild(a); a.click(); a.remove(); }; acs.appendChild(bb);
+      var bn = el("button", "ses-sec", "Abrir em nova aba"); bn.type = "button";
+      bn.onclick = function(){ window.open(urlEnt(E.sel.secao, E.sel.ctd, "/" + e.n + "/pdf") + (E.pag ? "#page=" + E.pag : ""), "_blank", "noopener"); }; acs.appendChild(bn);
+      var bf = el("button", "ses-x entv-fechar-pdf", "×"); bf.type = "button"; bf.setAttribute("aria-label", "Fechar o PDF"); bf.onclick = function(){ var n = E.ent; E.ent = null; fecharPdf(); desenharDetalhe(); desenharVisor(); var r = tlBox.querySelector('[data-n="' + n + '"]'); if(r) r.focus(); }; acs.appendChild(bf);
+      bar.appendChild(acs); v.appendChild(bar);
+      setTimeout(desenharConf, 0);
+      if(e.situacao === "anulada") v.appendChild(el("div", "ses-integ entv-anulada", "Entrega anulada em " + quando(e.anulacao && e.anulacao.em) + " — " + (e.anulacao && e.anulacao.motivo || "")));
+      var itens = (e.itens || []).filter(function(it){ return it && it.paginas && it.paginas[0]; });
+      if(itens.length){
+        var ir = el("div", "entv-ir"); ir.setAttribute("role", "group"); ir.setAttribute("aria-label", "Ir para o item");
+        ir.appendChild(el("span", "entv-ir-rot", "Ir para:"));
+        itens.forEach(function(it){
+          var b = el("button", "entv-chip" + (E.pag === it.paginas[0] ? " on" : ""), it.titulo || it.k); b.type = "button";
+          b.title = "Páginas " + it.paginas[0] + (it.paginas[1] && it.paginas[1] !== it.paginas[0] ? "–" + it.paginas[1] : "");
+          b.disabled = !E.url; b.onclick = function(){ E.pag = it.paginas[0]; irPagina();
+            [].forEach.call(ir.querySelectorAll(".entv-chip"), function(x){ x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); }); };
+          b.setAttribute("aria-pressed", String(E.pag === it.paginas[0]));
+          ir.appendChild(b);
+        });
+        v.appendChild(ir);
+      }
+      var corpo = el("div", "entv-pdf");
+      if(E.url){ var fr = el("iframe"); fr.title = "Entrega Nº " + nFmt(e.n); fr.src = E.url + "#" + (E.pag ? "page=" + E.pag + "&" : "") + "view=FitH"; corpo.appendChild(fr); }
+      else corpo.appendChild(el("div", "entv-pdf-msg", E.msg || "Abrindo o PDF guardado no servidor…"));
+      v.appendChild(corpo);
+      return v;
+    }
+    function irPagina(){ var fr = visBox.querySelector(".entv-pdf iframe"); if(fr && E.url) fr.src = E.url + "#page=" + E.pag + "&view=FitH"; }
+    function ver(e){
+      fecharPdf(); E.ent = e.n; E.msg = ""; var g = E.gen, s = E.sel; desenharDetalhe(); desenharVisor();
+      var bar = visBox.querySelector(".entv-visor-bar b"); if(bar){ bar.tabIndex = -1; bar.focus(); }
+      fetch(urlEnt(s.secao, s.ctd, "/" + e.n + "/pdf"), { credentials:"same-origin", cache:"no-store" }).then(function(r){
+        if(!r.ok) return r.json().catch(function(){ return {}; }).then(function(j){ throw new Error(j.erro || ("erro " + r.status)); });
+        return r.blob();
+      }).then(function(bl){
+        if(g !== E.gen) return;
+        E.url = URL.createObjectURL(bl.type === "application/pdf" ? bl : new Blob([bl], { type:"application/pdf" })); desenharVisor();
+      }, function(x){ if(g === E.gen){ E.msg = "Não consegui abrir a entrega: " + (x && x.message || x); desenharVisor(); } });
+    }
+    function conferir(e){
+      var s = E.sel, g = E.gen; E.conf = { estado:"..." }; desenharConf();
+      fetch(urlEnt(s.secao, s.ctd, "/" + e.n + "/verificar"), { credentials:"same-origin", cache:"no-store" })
+        .then(function(r){ return r.json().then(function(j){ return { r:r, j:j }; }); })
+        .then(function(o){
+          var j = o.j || {};
+          if(!o.r.ok) return { estado:"ruim", txt:j.erro || ("erro " + o.r.status) };
+          if(!j.existe) return { estado:"ruim", txt:"O PDF não está mais na pasta ENTREGAS." };
+          if(!j.confere) return { estado:"ruim", txt:"Alterado fora do sistema." };
+          if(j.auditoria && !j.auditoria.achada) return { estado:"at", txt:"Íntegro; sem a linha na auditoria." };
+          return { estado:"ok", txt:"Íntegro" };
+        }, function(x){ return { estado:"ruim", txt:"Sem resposta do servidor." }; })
+        .then(function(c){ if(g === E.gen){ E.conf = c; desenharConf(); } });
+    }
+    function fecharTudo(){ var d = raiz.closest("dialog"); if(d && d.open) d.close(); }
+    raiz._entvLimpar = fecharPdf;
+    carregar();
+  }
+
+  /* dialog próprio (botão do Painel Geral, sem login exigido) */
+  function abrir(){
+    var d = $("entv_dlg");
+    if(!d){ d = el("dialog", "ses-dlg"); d.id = "entv_dlg"; document.body.appendChild(d);
+      d.addEventListener("close", function(){ var r = d.querySelector(".entv"); if(r && r._entvLimpar) r._entvLimpar(); }); }
+    d.innerHTML = '<div class="ses-usr ses-aud entv-dlg" role="document" aria-labelledby="entv_tit">' +
+      '<div class="ses-usr-cab"><h2 id="entv_tit">Entregas</h2><button type="button" class="ses-x" aria-label="Fechar">×</button></div>' +
+      '<p class="ses-mut entv-sub">Versões do material técnico registradas no Baixar material técnico, de todos os cadastros.</p><div class="entv-raiz"></div></div>';
+    d.querySelector(".ses-x").onclick = function(){ d.close(); };
+    d.showModal();
+    montar(d.querySelector(".entv-raiz"));
+  }
+  /* botão do Painel Geral: só gerencial e só sem login exigido (com login, fica no menu do nome › Auditoria) */
+  function botao(){
+    var b = $("pgBtnEntregas"); if(!b) return;
+    var S = window.SESSAO;
+    b.hidden = !(S && S.gerencial && S.gerencial() && !(S.exigirLogin && S.exigirLogin()));
+  }
+  function iniciar(){
+    botao();
+    try{ new MutationObserver(botao).observe(document.body, { attributes:true, attributeFilter:["class"] }); }catch(e){}
+  }
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else iniciar();
+
+  window.ENTV_montar = montar;
+  window.ENTV_abrir = abrir;
+})();
+</script><script>/* ===== RGV — motor do modelo de terra nua por perfil (F1, 27/11/2026) =====
    docs/decisoes/2026-11-27-rgv2-sps06-07.md §4. O RGV deixa de estar no código: cada RGV é um PERFIL em
    dados/rgv-perfis.json (FTN-RGV1 = SPS-04/05; FTN-RGV2 = SPS-06/07), com os termos da regressão
    ({var, tr: ln | x | x2, coef}), constantes (moda/mediana/média), (X'X)⁻¹ e s² para o intervalo de confiança,
@@ -77582,7 +77896,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
    SERVIDOR_RECOMENDADO .... versão do último server.js publicado; abaixo disto só avisa (versao.js --servidor atualiza). */
-window.APP_VERSAO = '2026.12.03-6';
+window.APP_VERSAO = '2026.12.03-7';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.03-4';
 (function(){
