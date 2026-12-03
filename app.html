@@ -65779,7 +65779,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   <div class="relprev-box" role="dialog" aria-modal="true" aria-labelledby="relprev_tit">
     <header><h3 id="relprev_tit">Pré-visualização do PDF</h3><button type="button" id="relprev_x" aria-label="Fechar">Fechar</button></header>
     <div class="relprev-corpo"><div class="relprev-msg" id="relprev_msg">Gerando a pré-visualização…</div><iframe id="relprev_if" title="Pré-visualização do PDF" hidden></iframe></div>
-    <footer><small>Só para conferir — nada foi salvo nem enviado ao servidor.</small><button type="button" class="pri" id="relprev_salvar">Gerar e salvar o PDF</button></footer>
+    <footer><small id="relprev_nota">Só para conferir — nada foi salvo nem enviado ao servidor.</small><button type="button" class="pri" id="relprev_salvar">Gerar e salvar o PDF</button></footer>
   </div>
 </div>
 <script id="lote6-rel-js">
@@ -66079,8 +66079,9 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   window.DOCS_previa = previa;
   /* 28/10/2026: a mesma janela de pré-visualização para quem gera o PDF por conta própria (Baixar material técnico › Visualizar).
      Abre já com "Gerando…"; o chamador entrega o PDF com .mostrar(blob) ou o erro com .falhar(texto). Fica por cima de outros modais. */
-  window.DOCS_previaJanela = function(titulo, origem, salvar){
+  window.DOCS_previaJanela = function(titulo, origem, salvar, nota){
     var ov = $("relprev_ov"); if(!ov) return null;
+    var nt = $("relprev_nota"); if(nt) nt.textContent = nota || "Só para conferir — nada foi salvo nem enviado ao servidor.";   // 03/12/2026: a entrega (js/173) diz o que é
     if(ov.parentNode !== document.body) document.body.appendChild(ov);
     var meu = ++prev.gen, msg = $("relprev_msg"), fr = $("relprev_if");
     prev.voltar = origem || document.activeElement; prev.salvar = salvar || null;
@@ -72247,6 +72248,8 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ content:attr(data-ctx-n)
   // gancho que os módulos já chamam (mesa, benfeitorias, DESP 2, fotos...): só conta logo depois de um gesto do usuário
   // dentro do formulário, para o que o sistema recalcula sozinho ao abrir uma aba não aparecer como alteração.
   if(!window.CAD_marcarSujo) window.CAD_marcarSujo = function(){ if(Date.now() - gesto < 5000) marcarSujo(); };
+  // 03/12/2026 (versões entregues, js/173): registrar uma entrega só com o cadastro salvo e sem alteração pendente
+  window.CAD_temAlteracao = function(){ estadoSalvo(); return !!sujo; };
   document.addEventListener("click", function(ev){
     fecharPop();
     if(ev.target.closest && ev.target.closest(".sb-grp-btn,.sb-setor,.sb-link")) setTimeout(desenhar, 0);
@@ -75094,7 +75097,95 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", tudo); else tudo();
   window.FB_dependentes = tudo;
 })();
-</script><script>/* ===== RGV — motor do modelo de terra nua por perfil (F1, 27/11/2026) =====
+</script><style>
+/* Versões entregues (E2, 03/12/2026 — docs/decisoes/2026-12-02-versoes-entregues.md §6.5). Só o que o .mtec não tem;
+   cores e medidas dos tokens --gl-* (css/143). Prefixo .ent- */
+
+/* passos do modal: 1 escolher · 2 confirmar · 3 registrada — o rodapé mostra só o que é do passo (o resumo aparece nos três) */
+.mtec-box:not(.ent-p2) .mtec-pe > .ent-so2:not(.ent-so3), .mtec-box:not(.ent-p3) .mtec-pe > .ent-so3:not(.ent-so2){ display:none; }
+.mtec-box.ent-p2 .mtec-pe > :not(.ent-so2), .mtec-box.ent-p3 .mtec-pe > :not(.ent-so3){ display:none; }
+.ent-passos{ display:flex; flex-wrap:wrap; gap:4px 16px; margin:8px 0 0; padding:0; list-style:none; font-size:12px; color:var(--gl-mut,#55616F); counter-reset:ent; }
+.ent-passos[hidden]{ display:none; }
+.ent-passos li{ counter-increment:ent; display:flex; align-items:center; gap:6px; }
+.ent-passos li::before{ content:counter(ent); display:grid; place-items:center; width:18px; height:18px; border-radius:50%;
+  background:var(--gl-trk,#EBEEF2); color:var(--gl-mut,#55616F); font:700 10.5px/1 var(--gl-font,"Segoe UI",sans-serif); }
+.ent-passos li.at{ color:var(--gl-ink,#0F2236); font-weight:650; }
+.ent-passos li.at::before{ background:var(--gl-navy,#1B3A5C); color:#fff; }
+.ent-passos li.feito::before{ content:"\2713"; background:#E6F3EC; color:var(--gl-ok,#2B7A57); }
+
+/* com o 5º botão o rodapé não cabe numa linha (1024/1440): o resumo (e o motivo) vai para a linha de cima, botões à direita */
+.mtec-pe{ row-gap:10px; }
+.mtec-pe > .mtec-resumo{ order:-1; flex:1 1 100%; min-width:0; }
+.mtec-pe > #mtec_cancelar, .mtec-pe > .ent-copia, .mtec-pe > #ent_fechar{ margin-left:auto; }
+
+/* botão "Registrar entrega" (passo 1): contorno, separado do "Gerar e baixar" por um filete */
+.ent-filete{ width:1px; align-self:stretch; background:var(--gl-line,#DCE1E8); margin:2px 0; }
+.mtec-btn.ent-btn-reg{ display:inline-flex; align-items:center; gap:7px; border-color:var(--gl-navy,#1B3A5C); color:var(--gl-navy,#1B3A5C); }
+.mtec-btn.ent-btn-reg:hover:not(:disabled){ background:var(--gl-sel,#E7EDF4); }
+.mtec-btn svg, .ent-ico{ width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.mtec-btn:focus-visible{ outline:2px solid #1F6FC0; outline-offset:2px; }
+.mtec-resumo .ent-motivo{ display:inline-block; margin-top:3px; color:var(--gl-mut,#55616F); }
+.mtec-resumo .ent-motivo b{ color:var(--gl-ink,#0F2236); }
+.ent-copia{ display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:var(--gl-txt,#1E2935); cursor:pointer; }
+.ent-copia input{ width:15px; height:15px; margin:0; accent-color:var(--gl-navy,#1B3A5C); }
+.ent-trava{ display:inline-flex; align-items:center; gap:6px; color:var(--gl-mut,#55616F); }
+
+/* pílula da última entrega (linha de identificação) e selo pequeno */
+.ent-pilula{ display:inline-block; margin-left:8px; padding:2px 9px; border-radius:999px; background:var(--gl-sel,#E7EDF4); color:var(--gl-ink,#0F2236); font-size:12px; font-weight:600; white-space:nowrap; }
+.ent-pilula.vazia{ background:#F1F3F6; color:var(--gl-mut,#55616F); font-weight:500; }
+
+/* selo grande */
+.ent-selo{ display:inline-flex; flex-direction:column; gap:4px; padding:14px 18px 15px; border:1px solid var(--gl-line,#DCE1E8); border-radius:12px; background:var(--gl-surf,#fff); min-width:168px; }
+.ent-selo .rot{ font:700 10.5px/1 var(--gl-font,"Segoe UI",sans-serif); letter-spacing:.14em; color:#1F6FC0; text-transform:uppercase; }
+.ent-selo .num{ font:700 40px/1 var(--gl-disp,"Segoe UI",sans-serif); color:var(--gl-ink,#0F2236); letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+.ent-selo .data{ font-weight:600; color:var(--gl-txt,#1E2935); font-size:14px; }
+.ent-selo .obs{ font-size:12px; color:var(--gl-mut,#55616F); max-width:150px; line-height:1.3; }
+.ent-selo.ok{ border-color:#BFDFCD; background:#F4FAF6; }
+.ent-selo .visto{ display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; background:var(--gl-ok,#2B7A57); color:#fff; margin-bottom:4px; }
+.ent-selo .visto svg{ width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+
+/* passo 2: confirmação */
+.mtec-corpo.ent-corpo{ display:block; padding:18px 24px 10px; animation:entDesliza .18s var(--gl-ease,ease) both; }
+@keyframes entDesliza{ from{ opacity:0; transform:translateX(12px); } to{ opacity:1; transform:none; } }
+.ent-conf{ display:grid; grid-template-columns:auto 1fr; gap:22px; align-items:start; }
+.ent-quem{ margin-top:12px; font-size:12.5px; color:var(--gl-mut,#55616F); line-height:1.4; max-width:180px; }
+.ent-quem b{ color:var(--gl-ink,#0F2236); font-weight:600; }
+.ent-campos{ display:grid; grid-template-columns:150px 1fr; gap:10px 14px; align-items:center; margin-bottom:16px; }
+.ent-campos > label, .ent-campos > .rotulo{ font-size:12.5px; font-weight:600; color:var(--gl-txt,#1E2935); }
+.ent-campos > label i{ font-style:normal; color:var(--gl-err,#AE3F38); }
+.ent-campos input[type=text]{ width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid var(--gl-line,#DCE1E8); border-radius:8px; font:13px var(--gl-font,"Segoe UI",sans-serif); color:var(--gl-ink,#0F2236); background:#fff; }
+.ent-campos input#ent_data{ width:140px; }
+.ent-campos input:focus-visible{ outline:2px solid #1F6FC0; outline-offset:1px; border-color:#1F6FC0; }
+.ent-campos input:disabled{ background:var(--gl-surf-2,#F7F8FA); color:var(--gl-mut,#55616F); }
+.ent-dest{ flex-wrap:wrap; }
+.ent-dest span{ padding:6px 12px; }
+.ent-itens h4{ margin:0 0 8px; font:650 13px/1.3 var(--gl-disp,"Segoe UI",sans-serif); color:var(--gl-ink,#0F2236); }
+.ent-itens h4 small{ font-weight:500; color:var(--gl-mut,#55616F); font-size:12.5px; }
+.ent-itens ul{ list-style:none; margin:0; padding:0; border:1px solid var(--gl-line-2,#ECEFF3); border-radius:10px; }
+.ent-itens li{ display:grid; grid-template-columns:62px 1fr auto; gap:10px; padding:8px 12px; font-size:13px; align-items:baseline; }
+.ent-itens li + li{ border-top:1px solid var(--gl-line-2,#ECEFF3); }
+.ent-itens li .p{ font:700 10.5px/1 var(--gl-font,"Segoe UI",sans-serif); letter-spacing:.06em; color:#1F6FC0; text-transform:uppercase; }
+.ent-itens li .pg{ color:var(--gl-mut,#55616F); font-size:12px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.ent-falha{ margin-top:12px; padding:10px 12px; border:1px solid #EBC3BF; border-radius:10px; background:#FBECEA; color:var(--gl-err,#AE3F38); font-size:13px; }
+.ent-falha label{ display:flex; align-items:center; gap:8px; margin-top:8px; color:var(--gl-txt,#1E2935); cursor:pointer; }
+.ent-falha input{ width:15px; height:15px; margin:0; accent-color:var(--gl-err,#AE3F38); }
+.ent-erro{ margin:0 0 14px; padding:10px 12px; border-radius:10px; font-size:13px; line-height:1.4; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.ent-erro[hidden]{ display:none; }
+.ent-erro .mtec-btn{ padding:6px 12px; font-size:12.5px; }
+
+/* passo 3: pronto */
+.ent-pronto{ display:grid; grid-template-columns:auto 1fr; gap:24px; align-items:center; padding:8px 0 10px; }
+.ent-pronto h3{ margin:0 0 6px; font:650 20px/1.2 var(--gl-disp,"Segoe UI",sans-serif); color:var(--gl-ink,#0F2236); }
+.ent-pronto dl{ display:grid; grid-template-columns:auto 1fr; gap:6px 14px; margin:10px 0 0; font-size:13px; }
+.ent-pronto dt{ color:var(--gl-mut,#55616F); }
+.ent-pronto dd{ margin:0; color:var(--gl-txt,#1E2935); }
+.ent-cod{ font:600 13px/1 Consolas,"Courier New",monospace; color:var(--gl-ink,#0F2236); background:var(--gl-surf-2,#F7F8FA); border:1px solid var(--gl-line-2,#ECEFF3); border-radius:6px; padding:3px 7px; }
+.ent-copiar{ margin-left:6px; border:0; background:transparent; color:var(--gl-navy-2,#264B72); font:600 12px var(--gl-font,"Segoe UI",sans-serif); cursor:pointer; padding:3px 6px; border-radius:6px; }
+.ent-copiar:hover{ background:var(--gl-sel,#E7EDF4); }
+.ent-sec{ color:var(--gl-mut,#55616F); font-size:12px; }
+
+@media (max-width:760px){ .ent-conf, .ent-pronto{ grid-template-columns:1fr; } .ent-campos{ grid-template-columns:1fr; } .ent-filete{ display:none; } }
+</style><script>/* ===== RGV — motor do modelo de terra nua por perfil (F1, 27/11/2026) =====
    docs/decisoes/2026-11-27-rgv2-sps06-07.md §4. O RGV deixa de estar no código: cada RGV é um PERFIL em
    dados/rgv-perfis.json (FTN-RGV1 = SPS-04/05; FTN-RGV2 = SPS-06/07), com os termos da regressão
    ({var, tr: ln | x | x2, coef}), constantes (moda/mediana/média), (X'X)⁻¹ e s² para o intervalo de confiança,
@@ -75916,7 +76007,8 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
   <div class="mtec-box" role="dialog" aria-modal="true" aria-labelledby="mtec_tit">
     <div class="mtec-head">
       <div class="ico"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 12v6M9 15l3 3 3-3"/></svg></div>
-      <div><h2 id="mtec_tit">Baixar material técnico</h2><div class="ident" id="mtec_ident"></div></div>
+      <div><h2 id="mtec_tit">Baixar material técnico</h2><div class="ident" id="mtec_ident"></div>
+        <ol class="ent-passos" id="ent_passos" hidden><li data-p="1">Escolher itens</li><li data-p="2">Confirmar entrega</li><li data-p="3">Registrada</li></ol></div>
       <button type="button" class="x" id="mtec_x" aria-label="Fechar">×</button>
     </div>
     <div class="mtec-barra"><i id="mtec_bar"></i></div>
@@ -75926,10 +76018,17 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
         <label><input type="radio" name="mtec_fmt" value="pdf" checked><span>PDF único<small>com capa única e sumário</small></span></label>
         <label><input type="radio" name="mtec_fmt" value="zip"><span>Arquivo ZIP<small>cada item em um PDF</small></span></label>
       </div>
-      <div class="mtec-resumo" id="mtec_resumo" aria-live="polite"></div>
+      <div class="mtec-resumo ent-so2 ent-so3" id="mtec_resumo" aria-live="polite"></div>
       <button type="button" class="mtec-btn" id="mtec_cancelar">Cancelar</button>
       <button type="button" class="mtec-btn" id="mtec_ver" title="Gera os itens marcados e abre o PDF numa nova aba, na ordem em que serão impressos, sem baixar">Visualizar PDF</button>
+      <span class="ent-filete" aria-hidden="true"></span>
+      <button type="button" class="mtec-btn ent-btn-reg" id="mtec_reg" title="Gera o PDF único e o guarda no servidor como versão entregue, com número e data"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5.5"/><path d="M8.6 13.4 7 21l5-2.6 5 2.6-1.6-7.6"/></svg>Registrar entrega</button>
       <button type="button" class="mtec-btn pri" id="mtec_ir">Gerar e baixar</button>
+      <label class="ent-so2 ent-copia"><input type="checkbox" id="ent_copia" checked> Baixar uma cópia</label>
+      <button type="button" class="mtec-btn ent-so2" id="ent_voltar">Voltar</button>
+      <button type="button" class="mtec-btn pri ent-so2" id="ent_registrar">Registrar entrega</button>
+      <button type="button" class="mtec-btn ent-so3" id="ent_fechar">Fechar</button>
+      <button type="button" class="mtec-btn pri ent-so3" id="ent_ver">Ver entrega</button>
     </div>
   </div>
 </div>
@@ -75956,6 +76055,9 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
   var MOTIVO = { pla:"sem KML da área em Técnica › Áreas de Locação", orc:"sem benfeitorias com tabela do RGV", met:"sem valores de terra nua ou benfeitorias", est:"sem amostra de terra nua (SisDEA)", amo:"sem amostra de terra nua (SisDEA)" };
   var ROMANO = ["I","II","III","IV","V","VI","VII","VIII"];
   var sel = { d2:false }, disp = {}, ANX = [], gerando = false;
+  // Versões entregues (E2, 03/12/2026 — docs/decisoes/2026-12-02-versoes-entregues.md §6.1/§6.5.2): passo 1 escolher,
+  // 2 confirmar, 3 registrada. ult = manifesto do servidor (null = ainda não leu / sem servidor); pend = PDF à espera do registro.
+  var passo = 1, ult = null, pend = null, enviando = false, regFeita = null;
 
   function anexos(){ return (window.AVFTN_anexosOrdem ? window.AVFTN_anexosOrdem() : []); }
   function numeracao(){ var n = 0, o = {}; ANX.forEach(function(a){ if(disp[a.k] && sel[a.k]) o[a.k] = ROMANO[n++]; }); return o; }
@@ -75969,7 +76071,8 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
   function montar(){
     var at = window.__CAD_ATUAL || {}, ctd = at.ctd ? String(at.ctd).split(" - ")[0] : (v("fb_proc_ctd") ? "CTD " + v("fb_proc_ctd") : "cadastro sem número");
     var dono = v("av_nome") || v("fb_nome") || "";
-    $("mtec_ident").innerHTML = "<b>" + esc(ctd) + "</b>" + (dono ? " · " + esc(dono) : "") + (v("fv_processo") ? " · " + esc(v("fv_processo")) : "");
+    $("mtec_ident").innerHTML = "<b>" + esc(ctd) + "</b>" + (dono ? " · " + esc(dono) : "") + (v("fv_processo") ? " · " + esc(v("fv_processo")) : "") + '<span id="ent_pil"></span>';
+    pilula();
     var h = '<section class="mtec-parte" data-num="I"><header><span class="rot">Parte I</span><h3>DESP 1</h3><button type="button" class="todos" data-todos="1">Marcar todos</button></header>';
     P1.forEach(function(it){ h += linha(it, typeof window[it.fn] !== "function" ? { off:"gerador indisponível" } : (semDocs(it) ? { off:"nenhum documento anexado ao check list" } : null)); });
     h += '</section><section class="mtec-parte" data-num="II"><header><span class="rot">Parte II</span><h3>DESP 2 e DESP 3</h3><button type="button" class="todos" data-todos="2">Marcar todos</button></header>';
@@ -75993,6 +76096,42 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
     var zip = (document.querySelector('input[name="mtec_fmt"]:checked') || {}).value === "zip";
     $("mtec_resumo").innerHTML = m.length ? ("<b>" + m.length + "</b> item(ns) — Parte I: " + n1 + " · Parte II: " + n2 + (zip ? " · um PDF por item" : " · em um PDF só")) : "Marque ao menos um item.";
     $("mtec_ir").disabled = !m.length || gerando; if($("mtec_ver")) $("mtec_ver").disabled = !m.length || gerando;
+    var mot = m.length ? motivoReg() : "";
+    if($("mtec_reg")) $("mtec_reg").disabled = !m.length || gerando || !!mot;
+    if(mot) $("mtec_resumo").innerHTML += '<br><span class="ent-motivo"><b>Registrar entrega:</b> ' + esc(mot) + "</span>";   // o motivo escrito, não só no title
+  }
+  /* ---------- versões entregues ---------- */
+  var API = (typeof window.CAD_SERVIDOR_URL === "string" ? window.CAD_SERVIDOR_URL : "").replace(/\/+$/, "");
+  function cadAtual(){ var a = window.__CAD_ATUAL; return a && a.secao && a.ctd ? a : null; }
+  function urlEnt(a, resto){ return API + "/api/cadastros/" + encodeURIComponent(a.secao) + "/" + encodeURIComponent(a.ctd) + "/entregas" + (resto || ""); }
+  function nFmt(n){ return (n > 99 ? String(n) : ("0" + n).slice(-2)); }
+  function dataBR(iso){ var x = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); return x ? x[3] + "/" + x[2] + "/" + x[1] : ""; }
+  function hojeBR(){ var d = new Date(); return ("0" + d.getDate()).slice(-2) + "/" + ("0" + (d.getMonth() + 1)).slice(-2) + "/" + d.getFullYear(); }
+  function isoDeBR(t){ var x = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(t || "").trim()); if(!x) return null;
+    var d = new Date(+x[3], +x[2] - 1, +x[1]); return d.getFullYear() === +x[3] && d.getMonth() === +x[2] - 1 && d.getDate() === +x[1] ? x[3] + "-" + x[2] + "-" + x[1] : null; }
+  function mb(b){ return (b / 1048576).toFixed(1).replace(".", ",") + " MB"; }
+  function proxN(){ return ult && ult.entregas && ult.entregas.length ? Math.max.apply(null, ult.entregas.map(function(e){ return e.n || 0; })) + 1 : 1; }
+  function ultimaValida(){ var l = (ult && ult.entregas || []).filter(function(e){ return e.situacao !== "anulada"; }); return l.length ? l[l.length - 1] : null; }
+  function zipMarcado(){ return (document.querySelector('input[name="mtec_fmt"]:checked') || {}).value === "zip"; }
+  // por que não dá para registrar agora (vazio = pode)
+  function motivoReg(){
+    if(window.SESSAO && window.SESSAO.gerencial && !window.SESSAO.gerencial()) return "só usuários gerenciais registram entregas.";
+    if(!cadAtual()) return "salve o cadastro no servidor primeiro.";
+    if(window.CAD_temAlteracao && window.CAD_temAlteracao()) return "há alterações não salvas — salve o cadastro antes.";
+    if(zipMarcado()) return "só no formato PDF único.";
+    return "";
+  }
+  function pilula(){
+    var p = $("ent_pil"); if(!p) return;
+    if(!cadAtual() || !ult){ p.innerHTML = ""; return; }
+    var u = ultimaValida();
+    p.innerHTML = u ? ' <span class="ent-pilula">Última entrega: Nº ' + nFmt(u.n) + " · " + esc(dataBR(u.data_entrega)) + "</span>"
+                    : ' <span class="ent-pilula vazia">Nenhuma entrega registrada</span>';
+  }
+  function lerEntregas(){
+    var a = cadAtual(); ult = null; pilula(); if(!a) return Promise.resolve(null);
+    return fetch(urlEnt(a), { credentials:"same-origin", cache:"no-store" }).then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(j){ if(cadAtual() === a){ ult = j && Array.isArray(j.entregas) ? j : null; pilula(); } return ult; }, function(){ return null; });
   }
   function chip(k, cls, txt){ var c = document.querySelector('#mtec_corpo [data-st="' + k + '"]'); if(!c) return; c.hidden = !cls; c.className = "mtec-chip " + (cls || ""); c.textContent = txt || ""; }
   function abrir(){
@@ -76000,26 +76139,31 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
     disp = window.AVFTN_disponiveis ? window.AVFTN_disponiveis() : { rot:true };
     ANX = anexos();
     todos().forEach(function(it){ if(!(it.k in sel)) sel[it.k] = true; });
+    irPasso(1); pend = null; regFeita = null;
     montar();
+    lerEntregas();
     $("mtec_ov").hidden = false; document.body.classList.add("modal-aberto");
     setTimeout(function(){ try{ $("mtec_ir").focus(); }catch(e){} }, 30);
   }
-  function fechar(){ if(gerando) return; $("mtec_ov").hidden = true; document.body.classList.remove("modal-aberto"); }
+  function fechar(){ if(gerando || enviando) return; $("mtec_ov").hidden = true; document.body.classList.remove("modal-aberto"); if(passo !== 1){ irPasso(1); pend = null; } }
   function nomeArq(t){ return String(t).replace(/[\\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim(); }
   function sufixo(){ try{ return window.__CTDsuf ? window.__CTDsuf() : ""; }catch(e){ return ""; } }
   function bytesDe(x){ return x instanceof Uint8Array ? Promise.resolve(x) : x.arrayBuffer().then(function(b){ return new Uint8Array(b); }); }
 
   async function gerar(modo){
     var m = marcados(); if(!m.length || gerando) return;
-    var ver = (modo === "ver"), pv = null, aba = null;
+    var ver = (modo === "ver"), reg = (modo === "reg"), pv = null, aba = null, cadAt = null, itensReg = null, irConfirmar = false;
+    if(reg){ if(motivoReg()) return; cadAt = cadAtual().atualizado_em || null; }   // o PDF tem que sair DESTE estado salvo do cadastro
     if(ver){ pv = window.DOCS_previaJanela ? window.DOCS_previaJanela("Material técnico", $("mtec_ver"), function(){ return gerar(); }) : null;   // mesma pré-visualização das abas (28/10/2026)
       if(!pv){ try{ aba = window.open("", "_blank"); }catch(e){ aba = null; } } }
-    var zip = !ver && (document.querySelector('input[name="mtec_fmt"]:checked') || {}).value === "zip";
+    var zip = !ver && !reg && (document.querySelector('input[name="mtec_fmt"]:checked') || {}).value === "zip";
     var anxSel = {}; ANX.forEach(function(a){ anxSel[a.k] = !!sel[a.k]; });
     var num = numeracao(), feitos = [], falhas = [];
     gerando = true; $("mtec_ov").querySelector(".mtec-box").classList.add("gerando"); $("mtec_ir").disabled = true; if($("mtec_ver")) $("mtec_ver").disabled = true; $("mtec_cancelar").disabled = true;
     Array.prototype.forEach.call(document.querySelectorAll("#mtec_corpo input"), function(c){ c.disabled = true; });
     var loadOrig = window.ENP_loading; window.ENP_loading = function(){};               // o modal mostra o andamento; sem a tela de "carregando" por cima
+    var previaOrig = window.__PDF_PREVIA; if(reg) window.__PDF_PREVIA = true;          // registrar não regrava PRODUTO/ (js/140) como efeito colateral
+    if(reg && $("mtec_reg")) $("mtec_reg").disabled = true;
     try{
       for(var i = 0; i < m.length; i++){
         var it = m[i], bytes = null;
@@ -76052,14 +76196,23 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
         if(d1.length) grupos.push({ n:1, t:"DESP 1", itens:d1.map(function(f){ return f.rot; }) });
         if(d2.length) grupos.push({ n:2, t:"DESP 2", itens:d2.map(function(f){ return f.rot; }) });
         if(d3.length) grupos.push({ n:3, t:"DESP 3", itens:d3.map(function(f){ return f.rot; }) });
-        var lista = [window.AVFTN_folhaRosto(grupos)].concat(d1.concat(d2, d3).map(function(f){ return f.bytes; }));
+        var ordem = d1.concat(d2, d3), lista = [window.AVFTN_folhaRosto(grupos)].concat(ordem.map(function(f){ return f.bytes; }));
+        var pagIni = 1; itensReg = [];
         for(var j = 0; j < lista.length; j++){
           var src = await PDFLib.PDFDocument.load(lista[j], { ignoreEncryption:true });
           (await out.copyPages(src, src.getPageIndices())).forEach(function(pg){ out.addPage(pg); });
+          var np = src.getPageCount();                                                     // só conta: o PDF sai idêntico
+          if(j > 0){ var f0 = ordem[j - 1]; itensReg.push({ k:f0.it.k, parte:f0.parte, titulo:f0.rot, paginas:[pagIni, pagIni + np - 1] }); }
+          pagIni += np;
         }
         blob = new Blob([await out.save()], { type:"application/pdf" }); nome = base + ".pdf";
       }
       $("mtec_bar").style.width = "100%";
+      if(reg){
+        pend = { blob:blob, itens:itensReg || [], falhas:falhas.slice(), paginas:out.getPageCount(), cadAt:cadAt };
+        irConfirmar = true;
+        return;
+      }
       if(ver){
         if(pv){ pv.mostrar(blob); $("mtec_resumo").innerHTML = "<b>Pré-visualização aberta</b> — " + feitos.length + " item(ns), na ordem de impressão." + (falhas.length ? '<br><span style="color:var(--gl-err,#AE3F38)">Não gerado(s): ' + esc(falhas.join("; ")) + "</span>" : ""); return; }
         var url = URL.createObjectURL(blob);
@@ -76075,24 +76228,155 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
       console.error("material técnico:", e); if(pv) pv.falhar("Não foi possível gerar a pré-visualização: " + (e && e.message || e));
       $("mtec_resumo").innerHTML = '<span style="color:var(--gl-err,#AE3F38)">Erro: ' + esc(e && e.message || e) + "</span>";
     }finally{
-      window.ENP_loading = loadOrig;
+      window.ENP_loading = loadOrig; if(reg) window.__PDF_PREVIA = previaOrig;
       gerando = false; $("mtec_ov").querySelector(".mtec-box").classList.remove("gerando");
-      $("mtec_cancelar").disabled = false; $("mtec_cancelar").textContent = "Fechar"; if(!ver) $("mtec_ir").textContent = "Gerar de novo";
+      $("mtec_cancelar").disabled = false; $("mtec_cancelar").textContent = "Fechar"; if(!ver && !reg) $("mtec_ir").textContent = "Gerar de novo";
       Array.prototype.forEach.call(document.querySelectorAll("#mtec_corpo .mtec-item:not(.off) input"), function(c){ c.disabled = false; });
       $("mtec_ir").disabled = !marcados().length; if($("mtec_ver")) $("mtec_ver").disabled = !marcados().length;
+      if($("mtec_reg")) $("mtec_reg").disabled = !marcados().length || !!motivoReg();
       setTimeout(function(){ $("mtec_bar").style.width = "0"; }, 1200);
+      if(irConfirmar) passo2();   // aqui dentro: o "return" do modo registrar sai do try e pularia o que viesse depois do finally
     }
+  }
+
+
+  var ICO_TRAVA = '<svg class="ent-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+  var ICO_VISTO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  function irPasso(p){
+    passo = p;
+    var box = $("mtec_ov").querySelector(".mtec-box");
+    box.classList.toggle("ent-p2", p === 2); box.classList.toggle("ent-p3", p === 3);
+    var ol = $("ent_passos"); ol.hidden = p === 1;
+    Array.prototype.forEach.call(ol.children, function(li){ var n = +li.getAttribute("data-p"); li.classList.toggle("at", n === p); li.classList.toggle("feito", n < p); if(n === p) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current"); });
+    $("mtec_corpo").classList.toggle("ent-corpo", p !== 1);
+  }
+  function nomeCad(){ var a = cadAtual() || {}; return String(a.ctd || "").split(" - ")[0]; }
+  function passo2(){
+    if(!pend) return;
+    var n = proxN(), pags = pend.paginas, dono = v("av_nome") || v("fb_nome") || "";
+    var h = '<div class="ent-conf"><div><div class="ent-selo"><span class="rot">Entrega</span><span class="num">Nº ' + nFmt(n) + '</span><span class="obs">será atribuído ao registrar</span></div>'
+      + '<div class="ent-quem"><b>' + esc(nomeCad()) + "</b>" + (dono ? "<br>" + esc(dono) : "") + "</div></div><div>"
+      + '<div class="ent-erro ses-integ-ruim" id="ent_erro" role="alert" hidden></div>'
+      + '<div class="ent-campos">'
+      + '<label for="ent_data">Data da entrega <i>*</i></label><div><input type="text" id="ent_data" class="data-br" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" value="' + hojeBR() + '" aria-required="true"></div>'
+      + '<span class="rotulo" id="ent_dest_rot">Destino</span><div class="mtec-fmt ent-dest" role="radiogroup" aria-labelledby="ent_dest_rot">'
+      + ["SGPD", "SEI", "Cliente", "E-mail", "Outro"].map(function(d){ return '<label><input type="radio" name="ent_dest" value="' + d + '"><span>' + d + "</span></label>"; }).join("") + "</div>"
+      + '<label for="ent_prot">Protocolo</label><div><input type="text" id="ent_prot" maxlength="120" placeholder="nº SEI, protocolo… (opcional)"></div>'
+      + '<label for="ent_obs">Observação</label><div><input type="text" id="ent_obs" maxlength="1000" placeholder="opcional"></div>'
+      + "</div>"
+      + '<div class="ent-itens"><h4>O que entra <small>— ' + pags + " página" + (pags === 1 ? "" : "s") + " · " + mb(pend.blob.size) + "</small></h4><ul>"
+      + pend.itens.map(function(it){ return '<li><span class="p">Parte ' + (it.parte === 1 ? "I" : "II") + '</span><span>' + esc(it.titulo) + '</span><span class="pg">' + (it.paginas ? "p. " + it.paginas[0] + (it.paginas[1] !== it.paginas[0] ? "–" + it.paginas[1] : "") : "") + "</span></li>"; }).join("")
+      + "</ul>"
+      + (pend.falhas.length ? '<div class="ent-falha"><b>' + (pend.falhas.length === 1 ? "1 item não foi gerado: " : pend.falhas.length + " itens não foram gerados: ") + "</b>" + esc(pend.falhas.join("; "))
+        + '<label><input type="checkbox" id="ent_mesmo"> Registrar mesmo assim, sem ' + (pend.falhas.length === 1 ? "este item" : "estes itens") + "</label></div>" : "")
+      + "</div></div></div>";
+    $("mtec_corpo").innerHTML = h;
+    irPasso(2);
+    if(window.DATA_BR_mascara) try{ window.DATA_BR_mascara($("mtec_corpo")); }catch(e){}
+    $("mtec_resumo").innerHTML = '<span class="ent-trava">' + ICO_TRAVA + "A entrega fica guardada e não pode ser apagada (só anulada).</span>";
+    estadoBotaoReg();
+    setTimeout(function(){ try{ $("ent_data").focus(); }catch(e){} }, 40);
+  }
+  function estadoBotaoReg(){
+    var b = $("ent_registrar"); if(!b || enviando) return;
+    var ok = !!isoDeBR(($("ent_data") || {}).value) && (!pend || !pend.falhas.length || ($("ent_mesmo") && $("ent_mesmo").checked));
+    b.disabled = !ok; b.textContent = "Registrar entrega Nº " + nFmt(proxN());
+  }
+  function erroPasso2(msg, regerar){
+    var e = $("ent_erro"); if(!e) return;
+    e.innerHTML = "<span>" + esc(msg) + "</span>" + (regerar ? '<button type="button" class="mtec-btn" id="ent_regerar">Gerar de novo</button>' : "");
+    e.hidden = false;
+  }
+  function travarPasso2(sim){
+    Array.prototype.forEach.call(document.querySelectorAll("#mtec_corpo input, #ent_voltar, #ent_copia"), function(c){ c.disabled = sim; });
+  }
+  function registrar(){
+    if(enviando || !pend) return;
+    var a = cadAtual(), data = isoDeBR(($("ent_data") || {}).value);
+    if(!a){ erroPasso2("O cadastro não está mais aberto. Feche e abra o cadastro de novo."); return; }
+    if(!data){ erroPasso2("Informe a data da entrega (dd/mm/aaaa)."); try{ $("ent_data").focus(); }catch(e){} return; }
+    if(pend.falhas.length && !($("ent_mesmo") && $("ent_mesmo").checked)) return;
+    var b = $("ent_registrar"); b.disabled = true; enviando = true;   // desativa ANTES de enviar: nada de duas entregas num duplo clique
+    $("ent_erro").hidden = true; travarPasso2(true);
+    var dest = document.querySelector('input[name="ent_dest"]:checked');
+    var meta = { data_entrega:data, cadastro_atualizado_em:pend.cadAt, itens:pend.itens, nao_gerados:pend.falhas, paginas:pend.paginas,
+      destino:dest ? dest.value : "", protocolo:($("ent_prot") || {}).value || "", obs:($("ent_obs") || {}).value || "",
+      versao_app:window.APP_VERSAO || window.__APP_VERSAO || "" };
+    var xhr = new XMLHttpRequest();   // fetch não informa o progresso do envio
+    xhr.open("POST", urlEnt(a)); xhr.withCredentials = true;
+    xhr.setRequestHeader("Content-Type", "application/pdf");
+    xhr.setRequestHeader("X-Entrega", encodeURIComponent(JSON.stringify(meta)));
+    xhr.upload.onprogress = function(ev){ if(ev.lengthComputable){ var p = Math.round(ev.loaded / ev.total * 100); $("mtec_bar").style.width = p + "%"; b.textContent = "Registrando… " + p + "%"; } };
+    b.textContent = "Registrando…";
+    xhr.onload = function(){
+      var j = null; try{ j = JSON.parse(xhr.responseText); }catch(e){}
+      enviando = false; travarPasso2(false); $("mtec_bar").style.width = "0";
+      if(xhr.status === 200 && j && j.entrega){ fimRegistro(j.entrega); return; }
+      if(xhr.status === 409 && j && j.cadastroMudou) erroPasso2("O cadastro foi salvo depois de gerar o PDF. Gere de novo para registrar a versão atual.", true);
+      else if(xhr.status === 403) erroPasso2((j && j.erro) || "Só usuários gerenciais registram entregas.");
+      else erroPasso2("Não foi possível registrar: " + ((j && j.erro) || ("erro " + xhr.status)) + ". Nada foi gravado.");
+      estadoBotaoReg();
+    };
+    xhr.onerror = function(){ enviando = false; travarPasso2(false); $("mtec_bar").style.width = "0"; erroPasso2("Sem resposta do servidor. Confira a conexão e tente de novo; nada foi gravado."); estadoBotaoReg(); };
+    xhr.send(pend.blob);
+  }
+  function fimRegistro(e){
+    regFeita = e;
+    if(ult && ult.entregas) ult.entregas.push(e); else ult = { entregas:[e] };
+    var copia = $("ent_copia") && $("ent_copia").checked, blob = pend.blob;
+    pend = null;
+    $("mtec_corpo").innerHTML = '<div class="ent-pronto"><div class="ent-selo ok"><span class="visto">' + ICO_VISTO + '</span><span class="rot">Entrega</span><span class="num">Nº ' + nFmt(e.n) + '</span><span class="data">' + esc(dataBR(e.data_entrega)) + "</span></div>"
+      + "<div><h3>Entrega Nº " + nFmt(e.n) + " registrada</h3>"
+      + '<div class="ent-sec">registrada em ' + esc(new Date(e.registrado_em).toLocaleString("pt-BR", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" })) + (e.usuario ? " por " + esc(e.usuario) : "") + "</div>"
+      + "<dl><dt>Data da entrega</dt><dd>" + esc(dataBR(e.data_entrega)) + "</dd>"
+      + "<dt>Arquivo</dt><dd>" + esc(e.arquivo) + "</dd>"
+      + "<dt>Tamanho</dt><dd>" + (e.paginas ? e.paginas + " páginas · " : "") + mb(e.bytes) + "</dd>"
+      + (e.destino ? "<dt>Destino</dt><dd>" + esc(e.destino) + (e.protocolo ? " · " + esc(e.protocolo) : "") + "</dd>" : "")
+      + '<dt>Código de conferência</dt><dd><span class="ent-cod" id="ent_cod" title="SHA-256 completo: ' + esc(e.sha256) + '">' + esc(String(e.sha256).slice(0, 8)) + '</span><button type="button" class="ent-copiar" id="ent_copiar_cod">copiar</button></dd></dl></div></div>';
+    irPasso(3);
+    $("mtec_resumo").innerHTML = "<b>Entrega Nº " + nFmt(e.n) + " registrada</b> em " + esc(dataBR(e.data_entrega)) + ".";
+    pilula();
+    setTimeout(function(){ try{ $("ent_ver").focus(); }catch(x){} }, 40);
+    if(copia){
+      try{
+        if(window.FS_salvar) window.FS_salvar(blob, e.arquivo);
+        else { var a2 = document.createElement("a"); a2.href = URL.createObjectURL(blob); a2.download = e.arquivo; document.body.appendChild(a2); a2.click(); a2.remove(); setTimeout(function(){ URL.revokeObjectURL(a2.href); }, 5000); }
+      }catch(x){ console.warn("entrega: cópia não baixada", x); }
+    }
+  }
+  // ver a entrega: o PDF vem do servidor (V12), na mesma pré-visualização dos relatórios
+  function verEntrega(){
+    var a = cadAtual(), e = regFeita; if(!a || !e) return;
+    var tit = "Entrega Nº " + nFmt(e.n) + " — " + dataBR(e.data_entrega);
+    var pv = window.DOCS_previaJanela ? window.DOCS_previaJanela(tit, $("ent_ver"), null,
+      "PDF guardado no servidor como Entrega Nº " + nFmt(e.n) + " · código " + String(e.sha256).slice(0, 8)) : null;
+    fetch(urlEnt(a, "/" + e.n + "/pdf"), { credentials:"same-origin", cache:"no-store" }).then(function(r){
+      if(!r.ok) throw new Error("erro " + r.status); return r.blob();
+    }).then(function(bl){
+      if(pv) pv.mostrar(bl); else window.open(URL.createObjectURL(bl), "_blank");
+    }).catch(function(x){ if(pv) pv.falhar("Não consegui abrir a entrega: " + (x && x.message || x)); });
   }
 
   document.addEventListener("change", function(ev){
     var t = ev.target; if(!t || !t.closest || !t.closest("#mtec_ov")) return;
+    if(passo !== 1){ if(passo === 2) estadoBotaoReg(); return; }
     if(t.dataset && t.dataset.k){ sel[t.dataset.k] = t.checked; todos().forEach(function(it){ chip(it.k, null); }); }
     atualizar();
   });
   document.addEventListener("click", function(ev){
     var t = ev.target; if(!t || !t.closest) return;
-    if(t.id === "mtec_ov" || t.closest("#mtec_x") || t.closest("#mtec_cancelar")){ fechar(); return; }
+    if(t.id === "mtec_ov" && passo === 2) return;                        // clique fora no passo 2 não descarta o que foi preenchido
+    if(t.id === "mtec_ov" || t.closest("#mtec_x") || t.closest("#mtec_cancelar") || t.closest("#ent_fechar")){ fechar(); return; }
     if(t.closest("#mtec_ir")){ gerar(); return; }
+    if(t.closest("#mtec_reg")){ gerar("reg"); return; }
+    if(t.closest("#ent_registrar")){ registrar(); return; }
+    if(t.closest("#ent_voltar")){ if(!enviando){ irPasso(1); pend = null; montar(); } return; }
+    if(t.closest("#ent_regerar")){ if(!enviando){ irPasso(1); pend = null; montar(); gerar("reg"); } return; }
+    if(t.closest("#ent_ver")){ verEntrega(); return; }
+    if(t.closest("#ent_copiar_cod")){ try{ navigator.clipboard.writeText(regFeita.sha256.slice(0, 8)); t.textContent = "copiado"; }catch(x){} return; }
+    var rd = t.closest && t.closest('input[name="ent_dest"]');                   // destino é opcional: clicar no marcado desmarca
+    if(rd){ if(rd.dataset.era === "1"){ rd.checked = false; rd.dataset.era = ""; } else { Array.prototype.forEach.call(document.querySelectorAll('input[name="ent_dest"]'), function(x){ x.dataset.era = ""; }); rd.dataset.era = "1"; } return; }
+    if(passo !== 1) return;
     if(t.closest("#mtec_ver")){ gerar("ver"); return; }
     var b = t.closest("[data-todos]"); if(!b || gerando) return;
     var lista = b.getAttribute("data-todos") === "1" ? P1 : [D2M2, MEM].concat(ANX);
@@ -76101,7 +76385,15 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
     b.textContent = algum ? "Desmarcar todos" : "Marcar todos";
     atualizar();
   });
-  document.addEventListener("keydown", function(ev){ if(ev.key === "Escape" && !$("mtec_ov").hidden){ ev.stopPropagation(); fechar(); } }, true);
+  document.addEventListener("keydown", function(ev){
+    if(ev.key !== "Escape" || $("mtec_ov").hidden) return;
+    var prev = $("relprev_ov"); if(prev && !prev.hidden) return;                // a pré-visualização por cima fecha primeiro
+    ev.stopPropagation();
+    if(enviando) return;                                                         // durante o envio, Esc não faz nada
+    if(passo === 2){ irPasso(1); pend = null; montar(); return; }               // Esc no passo 2 volta ao 1 sem perder a escolha
+    fechar();
+  }, true);
+  document.addEventListener("input", function(ev){ if(passo === 2 && ev.target && ev.target.id === "ent_data") estadoBotaoReg(); });
   window.unirTudo = abrir;
   window.MTEC_abrir = abrir;
 })();
@@ -77069,7 +77361,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
    SERVIDOR_RECOMENDADO .... versão do último server.js publicado; abaixo disto só avisa (versao.js --servidor atualiza). */
-window.APP_VERSAO = '2026.12.03-4';
+window.APP_VERSAO = '2026.12.03-5';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.03-4';
 (function(){
