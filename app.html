@@ -77889,134 +77889,615 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
 </script>
 <!--SOLOS:FIM-->
 <!--APPVER:INICIO-->
-<script>
-/* APPVER:INICIO */
-/* Versão do app e do servidor (protocolo P3, 15/10/2026).
+<script>/* APPVER:INICIO */
+/* Versão do app e do servidor (protocolo P3, 15/10/2026; escada de avisos 03/12/2026).
    APP_VERSAO .............. regravada pelo servidor-cadastros/versao.js a cada publicação.
+   APP_MINIMO .............. aba aberta com app mais velho que isto NÃO grava (o servidor recusa com 426 e a tela pede F5).
+                             Sobe com  EXIGIR_APP=1 publicar_lote.sh  (versao.js --exigir-app): use quando o app velho estraga dado.
    SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
-   SERVIDOR_RECOMENDADO .... versão do último server.js publicado; abaixo disto só avisa (versao.js --servidor atualiza). */
-window.APP_VERSAO = '2026.12.03-7';
+   SERVIDOR_RECOMENDADO .... versão do último server.js publicado (versao.js --servidor). Abaixo disto o aviso sobe a escada.
+   SERVIDOR_NOCIVAS ........ faixas de versão do servidor que estragam dado: bloqueadas mesmo acima do mínimo.
+                             [{ de: '2026.11.04-1', ate: '2026.11.04-3', motivo: 'grava DXF no lugar errado' }]  (inclusive)
+   SERVIDOR_ESCADA ......... dias desde a publicação do servidor recomendado até cada degrau do aviso:
+                             0 = lembrete (cartão, dispensa 1 h) · insistente = faixa fixa + cartão a cada 30 min ·
+                             urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
+                             bloqueio = não grava mais (0 = nunca bloqueia por atraso).
+   A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
+window.APP_VERSAO = '2026.12.03-8';
+window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
-window.SERVIDOR_RECOMENDADO = '2026.12.03-4';
+window.SERVIDOR_RECOMENDADO = '2026.12.03-8';
+window.SERVIDOR_NOCIVAS = [];
+window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
 (function(){
   var SEM_VERSAO = '0000.00.00-0';
   var LEGADO_LAYOUT = '2026.10.07-0';   // servidor que já tem layout_antigo no health, mas ainda sem número de versão
-  var estado = { servidor: null, maquina: null, nivel: 'desconhecido', versaoServidor: null, texto: '' };
+  var PASTA_INSTALADOR = 'Z:\\INFRA I\\#Banco_de_dados_CADASTROS\\INSTALADOR';
+  var MIN = 60 * 1000;
+  var ORDEM = { ok: 0, desconhecido: 0, lembrete: 1, insistente: 2, urgente: 3, bloqueado: 4 };
+  var estado = {
+    servidor: null, maquina: null, versaoServidor: null, nivel: 'desconhecido', texto: '',
+    srv: { nivel: 'desconhecido', dias: 0, motivo: null },
+    app: { nivel: 'ok', publicado: null, minimo: null, desde: 0 },
+    consultaSo: false
+  };
 
+  /* ---------- contas ---------- */
   function num(v){ var m = /^(\d{4})\.(\d{2})\.(\d{2})-(\d+)$/.exec(String(v || '')); return m ? [+m[1], +m[2], +m[3], +m[4]] : [0, 0, 0, 0]; }
   function comparar(a, b){ var x = num(a), y = num(b); for(var i = 0; i < 4; i++){ if(x[i] !== y[i]) return x[i] < y[i] ? -1 : 1; } return 0; }
+  function diasDesde(ver, hoje){
+    var n = num(ver); if(!n[0]) return 0;
+    var d0 = Date.UTC(n[0], n[1] - 1, n[2]);
+    var h = hoje || new Date(), d1 = Date.UTC(h.getFullYear(), h.getMonth(), h.getDate());
+    return Math.max(0, Math.round((d1 - d0) / 86400000));
+  }
   function versaoDoServidor(h){
     if(h && h.servidor && h.servidor.versao) return h.servidor.versao;
     if(h && Object.prototype.hasOwnProperty.call(h, 'layout_antigo')) return LEGADO_LAYOUT;
     return SEM_VERSAO;
   }
-  // devolve { nivel: 'ok' | 'aviso' | 'bloqueado', versao, maquina }
-  function avaliar(h){
+  function nociva(v){
+    var l = window.SERVIDOR_NOCIVAS || [];
+    for(var i = 0; i < l.length; i++){
+      var n = l[i] || {};
+      if(comparar(v, n.de || SEM_VERSAO) >= 0 && comparar(v, n.ate || n.de) <= 0) return n;
+    }
+    return null;
+  }
+  // servidor desta máquina: { nivel: ok|lembrete|insistente|urgente|bloqueado, versao, maquina, dias, motivo }
+  function avaliar(h, hoje){
     var v = versaoDoServidor(h), maq = (h && h.servidor && h.servidor.maquina) || null;
-    var nivel = 'ok';
-    if(comparar(v, window.SERVIDOR_MINIMO) < 0) nivel = 'bloqueado';
-    else if(comparar(v, window.SERVIDOR_RECOMENDADO) < 0) nivel = 'aviso';
-    return { nivel: nivel, versao: v, maquina: maq };
+    var r = { nivel: 'ok', versao: v, maquina: maq, dias: 0, motivo: null };
+    var esc = window.SERVIDOR_ESCADA || {};
+    if(comparar(v, window.SERVIDOR_MINIMO) < 0){ r.nivel = 'bloqueado'; r.motivo = 'minimo'; return r; }
+    var nc = nociva(v);
+    if(nc){ r.nivel = 'bloqueado'; r.motivo = 'nociva'; r.nociva = nc; return r; }
+    if(comparar(v, window.SERVIDOR_RECOMENDADO) >= 0) return r;
+    r.dias = diasDesde(window.SERVIDOR_RECOMENDADO, hoje);
+    if(esc.bloqueio && r.dias >= esc.bloqueio){ r.nivel = 'bloqueado'; r.motivo = 'prazo'; }
+    else if(r.dias >= (esc.urgente || 3)) r.nivel = 'urgente';
+    else if(r.dias >= (esc.insistente || 1)) r.nivel = 'insistente';
+    else r.nivel = 'lembrete';
+    return r;
+  }
+  // app desta aba × app que o servidor entrega agora: ok | lembrete (recarregar) | urgente (há 30 min) | bloqueado (abaixo do mínimo)
+  function avaliarApp(h, agora){
+    var a = (h && h.app) || {}, r = { nivel: 'ok', publicado: a.versao || null, minimo: a.minimo || null };
+    if(r.minimo && comparar(window.APP_VERSAO, r.minimo) < 0){ r.nivel = 'bloqueado'; return r; }
+    if(r.publicado && comparar(window.APP_VERSAO, r.publicado) < 0){
+      if(!estado.app.desde) estado.app.desde = agora || Date.now();
+      r.nivel = ((agora || Date.now()) - estado.app.desde >= 30 * MIN) ? 'urgente' : 'lembrete';
+    } else estado.app.desde = 0;
+    return r;
+  }
+  function bloqueado(){ return estado.srv.nivel === 'bloqueado' || estado.app.nivel === 'bloqueado'; }
+  function nivelGeral(){ return ORDEM[estado.srv.nivel] >= ORDEM[estado.app.nivel] ? estado.srv.nivel : estado.app.nivel; }
+  function mostraVer(v){ return v === SEM_VERSAO ? 'sem número (antigo)' : v === LEGADO_LAYOUT ? 'sem número (out/2026)' : v; }
+  function dataDe(v){ var n = num(v); return n[0] ? ('0' + n[2]).slice(-2) + '/' + ('0' + n[1]).slice(-2) + '/' + n[0] : '—'; }
+  function plural(n, s, p){ return n + ' ' + (n === 1 ? s : p); }
+
+  /* ---------- textos ---------- */
+  function motivoBloqueio(){
+    if(estado.app.nivel === 'bloqueado')
+      return 'Esta tela foi aberta com uma versão do sistema (' + window.APP_VERSAO + ') que não pode mais gravar: a versão mínima agora é ' +
+        estado.app.minimo + '. Recarregue a página (F5).';
+    var s = estado.srv, v = mostraVer(estado.versaoServidor || SEM_VERSAO);
+    if(s.motivo === 'minimo') return 'O servidor desta máquina (' + v + ') é anterior à reorganização das pastas e salvaria os cadastros no lugar errado.';
+    if(s.motivo === 'nociva') return 'O servidor desta máquina (' + v + ') tem um defeito que estraga dados' + (s.nociva && s.nociva.motivo ? ': ' + s.nociva.motivo : '') + '.';
+    return 'O servidor desta máquina (' + v + ') está ' + plural(s.dias, 'dia', 'dias') + ' atrasado — passou do prazo de ' + (window.SERVIDOR_ESCADA || {}).bloqueio + ' dias.';
+  }
+  function msgBloqueio(){ return motivoBloqueio() + ' As gravações estão BLOQUEADAS nesta máquina. ' + (estado.app.nivel === 'bloqueado' ? '' : 'Atualize o servidor (instalar.bat) e recarregue.'); }
+  function porQue(){
+    var a = estado.servidor && estado.servidor.servidor && estado.servidor.servidor.atualizacao;
+    if(!a) return 'Esta máquina deveria se atualizar sozinha em até 40 minutos. Se não aconteceu, a atualização automática dela não está funcionando.';
+    if(a.automatica === false) return 'A atualização automática está DESLIGADA nesta máquina (arquivo nao-atualizar.txt na pasta do servidor).';
+    var u = a.ultima || {};
+    if(u.resultado === 'revertido' || u.resultado === 'erro')
+      return 'A última tentativa automática (' + (u.em ? new Date(u.em).toLocaleString('pt-BR') : 'sem data') + ', para ' + (u.falhou_versao || '?') + ') falhou' +
+        (u.resultado === 'revertido' ? ' e foi desfeita' : '') + (u.detalhe ? ': ' + u.detalhe : '') + '. Ela não tenta de novo essa versão sozinha.';
+    return 'A atualização automática está ligada, mas ainda não trouxe a versão nova. Se em 1 hora nada mudar, atualize à mão.';
   }
 
-  var MSG_BLOQ = 'O servidor desta máquina é anterior à reorganização das pastas (versão ' + '%V%' + ') e salvaria os cadastros na pasta errada. ' +
-    'As gravações estão BLOQUEADAS nesta máquina. Peça ao suporte para rodar o instalar.bat do servidor-cadastros-INSTALADOR.zip (pasta INSTALADOR da base) e recarregue.';
-
-  function msgBloqueio(){ return MSG_BLOQ.replace('%V%', estado.versaoServidor === SEM_VERSAO ? 'sem número' : estado.versaoServidor); }
-
-  /* ---------- interface ---------- */
+  /* ---------- estilo: sinalização de segurança (fita zebrada, placas, Bahnschrift) ---------- */
   function css(){
     if(document.getElementById('appver-css')) return;
     var s = document.createElement('style'); s.id = 'appver-css';
-    s.textContent =
-      '#appver-selo{position:fixed;left:8px;bottom:6px;z-index:2147482000;font:600 10px/1 "Segoe UI",system-ui,sans-serif;color:#243447;opacity:.55;background:rgba(255,255,255,.75);padding:3px 6px;border-radius:6px;cursor:pointer;user-select:none}' +
-      '#appver-selo:hover{opacity:1}' +
-      '#appver-faixa{position:fixed;left:0;right:0;top:0;z-index:2147483000;background:#b3261e;color:#fff;font:600 13px/1.35 "Segoe UI",system-ui,sans-serif;padding:7px 14px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.3)}' +
-      '#appver-aviso{position:fixed;right:12px;bottom:12px;z-index:2147482500;max-width:340px;background:#fff8e1;color:#5d4200;border:1px solid #f0c24b;border-radius:10px;font:500 12px/1.4 "Segoe UI",system-ui,sans-serif;padding:9px 30px 9px 12px;box-shadow:0 4px 14px rgba(0,0,0,.18)}' +
-      '#appver-aviso button{position:absolute;right:6px;top:4px;border:0;background:transparent;font-size:16px;line-height:1;cursor:pointer;color:#5d4200}' +
-      '@media print{#appver-selo,#appver-faixa,#appver-aviso{display:none!important}}';
+    s.textContent = [
+      '.av-r{--av-tinta:#17140f;--av-papel:#f5f0e4;--av-ambar:#f2a900;--av-verm:#c8102e;--av-verde:#2e7d4f;--av-cinza:#6b6458;',
+      '--av-faixa:repeating-linear-gradient(-45deg,var(--av-cor) 0 9px,var(--av-tinta) 9px 18px);--av-cor:var(--av-ambar);',
+      'font-family:"Bahnschrift","DIN Alternate","Segoe UI",system-ui,sans-serif;color:var(--av-tinta);box-sizing:border-box}',
+      '.av-r *{box-sizing:border-box}',
+      '.av-r.av-verm{--av-cor:var(--av-verm)}',
+      '.av-mono{font-family:"Cascadia Mono","Consolas",monospace;letter-spacing:.02em}',
+      '.av-cond{font-family:"Bahnschrift SemiBold Condensed","Bahnschrift Condensed","Bahnschrift","Arial Narrow",sans-serif;font-stretch:condensed}',
+      '@keyframes av-fita{to{background-position:51px 0}}',
+      '@keyframes av-pulso{0%,100%{box-shadow:0 0 0 0 rgba(242,169,0,.7)}50%{box-shadow:0 0 0 6px rgba(242,169,0,0)}}',
+      '@keyframes av-sobe{from{opacity:0;transform:translateY(18px) scale(.98)}to{opacity:1;transform:none}}',
+      '@keyframes av-encher{from{transform:scaleX(0)}to{transform:scaleX(1)}}',
+      '@keyframes av-balanca{0%,100%{transform:rotate(0)}20%{transform:rotate(-8deg)}40%{transform:rotate(7deg)}60%{transform:rotate(-4deg)}80%{transform:rotate(2deg)}}',
+      /* selo */
+      '#appver-selo{position:fixed;left:8px;bottom:6px;z-index:2147482000;font:600 10px/1 "Bahnschrift","Segoe UI",sans-serif;letter-spacing:.04em;color:#243447;opacity:.55;background:rgba(255,255,255,.8);padding:4px 7px;border-radius:4px;cursor:pointer;user-select:none;display:flex;align-items:center;gap:5px;border:0}',
+      '#appver-selo:hover{opacity:1}',
+      '#appver-selo i{width:7px;height:7px;border-radius:50%;background:var(--av-verde);display:none}',
+      '#appver-selo.av-alerta{opacity:1;background:var(--av-tinta);color:var(--av-ambar)}',
+      '#appver-selo.av-alerta i{display:block;background:var(--av-ambar);animation:av-pulso 1.6s infinite}',
+      '#appver-selo.av-alerta.av-verm{color:#fff}#appver-selo.av-alerta.av-verm i{background:#ff4d5e}',
+      'html.av-com-faixa #appver-selo{bottom:42px}',
+      /* faixa fixa (insistente para cima) */
+      '#appver-faixa{position:fixed;left:0;right:0;bottom:0;z-index:2147483000;height:36px;display:flex;align-items:stretch;background:var(--av-tinta);color:var(--av-papel);box-shadow:0 -3px 14px rgba(0,0,0,.35);font-size:13px}',
+      '#appver-faixa .av-fita{width:120px;flex:none;background:var(--av-faixa);background-size:51px 100%;animation:av-fita 1.4s linear infinite;display:flex;align-items:center;justify-content:center}',
+      '#appver-faixa .av-fita b{background:var(--av-tinta);color:var(--av-cor);padding:3px 8px;font:700 12px/1 "Bahnschrift",sans-serif;letter-spacing:.14em}',
+      '#appver-faixa .av-txt{flex:1;min-width:0;display:flex;align-items:center;padding:0 14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '#appver-faixa .av-txt strong{color:var(--av-cor);margin-right:6px;letter-spacing:.03em}',
+      '#appver-faixa button{flex:none;margin:5px 6px 5px 0;border:0;border-radius:3px;background:var(--av-cor);color:var(--av-tinta);font:700 12px/1 "Bahnschrift",sans-serif;letter-spacing:.06em;padding:0 14px;cursor:pointer;text-transform:uppercase}',
+      '#appver-faixa.av-verm button{color:#fff}',
+      '#appver-faixa button.av-sec{background:transparent;color:var(--av-papel);border:1px solid rgba(245,240,228,.35)}',
+      'html.av-com-faixa body{padding-bottom:36px!important}',
+      /* cartão */
+      '#appver-aviso{position:fixed;right:14px;bottom:14px;z-index:2147482500;width:340px;background:var(--av-papel);border-radius:4px;box-shadow:0 10px 30px rgba(23,20,15,.28),0 0 0 1px rgba(23,20,15,.12);overflow:hidden;animation:av-sobe .35s cubic-bezier(.2,.9,.3,1.2)}',
+      'html.av-com-faixa #appver-aviso{bottom:50px}',
+      '#appver-aviso .av-topo{height:7px;background:var(--av-faixa);background-size:51px 100%;animation:av-fita 1.4s linear infinite}',
+      '#appver-aviso .av-corpo{padding:12px 34px 12px 14px;font-size:12.5px;line-height:1.45}',
+      '#appver-aviso h4{margin:0 0 4px;font:700 14px/1.2 "Bahnschrift",sans-serif;letter-spacing:.02em;text-transform:uppercase}',
+      '#appver-aviso .av-x{position:absolute;right:6px;top:12px;border:0;background:transparent;font-size:18px;line-height:1;cursor:pointer;color:var(--av-cinza)}',
+      '#appver-aviso .av-acoes{display:flex;gap:6px;margin-top:9px}',
+      '.av-btn{border:0;border-radius:3px;background:var(--av-tinta);color:var(--av-papel);font:700 11.5px/1 "Bahnschrift",sans-serif;letter-spacing:.06em;text-transform:uppercase;padding:8px 12px;cursor:pointer;position:relative;overflow:hidden}',
+      '.av-btn.av-claro{background:transparent;color:var(--av-tinta);box-shadow:inset 0 0 0 1px rgba(23,20,15,.3)}',
+      '.av-btn.av-forte{background:var(--av-cor);color:var(--av-tinta)}.av-verm .av-btn.av-forte{color:#fff}',
+      '.av-btn[disabled]{cursor:not-allowed;opacity:.75}',
+      '.av-btn .av-enche{position:absolute;inset:0;background:rgba(23,20,15,.12);transform-origin:left;animation:av-encher linear forwards}',
+      /* janela (urgente / bloqueado) */
+      '#appver-modal{position:fixed;inset:0;z-index:2147483200;display:flex;align-items:center;justify-content:center;background:rgba(23,20,15,.62);backdrop-filter:blur(3px)}',
+      '#appver-modal .av-jan{width:min(680px,94vw);max-height:92vh;overflow:auto;background:var(--av-papel);border-radius:4px;box-shadow:0 30px 80px rgba(0,0,0,.5);animation:av-sobe .45s cubic-bezier(.2,.9,.3,1.15)}',
+      '#appver-modal .av-tarja{height:22px;background:var(--av-faixa);background-size:51px 100%;animation:av-fita 1.1s linear infinite}',
+      '#appver-modal .av-cab{display:grid;grid-template-columns:auto 1fr;gap:22px;align-items:center;padding:22px 28px 10px}',
+      '#appver-modal .av-num{min-width:112px;text-align:center;border-right:3px solid var(--av-tinta);padding-right:22px}',
+      '#appver-modal .av-num b{display:block;font:700 92px/0.86 "Bahnschrift SemiBold Condensed","Bahnschrift",sans-serif;color:var(--av-cor);-webkit-text-stroke:1.5px var(--av-tinta)}',
+      '#appver-modal .av-num span{display:block;margin-top:6px;font:700 12px/1 "Bahnschrift",sans-serif;letter-spacing:.2em;text-transform:uppercase}',
+      '#appver-modal .av-num .av-sino{font-size:64px;line-height:1;display:inline-block;animation:av-balanca 1.2s ease-in-out infinite;transform-origin:50% 10%}',
+      '#appver-modal h2{margin:0;font:700 30px/1.02 "Bahnschrift SemiBold Condensed","Bahnschrift",sans-serif;text-transform:uppercase;letter-spacing:.01em}',
+      '#appver-modal .av-sub{margin:8px 0 0;font-size:14px;line-height:1.45;color:#3b352c}',
+      '#appver-modal .av-placas{display:flex;align-items:center;gap:12px;padding:10px 28px 4px;flex-wrap:wrap}',
+      '.av-placa{position:relative;border:2px solid var(--av-tinta);border-radius:3px;padding:7px 18px 6px;background:#fffdf7;min-width:180px}',
+      '.av-placa:before,.av-placa:after{content:"";position:absolute;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--av-cinza)}',
+      '.av-placa:before{left:5px}.av-placa:after{right:5px}',
+      '.av-placa small{display:block;font:700 9.5px/1 "Bahnschrift",sans-serif;letter-spacing:.18em;text-transform:uppercase;color:var(--av-cinza)}',
+      '.av-placa .av-mono{display:block;margin-top:4px;font-size:17px;font-weight:700}',
+      '.av-placa.av-velha{background:var(--av-tinta);color:var(--av-papel)}.av-placa.av-velha small{color:var(--av-cor)}.av-placa.av-velha:before,.av-placa.av-velha:after{background:var(--av-cor)}',
+      '.av-seta{font:700 26px/1 "Bahnschrift",sans-serif;color:var(--av-cinza)}',
+      '#appver-modal .av-porque{margin:12px 28px 0;padding:9px 12px;border-left:4px solid var(--av-cor);background:rgba(23,20,15,.05);font-size:13px;line-height:1.45}',
+      '#appver-modal ol{counter-reset:av;list-style:none;margin:14px 28px 0;padding:0}',
+      '#appver-modal li{counter-increment:av;display:grid;grid-template-columns:34px 1fr;gap:10px;align-items:start;padding:7px 0;border-top:1px dashed rgba(23,20,15,.2);font-size:13.5px;line-height:1.4}',
+      '#appver-modal li:before{content:counter(av);font:700 22px/1 "Bahnschrift SemiBold Condensed","Bahnschrift",sans-serif;color:var(--av-tinta);background:var(--av-cor);width:30px;height:30px;display:flex;align-items:center;justify-content:center;border-radius:2px}',
+      '.av-verm #appver-modal li:before,#appver-modal.av-verm li:before{color:#fff}',
+      '#appver-modal code{font-family:"Cascadia Mono",Consolas,monospace;font-size:12px;background:rgba(23,20,15,.08);padding:1px 5px;border-radius:2px;word-break:break-all}',
+      '#appver-modal .av-pe{display:flex;gap:8px;justify-content:flex-end;align-items:center;padding:16px 28px 22px;flex-wrap:wrap}',
+      '#appver-modal .av-pe .av-nota{margin-right:auto;font-size:11.5px;color:var(--av-cinza);max-width:300px;line-height:1.35}',
+      '#appver-modal .av-pe .av-btn{padding:11px 16px;font-size:12.5px}',
+      /* painel de detalhes (clique no selo) */
+      '#appver-modal .av-tab{width:calc(100% - 56px);margin:12px 28px 0;border-collapse:collapse;font-size:12.5px}',
+      '#appver-modal .av-tab th{text-align:left;font:700 10px/1 "Bahnschrift",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--av-cinza);padding:6px 6px;border-bottom:2px solid var(--av-tinta)}',
+      '#appver-modal .av-tab td{padding:6px;border-bottom:1px solid rgba(23,20,15,.12);vertical-align:top}',
+      '.av-et{display:inline-block;font:700 10px/1 "Bahnschrift",sans-serif;letter-spacing:.08em;text-transform:uppercase;padding:3px 6px;border-radius:2px;background:var(--av-verde);color:#fff;white-space:nowrap}',
+      '.av-et.av-a{background:var(--av-ambar);color:var(--av-tinta)}.av-et.av-v{background:var(--av-verm)}.av-et.av-c{background:#cfc8b8;color:var(--av-tinta)}',
+      /* gráfico animado: como atualizar (12 s por ciclo; cada passo tem 3 s) */
+      '.av-graf{margin:14px 28px 0;padding:10px 10px 4px;background:#fffdf7;border:2px solid var(--av-tinta);border-radius:4px}',
+      '.av-graf-tit{font:700 10.5px/1 "Bahnschrift",sans-serif;letter-spacing:.16em;text-transform:uppercase;color:var(--av-cinza);margin:0 0 4px 4px}',
+      '.av-graf svg{display:block;width:100%;height:auto}',
+      '.av-graf .av-g-est{transform-box:fill-box;transform-origin:50% 50%;animation:av-g-est 12s ease-in-out infinite both}',
+      '@keyframes av-g-est{0%,24%,100%{transform:none;filter:none}3%,20%{transform:translateY(-4px) scale(1.07);filter:drop-shadow(0 4px 0 #f2a900)}}',
+      '.av-graf .av-g-trilho{transform-box:fill-box;transform-origin:0 50%;animation:av-g-trilho 12s linear infinite}',
+      '@keyframes av-g-trilho{0%{transform:scaleX(0)}93%{transform:scaleX(1)}100%{transform:scaleX(0)}}',
+      '.av-graf .av-g-cursor{animation:av-g-cursor 12s cubic-bezier(.6,0,.3,1) infinite}',
+      '@keyframes av-g-cursor{0%,18%{transform:translate(85px,64px)}25%,43%{transform:translate(235px,64px)}50%,68%{transform:translate(385px,64px)}75%,93%{transform:translate(535px,64px)}100%{transform:translate(85px,64px)}}',
+      '.av-graf .av-g-clique{transform-box:fill-box;transform-origin:50% 50%;opacity:0;animation:av-g-clique 12s linear infinite}',
+      '@keyframes av-g-clique{0%,2%,10%,25%,27%,35%,50%,52%,56%,58%,62%,75%,77%,85%,100%{opacity:0;transform:scale(.2)}4%,29%,53%,59%,79%{opacity:.9;transform:scale(.5)}8%,33%,55%,61%,83%{opacity:0;transform:scale(1.5)}}',
+      '.av-graf .av-g-sai{animation:av-g-sai 12s ease-out infinite}',
+      '@keyframes av-g-sai{0%,28%{transform:none;opacity:0}32%{opacity:1}44%{transform:translate(10px,-8px);opacity:1}48%,100%{opacity:0}}',
+      '.av-graf .av-g-barra{transform-box:fill-box;transform-origin:0 50%;animation:av-g-barra 12s linear infinite}',
+      '@keyframes av-g-barra{0%,54%{transform:scaleX(0)}70%,100%{transform:scaleX(1)}}',
+      '.av-graf .av-g-tecla{animation:av-g-tecla 12s ease-in-out infinite}',
+      '@keyframes av-g-tecla{0%,78%,84%,100%{transform:none}80%,82%{transform:translateY(3px)}}',
+      '.av-graf .av-g-ok{transform-box:fill-box;transform-origin:50% 50%;animation:av-g-ok 12s ease-out infinite}',
+      '@keyframes av-g-ok{0%,83%{opacity:0;transform:scale(.3)}87%{opacity:1;transform:scale(1.25)}90%,97%{opacity:1;transform:scale(1)}100%{opacity:0}}',
+      /* a lista acompanha o gráfico: o passo da vez acende */
+      '#appver-modal ol.av-sinc li:nth-child(2){animation:av-li 12s infinite 0s both}#appver-modal ol.av-sinc li:nth-child(3){animation:av-li2 12s infinite both}#appver-modal ol.av-sinc li:nth-child(4){animation:av-li 12s infinite 9s both}',
+      '@keyframes av-li{0%,24%,100%{background:transparent}3%,20%{background:rgba(242,169,0,.22)}}',
+      '@keyframes av-li2{0%,24%,72%,100%{background:transparent}27%,68%{background:rgba(242,169,0,.22)}}',
+      '@media (prefers-reduced-motion:reduce){.av-r,.av-r *,#appver-selo i{animation:none!important}.av-graf .av-g-cursor{transform:translate(385px,64px)}.av-graf .av-g-clique{opacity:0}}',
+      '@media print{#appver-selo,#appver-faixa,#appver-aviso,#appver-modal{display:none!important}html.av-com-faixa body{padding-bottom:0!important}}'
+    ].join('');
     document.head.appendChild(s);
   }
-  function el(id, tag){
-    var e = document.getElementById(id);
-    if(!e){ e = document.createElement(tag || 'div'); e.id = id; document.body.appendChild(e); }
+  function h(tag, attrs, filhos){
+    var e = document.createElement(tag);
+    if(attrs) for(var k in attrs){ if(k === 'text') e.textContent = attrs[k]; else if(k === 'html') e.innerHTML = attrs[k]; else if(k.slice(0, 2) === 'on') e[k] = attrs[k]; else e.setAttribute(k, attrs[k]); }
+    (filhos || []).forEach(function(f){ if(f != null) e.appendChild(typeof f === 'string' ? document.createTextNode(f) : f); });
     return e;
   }
-  function detalhes(){
-    return 'App: ' + window.APP_VERSAO + '\n' +
-      'Servidor desta máquina: ' + (estado.servidor ? (estado.versaoServidor === SEM_VERSAO ? 'sem número de versão (antigo)' : estado.versaoServidor) + (estado.maquina ? ' · ' + estado.maquina : '') : 'não respondeu') + '\n' +
-      'Servidor recomendado: ' + window.SERVIDOR_RECOMENDADO + ' · mínimo para gravar: ' + window.SERVIDOR_MINIMO +
-      (estado.nivel === 'bloqueado' ? '\n\n' + msgBloqueio() : '');
+  function tirar(id){ var e = document.getElementById(id); if(e) e.remove(); }
+
+  /* ---------- dispensas (localStorage: valem entre abas e recarregadas — reaparecem no prazo) ---------- */
+  function dispensado(chave){ try{ var t = +localStorage.getItem('appver_d_' + chave) || 0; return t > Date.now(); }catch(e){ return false; } }
+  function dispensar(chave, ms){ try{ localStorage.setItem('appver_d_' + chave, String(Date.now() + ms)); }catch(e){} }
+
+  /* ---------- peças ---------- */
+  function recarregar(){
+    var pend = false; try{ pend = typeof window.CAD_temPendencias === 'function' && window.CAD_temPendencias(); }catch(e){}
+    if(pend && !confirm('Há alterações não salvas neste cadastro.\n\nSalve antes de recarregar (senão elas se perdem).\n\nRecarregar mesmo assim?')) return;
+    window.__SEM_AVISO_SAIDA = pend;
+    location.reload();
   }
+  function copiarPasta(btn){
+    var ok = function(){ if(btn){ var t = btn.textContent; btn.textContent = 'Copiado ✓'; setTimeout(function(){ btn.textContent = t; }, 1800); } };
+    try{ navigator.clipboard.writeText(PASTA_INSTALADOR).then(ok, function(){ prompt('Copie o caminho:', PASTA_INSTALADOR); }); }
+    catch(e){ prompt('Copie o caminho:', PASTA_INSTALADOR); }
+  }
+  function botaoContado(rotulo, seg, classe, acao){
+    var b = h('button', { type: 'button', class: 'av-btn ' + (classe || '') });
+    var txt = h('span', { text: rotulo + (seg ? ' (' + seg + ')' : '') });
+    b.appendChild(txt);
+    if(seg){
+      b.disabled = true;
+      var enche = h('i', { class: 'av-enche' }); enche.style.animationDuration = seg + 's'; b.insertBefore(enche, txt);
+      var falta = seg, t = setInterval(function(){
+        falta--; txt.textContent = rotulo + (falta > 0 ? ' (' + falta + ')' : '');
+        if(falta <= 0){ clearInterval(t); b.disabled = false; enche.remove(); }
+      }, 1000);
+    }
+    b.onclick = acao;
+    return b;
+  }
+  function placas(esq, dir){
+    return h('div', { class: 'av-placas' }, [
+      h('div', { class: 'av-placa av-velha' }, [h('small', { text: esq[0] }), h('span', { class: 'av-mono', text: esq[1] })]),
+      h('span', { class: 'av-seta', text: '→' }),
+      h('div', { class: 'av-placa' }, [h('small', { text: dir[0] }), h('span', { class: 'av-mono', text: dir[1] })])
+    ]);
+  }
+  /* Gráfico animado (12 s, em ciclo): o cursor percorre os 4 passos da atualização — pasta, zip, instalar.bat, F5. */
+  function graficoAtualizar(){
+    var X = [75, 225, 375, 525];
+    var cap = [['1 · Abrir a pasta', 'INSTALADOR, no Z:'], ['2 · Extrair o .zip', 'servidor-cadastros-…'], ['3 · instalar.bat', '2 cliques · 1 minuto'], ['4 · Apertar F5', 'recarregar esta página']];
+    var icone = [
+      function(c){ return '<path d="M' + (c - 20) + ' 44h13l4 5h23v24h-40z" fill="#f2c14e" stroke="#17140f" stroke-width="2" stroke-linejoin="round"/><path d="M' + (c - 20) + ' 53h40" stroke="#17140f" stroke-width="2"/>'; },
+      function(c){ return '<path d="M' + (c - 13) + ' 38h18l8 8v28h-26z" fill="#fffdf7" stroke="#17140f" stroke-width="2" stroke-linejoin="round"/>' +
+        '<path d="M' + c + ' 40v6M' + (c - 3) + ' 46h6M' + c + ' 49v6M' + (c - 3) + ' 55h6M' + c + ' 58v5" stroke="#17140f" stroke-width="2"/>' +
+        '<rect class="av-g-sai" x="' + (c + 6) + '" y="58" width="9" height="11" rx="1" fill="#f2a900" stroke="#17140f" stroke-width="1.5"/>'; },
+      function(c){ return '<rect x="' + (c - 22) + '" y="40" width="44" height="32" rx="3" fill="#17140f"/><rect x="' + (c - 22) + '" y="40" width="44" height="7" rx="2" fill="#6b6458"/>' +
+        '<text x="' + (c - 17) + '" y="58" font-family="Consolas,monospace" font-size="7" fill="#f2a900">&gt; instalar</text>' +
+        '<rect x="' + (c - 17) + '" y="63" width="34" height="4" fill="#3b352c"/><rect class="av-g-barra" x="' + (c - 17) + '" y="63" width="34" height="4" fill="#2e7d4f"/>'; },
+      function(c){ return '<g class="av-g-tecla"><rect x="' + (c - 17) + '" y="42" width="34" height="30" rx="5" fill="#fffdf7" stroke="#17140f" stroke-width="2"/>' +
+        '<rect x="' + (c - 17) + '" y="68" width="34" height="4" rx="2" fill="#17140f"/><text x="' + c + '" y="62" text-anchor="middle" font-family="Bahnschrift,sans-serif" font-weight="700" font-size="14" fill="#17140f">F5</text></g>' +
+        '<g class="av-g-ok"><circle cx="' + (c + 20) + '" cy="40" r="10" fill="#2e7d4f"/><path d="M' + (c + 15) + ' 40l3.5 3.5 6.5-7" stroke="#fff" stroke-width="2.5" fill="none" stroke-linecap="round"/></g>'; }
+    ];
+    var s = '<svg viewBox="0 0 600 140" role="img" aria-label="Como atualizar: abrir a pasta INSTALADOR, extrair o zip, rodar o instalar.bat e apertar F5">' +
+      '<line x1="75" y1="56" x2="525" y2="56" stroke="#cfc8b8" stroke-width="4" stroke-dasharray="2 8" stroke-linecap="round"/>' +
+      '<line class="av-g-trilho" x1="75" y1="56" x2="525" y2="56" stroke="#f2a900" stroke-width="4" stroke-linecap="round"/>';
+    X.forEach(function(c, i){
+      s += '<g class="av-g-est" style="animation-delay:' + (i * 3) + 's"><rect x="' + (c - 36) + '" y="24" width="72" height="64" rx="6" fill="#f5f0e4" stroke="#17140f" stroke-width="2.5"/>' + icone[i](c) + '</g>' +
+        '<text x="' + c + '" y="110" text-anchor="middle" font-family="Bahnschrift,sans-serif" font-weight="700" font-size="13" fill="#17140f">' + cap[i][0] + '</text>' +
+        '<text x="' + c + '" y="126" text-anchor="middle" font-family="Bahnschrift,sans-serif" font-size="11" fill="#6b6458">' + cap[i][1] + '</text>';
+    });
+    s += '<g class="av-g-cursor"><circle class="av-g-clique" cx="0" cy="0" r="14" fill="none" stroke="#c8102e" stroke-width="3"/>' +
+      '<path d="M0 0v20l5-5 4 9 4-2-4-9h7z" fill="#fff" stroke="#17140f" stroke-width="1.8" stroke-linejoin="round"/></g></svg>';
+    return h('div', { class: 'av-graf' }, [h('div', { class: 'av-graf-tit', text: 'Veja como é: 4 passos, uns 2 minutos' }), h('div', { html: s })]);
+  }
+  function passosServidor(){
+    var cp = h('button', { type: 'button', class: 'av-btn av-claro', text: 'Copiar caminho', style: 'padding:4px 8px;margin-left:6px' });
+    cp.onclick = function(){ copiarPasta(cp); };
+    return h('ol', { class: 'av-sinc' }, [
+      h('li', null, [h('span', { text: 'Salve o que estiver fazendo.' })]),
+      h('li', null, [h('span', null, ['Abra a pasta ', h('code', { text: PASTA_INSTALADOR }), cp])]),
+      h('li', null, [h('span', null, ['Extraia o ', h('code', { text: 'servidor-cadastros-INSTALADOR.zip' }), ' e dê dois cliques em ', h('code', { text: 'instalar.bat' }), '. Leva 1 minuto.'])]),
+      h('li', null, [h('span', { text: 'Volte aqui e recarregue a página (F5). Este aviso some sozinho.' })]),
+      h('li', null, [h('span', { text: 'Não conseguiu? Chame o Fernando — não deixe para depois.' })])
+    ]);
+  }
+
+  /* janela: tipo = 'srv' | 'app' | 'bloq' */
+  var _ultJanela = {};
+  function janela(tipo, forcar){
+    if(document.getElementById('appver-modal')) return;
+    var cada = tipo === 'app' ? 15 * MIN : tipo === 'bloq' ? 10 * MIN : 20 * MIN;
+    var vez = tipo === 'bloq' ? tipo + (estado.app.nivel === 'bloqueado' ? '_app' : '_srv') : tipo;   // bloqueio por outro motivo = aviso novo
+    if(!forcar && (dispensado('jan_' + tipo) || Date.now() - (_ultJanela[vez] || 0) < cada)) return;
+    _ultJanela[vez] = Date.now();
+    var s = estado.srv, verm = tipo === 'bloq';
+    var fechar = function(min){ return function(){ dispensar('jan_' + tipo, min * MIN); if(tipo === 'bloq') estado.consultaSo = true; tirar('appver-modal'); desenhar(); }; };
+    var jan = h('div', { class: 'av-jan', role: 'alertdialog', 'aria-modal': 'true' });
+    var num, titulo, sub, corpo = [], pe = [];
+    if(tipo === 'bloq'){
+      num = h('div', { class: 'av-num' }, [h('span', { class: 'av-sino', text: '⛔' }), h('span', { text: 'bloqueado' })]);
+      titulo = estado.app.nivel === 'bloqueado' ? 'Esta tela não pode mais gravar' : 'Gravações bloqueadas nesta máquina';
+      sub = motivoBloqueio() + ' Nada do que você fizer aqui será salvo até resolver.';
+      if(estado.app.nivel === 'bloqueado'){
+        corpo.push(placas(['Esta tela', window.APP_VERSAO], ['Mínimo para gravar', estado.app.minimo]));
+        corpo.push(h('div', { class: 'av-porque', text: 'Recarregar resolve. Se havia alteração sem salvar, anote-a antes: ela vai precisar ser refeita.' }));
+        pe.push(botaoContado('Só consultar (sem gravar)', 5, 'av-claro', fechar(10)));
+        pe.push(botaoContado('Recarregar agora', 0, 'av-forte', recarregar));
+      } else {
+        corpo.push(placas(['Esta máquina', mostraVer(estado.versaoServidor)], ['Publicada', window.SERVIDOR_RECOMENDADO]));
+        corpo.push(h('div', { class: 'av-porque', text: porQue() }));
+        corpo.push(graficoAtualizar()); corpo.push(passosServidor());
+        pe.push(h('span', { class: 'av-nota', text: 'Consultar continua possível. Esta janela volta a cada 10 minutos até a máquina ser atualizada.' }));
+        pe.push(botaoContado('Só consultar (sem gravar)', 8, 'av-claro', fechar(10)));
+        pe.push(botaoContado('Já atualizei — conferir', 0, 'av-forte', function(){ verificar(true); }));
+      }
+    } else if(tipo === 'app'){
+      num = h('div', { class: 'av-num' }, [h('span', { class: 'av-sino', text: '🔔' }), h('span', { text: 'versão nova' })]);
+      titulo = 'Saiu uma versão nova do sistema';
+      sub = 'Esta aba está aberta há tempo demais com a versão antiga. Salve o que estiver fazendo e recarregue a página — leva 5 segundos.';
+      corpo.push(placas(['Esta tela', window.APP_VERSAO], ['Publicada', estado.app.publicado || '?']));
+      pe.push(h('span', { class: 'av-nota', text: 'Esta janela volta a cada 15 minutos enquanto a aba estiver velha.' }));
+      pe.push(botaoContado('Daqui a pouco', 6, 'av-claro', fechar(15)));
+      pe.push(botaoContado('Salvei — recarregar', 0, 'av-forte', recarregar));
+    } else {
+      num = h('div', { class: 'av-num' }, [h('b', { class: 'av-cond', text: String(s.dias) }), h('span', { text: s.dias === 1 ? 'dia atrasada' : 'dias atrasada' })]);
+      titulo = 'Esta máquina está com o servidor desatualizado';
+      var esc = (window.SERVIDOR_ESCADA || {}).bloqueio, faltam = esc ? esc - s.dias : 0;
+      sub = 'A versão nova foi publicada em ' + dataDe(window.SERVIDOR_RECOMENDADO) + ' e esta máquina continua na antiga.' +
+        (esc ? (faltam > 0 ? ' Daqui a ' + plural(faltam, 'dia', 'dias') + ' ela PARA DE GRAVAR.' : '') : '');
+      corpo.push(placas(['Esta máquina' + (estado.maquina ? ' · ' + estado.maquina : ''), mostraVer(estado.versaoServidor)], ['Publicada', window.SERVIDOR_RECOMENDADO]));
+      corpo.push(h('div', { class: 'av-porque', text: porQue() }));
+      corpo.push(graficoAtualizar()); corpo.push(passosServidor());
+      pe.push(h('span', { class: 'av-nota', text: 'Esta janela volta ao abrir o sistema e a cada 20 minutos até a máquina ser atualizada.' }));
+      pe.push(botaoContado('Continuar assim mesmo', 10, 'av-claro', fechar(20)));
+      pe.push(botaoContado('Já atualizei — conferir', 0, 'av-forte', function(){ verificar(true); }));
+    }
+    jan.appendChild(h('div', { class: 'av-tarja' }));
+    jan.appendChild(h('div', { class: 'av-cab' }, [num, h('div', null, [h('h2', { text: titulo }), h('p', { class: 'av-sub', text: sub })])]));
+    corpo.forEach(function(c){ jan.appendChild(c); });
+    jan.appendChild(h('div', { class: 'av-pe' }, pe));
+    var m = h('div', { id: 'appver-modal', class: 'av-r' + (verm ? ' av-verm' : '') }, [jan]);
+    m.addEventListener('keydown', function(ev){ if(ev.key === 'Escape'){ ev.stopPropagation(); ev.preventDefault(); } }, true);   // Esc não fecha
+    document.body.appendChild(m);
+    var foco = m.querySelector('.av-btn.av-forte'); if(foco) try{ foco.focus(); }catch(e){}
+  }
+
+  /* painel de detalhes: versões + todas as máquinas da equipe (/api/maquinas) */
+  function painelDetalhes(){
+    tirar('appver-modal');
+    var jan = h('div', { class: 'av-jan', role: 'dialog', 'aria-modal': 'true' });
+    var srvV = estado.servidor ? mostraVer(estado.versaoServidor) : 'não respondeu';
+    jan.appendChild(h('div', { class: 'av-tarja', style: 'height:8px' }));
+    jan.appendChild(h('div', { class: 'av-cab', style: 'grid-template-columns:1fr' }, [h('div', null, [
+      h('h2', { text: 'Versões do sistema' }),
+      h('p', { class: 'av-sub', text: bloqueado() ? msgBloqueio() : 'Servidor recomendado: ' + window.SERVIDOR_RECOMENDADO + ' · mínimo para gravar: ' + window.SERVIDOR_MINIMO + ' · app mínimo: ' + window.APP_MINIMO })
+    ])]));
+    var pl = h('div', { class: 'av-placas' }, [
+      h('div', { class: 'av-placa' + (estado.app.nivel !== 'ok' ? ' av-velha' : '') }, [h('small', { text: 'App nesta tela' }), h('span', { class: 'av-mono', text: window.APP_VERSAO })]),
+      h('div', { class: 'av-placa' }, [h('small', { text: 'App publicado' }), h('span', { class: 'av-mono', text: estado.app.publicado || '—' })]),
+      h('div', { class: 'av-placa' + (ORDEM[estado.srv.nivel] > 0 ? ' av-velha' : '') }, [h('small', { text: 'Servidor' + (estado.maquina ? ' · ' + estado.maquina : '') }), h('span', { class: 'av-mono', text: srvV })])
+    ]);
+    jan.appendChild(pl);
+    if(ORDEM[estado.srv.nivel] > 0) jan.appendChild(h('div', { class: 'av-porque', text: porQue() }));
+    var tb = h('tbody', null, [h('tr', null, [h('td', { colspan: '5', text: 'Carregando as máquinas…', style: 'color:#6b6458' })])]);
+    jan.appendChild(h('table', { class: 'av-tab' }, [h('thead', null, [h('tr', null, ['Máquina', 'Servidor', 'Situação', 'Atualização automática', 'Último sinal'].map(function(t){ return h('th', { text: t }); }))]), tb]));
+    var fechar = h('button', { type: 'button', class: 'av-btn av-forte', text: 'Fechar' });
+    fechar.onclick = function(){ tirar('appver-modal'); };
+    var pe = [h('span', { class: 'av-nota', text: 'Máquina inativa = sem sinal há mais de 90 min (desligada). Atrasada há mais de 1 dia = atualização automática com defeito.' })];
+    if(estado.app.nivel !== 'ok') pe.push(botaoContado('Recarregar esta tela', 0, 'av-claro', recarregar));
+    pe.push(fechar);
+    jan.appendChild(h('div', { class: 'av-pe' }, pe));
+    var m = h('div', { id: 'appver-modal', class: 'av-r' + (bloqueado() ? ' av-verm' : '') }, [jan]);
+    m.onclick = function(ev){ if(ev.target === m) tirar('appver-modal'); };
+    document.body.appendChild(m);
+    fetch(baseUrl() + '/api/maquinas', { cache: 'no-store', credentials: 'include' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+      tb.innerHTML = '';
+      var l = (j && j.maquinas) || [];
+      if(!l.length){ tb.appendChild(h('tr', null, [h('td', { colspan: '5', text: 'Nenhuma máquina registrada (ou servidor antigo sem /api/maquinas).' })])); return; }
+      l.forEach(function(mq){
+        var r = avaliar({ servidor: { versao: mq.servidor } });
+        var et = r.nivel === 'ok' ? h('span', { class: 'av-et', text: 'em dia' })
+          : r.nivel === 'bloqueado' ? h('span', { class: 'av-et av-v', text: r.motivo === 'nociva' ? 'nociva' : 'bloqueada' })
+          : h('span', { class: 'av-et av-a', text: plural(r.dias, 'dia', 'dias') + ' atrás' });
+        var at = mq.atualizacao, atTxt = !at ? '— (servidor antigo)' : at.automatica === false ? 'DESLIGADA' :
+          (at.ultima && at.ultima.resultado && at.ultima.resultado !== 'ok' ? 'falhou: ' + (at.ultima.falhou_versao || '') + (at.ultima.detalhe ? ' — ' + at.ultima.detalhe : '') : 'ligada');
+        var sinal = mq.ultimo_sinal ? new Date(mq.ultimo_sinal).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+        tb.appendChild(h('tr', mq.ativa ? null : { style: 'opacity:.6' }, [
+          h('td', null, [h('b', { text: mq.maquina || '?' }), mq.usuario ? h('div', { text: mq.usuario, style: 'font-size:11px;color:#6b6458' }) : null]),
+          h('td', { class: 'av-mono', text: mq.servidor || '?' }),
+          h('td', null, [et, mq.ativa ? null : h('span', { class: 'av-et av-c', text: 'inativa', style: 'margin-left:4px' })]),
+          h('td', { text: atTxt, style: at && (at.automatica === false || (at.ultima && at.ultima.resultado && at.ultima.resultado !== 'ok')) ? 'color:#c8102e;font-weight:600' : '' }),
+          h('td', { text: sinal })
+        ]));
+      });
+    }).catch(function(){ tb.innerHTML = ''; tb.appendChild(h('tr', null, [h('td', { colspan: '5', text: 'Não consegui ler a lista de máquinas.' })])); });
+  }
+
+  /* ---------- desenho conforme o nível ---------- */
+  var _tituloTimer = null, _tituloMarca = '⚠ ATUALIZE · ';
+  function piscarTitulo(ligar){
+    if(ligar && !_tituloTimer){
+      var on = false;
+      _tituloTimer = setInterval(function(){
+        var t = document.title.indexOf(_tituloMarca) === 0 ? document.title.slice(_tituloMarca.length) : document.title;
+        on = !on; document.title = on ? _tituloMarca + t : t;
+      }, 1500);
+    } else if(!ligar && _tituloTimer){
+      clearInterval(_tituloTimer); _tituloTimer = null;
+      if(document.title.indexOf(_tituloMarca) === 0) document.title = document.title.slice(_tituloMarca.length);
+    }
+  }
+  function faixa(verm, rotulo, forte, txt, botoes){
+    var f = document.getElementById('appver-faixa');
+    if(!f){ f = h('div', { id: 'appver-faixa', role: 'status' }); document.body.appendChild(f); }
+    f.className = 'av-r' + (verm ? ' av-verm' : '');
+    f.innerHTML = '';
+    f.appendChild(h('div', { class: 'av-fita' }, [h('b', { text: rotulo })]));
+    f.appendChild(h('div', { class: 'av-txt', title: forte + ' ' + txt }, [h('strong', { text: forte }), txt]));
+    botoes.forEach(function(b){ f.appendChild(b); });
+    document.documentElement.classList.add('av-com-faixa');
+  }
+  function cartao(chave, ms, titulo, txt, acoes){
+    if(dispensado(chave)){ tirar('appver-aviso'); return; }
+    var a = document.getElementById('appver-aviso');
+    if(a && a.getAttribute('data-chave') === chave) return;
+    tirar('appver-aviso');
+    var x = h('button', { type: 'button', class: 'av-x', title: 'Lembrar depois', text: '×' });
+    x.onclick = function(){ dispensar(chave, ms); tirar('appver-aviso'); };
+    a = h('div', { id: 'appver-aviso', class: 'av-r', role: 'status', 'data-chave': chave }, [
+      h('div', { class: 'av-topo' }),
+      h('div', { class: 'av-corpo' }, [h('h4', { text: titulo }), h('div', { text: txt }), acoes && acoes.length ? h('div', { class: 'av-acoes' }, acoes) : null]),
+      x
+    ]);
+    document.body.appendChild(a);
+  }
+  function bt(rotulo, classe, acao){ var b = h('button', { type: 'button', class: classe || '', text: rotulo }); b.onclick = acao; return b; }
+
   function desenhar(){
     if(!document.body) return;
     css();
-    var selo = el('appver-selo');
-    selo.textContent = 'v' + window.APP_VERSAO;
-    selo.title = 'Clique para ver as versões do app e do servidor';
-    selo.onclick = function(){ alert(detalhes()); };
-    var f = document.getElementById('appver-faixa'), a = document.getElementById('appver-aviso');
-    if(estado.nivel === 'bloqueado'){
-      f = el('appver-faixa'); f.textContent = '⚠ ' + msgBloqueio();
-      if(a) a.remove();
+    var geral = nivelGeral(), srv = estado.srv, app = estado.app, alerta = ORDEM[geral] > 0, verm = geral === 'bloqueado';
+    var selo = document.getElementById('appver-selo');
+    if(!selo){ selo = h('button', { id: 'appver-selo', type: 'button' }); document.body.appendChild(selo); selo.onclick = painelDetalhes; }
+    selo.className = 'av-r' + (alerta ? ' av-alerta' : '') + (verm ? ' av-verm' : '');
+    selo.innerHTML = ''; selo.appendChild(h('i')); selo.appendChild(document.createTextNode('v' + window.APP_VERSAO + (alerta ? (verm ? ' · BLOQUEADO' : ' · ATUALIZE') : '')));
+    selo.title = 'Versões do app, do servidor e das máquinas da equipe';
+
+    // faixa fixa: bloqueado, urgente, insistente (servidor) ou aba velha há 30 min
+    if(verm){
+      faixa(true, 'BLOQUEADO', 'Nada é gravado.', ' ' + motivoBloqueio(),
+        [bt(app.nivel === 'bloqueado' ? 'Recarregar' : 'Como resolver', '', function(){ if(app.nivel === 'bloqueado') recarregar(); else janela('bloq', true); }), bt('Detalhes', 'av-sec', painelDetalhes)]);
+    } else if(ORDEM[srv.nivel] >= 2){
+      faixa(srv.nivel === 'urgente', 'ATUALIZE', 'Servidor desta máquina ' + plural(srv.dias, 'dia', 'dias') + ' atrasado.',
+        ' Está na ' + mostraVer(estado.versaoServidor) + '; a publicada é ' + window.SERVIDOR_RECOMENDADO + '.' +
+        ((window.SERVIDOR_ESCADA || {}).bloqueio ? ' Com ' + window.SERVIDOR_ESCADA.bloqueio + ' dias de atraso as gravações param.' : ''),
+        [bt('Como atualizar', '', function(){ janela('srv', true); }), bt('Detalhes', 'av-sec', painelDetalhes)]);
+    } else if(app.nivel === 'urgente'){
+      faixa(false, 'RECARREGUE', 'Esta aba está com uma versão velha do sistema.', ' Salve e recarregue a página (F5).', [bt('Recarregar', '', recarregar)]);
     } else {
-      if(f) f.remove();
-      var dispensado = false; try{ dispensado = sessionStorage.getItem('appver_aviso') === estado.versaoServidor; }catch(e){}
-      if(estado.nivel === 'aviso' && !dispensado){
-        a = el('appver-aviso');
-        a.innerHTML = '';
-        var t = document.createElement('span');
-        t.textContent = 'Há uma versão mais nova do servidor (' + window.SERVIDOR_RECOMENDADO + '). Esta máquina roda ' +
-          (estado.versaoServidor === LEGADO_LAYOUT ? 'uma versão sem número' : estado.versaoServidor) + '. Reinstale quando puder (instalar.bat).';
-        var b = document.createElement('button'); b.type = 'button'; b.textContent = '×'; b.title = 'Dispensar nesta sessão';
-        b.onclick = function(){ try{ sessionStorage.setItem('appver_aviso', estado.versaoServidor); }catch(e){} a.remove(); };
-        a.appendChild(t); a.appendChild(b);
-      } else if(a){ a.remove(); }
+      tirar('appver-faixa'); document.documentElement.classList.remove('av-com-faixa');
     }
+
+    // cartão: lembrete do servidor (some 1 h), insistente (some 30 min) ou aba velha (some 20 min)
+    if(!verm && srv.nivel === 'lembrete')
+      cartao('srv_l_' + estado.versaoServidor, 60 * MIN, 'Servidor desatualizado',
+        'Saiu hoje uma versão nova do servidor (' + window.SERVIDOR_RECOMENDADO + '). Esta máquina deve se atualizar sozinha nos próximos minutos; se o aviso continuar amanhã, ele vai insistir.',
+        [bt('Detalhes', 'av-btn av-claro', painelDetalhes)]);
+    else if(!verm && srv.nivel === 'insistente')
+      cartao('srv_i_' + estado.versaoServidor, 30 * MIN, 'Ela não se atualizou sozinha',
+        porQue(), [bt('Como atualizar', 'av-btn av-forte', function(){ janela('srv', true); })]);
+    else if(!verm && app.nivel === 'lembrete')
+      cartao('app_' + app.publicado, 20 * MIN, 'Versão nova do sistema',
+        'Saiu a ' + app.publicado + ' (esta tela está na ' + window.APP_VERSAO + '). Salve o que estiver fazendo e recarregue a página.',
+        [bt('Recarregar', 'av-btn av-forte', recarregar)]);
+    else tirar('appver-aviso');
+
+    // janelas
+    if(verm && !estado.consultaSo) janela('bloq');
+    else if(verm && estado.consultaSo && !dispensado('jan_bloq')){ estado.consultaSo = false; janela('bloq'); }
+    else if(srv.nivel === 'urgente') janela('srv');
+    else if(app.nivel === 'urgente') janela('app');
+
+    piscarTitulo(geral === 'urgente' || verm);
   }
 
   /* ---------- verificação ---------- */
   function baseUrl(){ return (typeof window.CAD_SERVIDOR_URL === 'string' ? window.CAD_SERVIDOR_URL : '').replace(/\/+$/, ''); }
-  function verificar(){
-    return fetch(baseUrl() + '/api/health', { cache: 'no-store' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(h){
-      if(!h){ return; }
-      var r = avaliar(h);
-      estado.servidor = h; estado.maquina = r.maquina; estado.versaoServidor = r.versao; estado.nivel = r.nivel;
-      desenhar();
+  function aplicar(hh){
+    var r = avaliar(hh), a = avaliarApp(hh);
+    estado.servidor = hh; estado.maquina = r.maquina; estado.versaoServidor = r.versao;
+    estado.srv = { nivel: r.nivel, dias: r.dias, motivo: r.motivo, nociva: r.nociva };
+    estado.app.nivel = a.nivel; estado.app.publicado = a.publicado; estado.app.minimo = a.minimo;
+    estado.nivel = nivelGeral();
+    if(!bloqueado()) estado.consultaSo = false;
+    desenhar();
+  }
+  function verificar(manual){
+    if(estado.simulado && manual !== true) return Promise.resolve();   // APPVER.simular(): a verificação automática não desfaz o teste
+    if(manual === true) estado.simulado = false;
+    return _fetch(baseUrl() + '/api/health', { cache: 'no-store' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(hh){
+      if(!hh) return;
+      var antes = nivelGeral();
+      aplicar(hh);
+      if(manual){
+        if(nivelGeral() === 'ok' || nivelGeral() === 'desconhecido'){ tirar('appver-modal'); alert('Tudo em dia: servidor ' + estado.versaoServidor + ', app ' + window.APP_VERSAO + '.'); }
+        else if(ORDEM[nivelGeral()] >= ORDEM[antes]) alert('Ainda não: esta máquina continua com o servidor ' + mostraVer(estado.versaoServidor) + '.\nDepois do instalar.bat, espere 30 s e tente de novo.');
+      }
     }).catch(function(){ /* sem servidor (app aberto fora dele): o resto do app já trata; fica só o selo */ desenhar(); });
   }
 
-  /* ---------- bloqueio das gravações (só com servidor abaixo do mínimo) ---------- */
-  var fetchOriginal = window.fetch;
-  if(typeof fetchOriginal === 'function'){
+  /* ---------- gravações: X-App-Versao em toda escrita na API; bloqueio quando o nível manda ---------- */
+  var LIVRES = /\/api\/(login|logout|sessao|presenca|tempos-abertura)(\/|\?|$)/;
+  function mesmaOrigem(u){
+    if(!u) return true;
+    if(/^https?:/i.test(u)){ try{ return new URL(u).origin === location.origin; }catch(e){ return false; } }
+    return true;
+  }
+  function ehEscritaApi(metodo, u){ return metodo !== 'GET' && metodo !== 'HEAD' && String(u).indexOf('/api/') >= 0; }
+  var _fetch = window.fetch;
+  if(typeof _fetch === 'function'){
     window.fetch = function(url, opt){
+      var args = arguments;
       try{
         var metodo = String((opt && opt.method) || (url && url.method) || 'GET').toUpperCase();
-        var u = typeof url === 'string' ? url : (url && url.url) || '';
-        if(estado.nivel === 'bloqueado' && metodo !== 'GET' && metodo !== 'HEAD' && u.indexOf('/api/') >= 0){
-          var corpo = JSON.stringify({ erro: msgBloqueio(), servidor_desatualizado: true });
-          return Promise.resolve(new Response(corpo, { status: 503, headers: { 'Content-Type': 'application/json' } }));
+        var u = typeof url === 'string' ? url : (url && url.url) || String(url || '');
+        if(ehEscritaApi(metodo, u)){
+          if(bloqueado() && !LIVRES.test(u)){
+            var corpo = JSON.stringify({ erro: msgBloqueio(), servidor_desatualizado: estado.srv.nivel === 'bloqueado', app_desatualizado: estado.app.nivel === 'bloqueado' });
+            setTimeout(function(){ estado.consultaSo = false; try{ localStorage.removeItem('appver_d_jan_bloq'); }catch(e){} desenhar(); }, 0);   // tentou gravar: a janela volta
+            return Promise.resolve(new Response(corpo, { status: 503, headers: { 'Content-Type': 'application/json' } }));
+          }
+          if(mesmaOrigem(u) || (baseUrl() && u.indexOf(baseUrl()) === 0 && mesmaOrigem(baseUrl()))){
+            var o = {}; for(var k in (opt || {})) o[k] = opt[k];
+            var hd = new Headers(o.headers || (url && url.headers) || undefined);
+            hd.set('X-App-Versao', window.APP_VERSAO); o.headers = hd;
+            args = [url, o];
+          }
+          return _fetch.apply(this, args).then(function(r){
+            if(r && r.status === 426){ estado.app.nivel = 'bloqueado'; estado.app.minimo = estado.app.minimo || '(mais nova)'; desenhar(); verificar(); }
+            return r;
+          });
         }
       }catch(e){ /* na dúvida, deixa passar */ }
-      return fetchOriginal.apply(this, arguments);
+      return _fetch.apply(this, args);
+    };
+  }
+  // XHR (envio de entrega com barra de progresso, js/173): mesmo cabeçalho
+  if(window.XMLHttpRequest && XMLHttpRequest.prototype){
+    var _open = XMLHttpRequest.prototype.open, _send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function(m, u){ this.__avM = String(m || 'GET').toUpperCase(); this.__avU = String(u || ''); return _open.apply(this, arguments); };
+    XMLHttpRequest.prototype.send = function(){
+      try{ if(ehEscritaApi(this.__avM, this.__avU) && mesmaOrigem(this.__avU)) this.setRequestHeader('X-App-Versao', window.APP_VERSAO); }catch(e){}
+      return _send.apply(this, arguments);
     };
   }
   function envolverSalvar(){
     var orig = window.CAD_salvarNuvem;
     if(typeof orig !== 'function' || orig.__appver) return;
     var novo = function(){
-      if(estado.nivel === 'bloqueado'){ alert(msgBloqueio()); return Promise.resolve(); }
+      if(bloqueado()){ estado.consultaSo = false; try{ localStorage.removeItem('appver_d_jan_bloq'); }catch(e){} desenhar(); alert(msgBloqueio()); return Promise.resolve(); }
       return orig.apply(this, arguments);
     };
     novo.__appver = true;
     window.CAD_salvarNuvem = novo;
   }
 
-  window.APPVER = { avaliar: avaliar, comparar: comparar, estado: estado, verificar: verificar };
+  /* simular(): só para testar a escada sem mexer no servidor — APPVER.simular({ servidor: '2026.11.28-1', app: '2026.12.04-1' }) */
+  function simular(o){
+    o = o || {};
+    var hh = JSON.parse(JSON.stringify(estado.servidor || {}));
+    hh.servidor = hh.servidor || {}; hh.app = hh.app || {};
+    if(o.servidor) hh.servidor.versao = o.servidor;
+    if(o.atualizacao !== undefined) hh.servidor.atualizacao = o.atualizacao;
+    if(o.app) hh.app.versao = o.app;
+    if(o.appMinimo) hh.app.minimo = o.appMinimo;
+    if(o.appVelhaHaMin) estado.app.desde = Date.now() - o.appVelhaHaMin * MIN;
+    try{ Object.keys(localStorage).forEach(function(k){ if(k.indexOf('appver_d_') === 0) localStorage.removeItem(k); }); }catch(e){}
+    _ultJanela = {}; tirar('appver-modal'); tirar('appver-aviso');
+    estado.simulado = true;
+    aplicar(hh);
+    return { servidor: estado.srv, app: estado.app };
+  }
+
+  window.APPVER = { avaliar: avaliar, avaliarApp: avaliarApp, comparar: comparar, diasDesde: diasDesde, estado: estado, verificar: verificar, simular: simular, detalhes: painelDetalhes };
   function iniciar(){
     desenhar(); envolverSalvar(); verificar();
-    setInterval(verificar, 10 * 60 * 1000);
+    setInterval(verificar, 5 * MIN);
+    setInterval(envolverSalvar, MIN);   // CAD_salvarNuvem pode ser definido depois
     window.addEventListener('focus', function(){ verificar(); });
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
