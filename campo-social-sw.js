@@ -3,7 +3,8 @@
    Estratégia: network-first para a própria página (pega versão nova quando
    há sinal), com cache como reserva. Nada é enviado para lugar nenhum. */
 var CACHE = 'enprol-campo-social-v1';
-var ARQS  = ['campo-social.html', 'campo-social.webmanifest', './'];
+// 03/12/2026: lista de municípios do IBGE (UF → município) também fica no celular
+var ARQS  = ['campo-social.html', 'campo-social.webmanifest', './', 'dados/municipios-ibge.js'];
 
 self.addEventListener('install', function (e) {
   self.skipWaiting();
