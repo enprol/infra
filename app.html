@@ -27257,7 +27257,7 @@ function AV_gerarDescSituacao(){
         var vistas = [['desap', bD], ['total', bTot]];
         for(var v = 0; v < vistas.length; v++){
           if(!vistas[v][1].isValid()){ res[vistas[v][0]] = null; continue; }
-          mapa.fitBounds(vistas[v][1], { padding:[26, 26], maxZoom:19, animate:false });
+          mapa.fitBounds(vistas[v][1], { padding:[26, 26], maxZoom:18, animate:false });
           await _espera(300); await _tilesProntos(9000); await _espera(450);
           res[vistas[v][0]] = await comporMapa(escala);
         }
@@ -75910,7 +75910,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
    Desenho aprovado no canvas "Relatório Gerencial de Cadastros (PDF)". Usa os cadastros da visão atual (filtros e ordem da tela):
      1. A4 paisagem, margem mínima: a tabela do Painel Geral SEM os grupos "Medição e produtos (DESP)" e "Andamento por etapa";
      2. A4 paisagem: a visão "$ Valores" (as variáveis do cálculo só com filtro de SPS, como na tela; negrito = entrou no cálculo);
-     3. A4 retrato, UMA POR CADASTRO: a "ficha corrida do imóvel" (tom de brincadeira, identidade da Ficha de Vistoria):
+     3. A4 retrato, UMA POR CADASTRO: a "Ficha resumo do imóvel" (identidade da Ficha de Vistoria, tom sóbrio):
         mapa da área desapropriada | mapa do perímetro total (motor do Mapa Geral, js/108 PG_mapaRetratos, Projeto revisado
         ligado), campos principais e quatro fotos: 1ª da entrevista (Ficha), acesso (Campo), duas de Benfeitorias (Campo) —
         sem benfeitoria, imagens gerais do imóvel.
@@ -75921,7 +75921,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
   var API = (typeof window.CAD_SERVIDOR_URL === "string" ? window.CAD_SERVIDOR_URL : "").replace(/\/+$/, "");
   var M = 7;                                  // margem (mm) em todas as páginas
   var AZUL = [31,111,192], INK = [15,34,54], TXT = [30,41,53], MUDO = [85,97,111], LINHA = [201,208,217];
-  var MARINHO = [13,55,85], ERRO = [174,63,56], ERRO_BG = [251,236,234], CINZA_BG = [247,248,250];
+  var MARINHO = [13,55,85], CINZA_BG = [247,248,250];
 
   function haTxt(fmt, v){ var n = fmt.ha(v); return n == null ? (v ? String(v) : "—") : n.toLocaleString("pt-BR", {minimumFractionDigits:4, maximumFractionDigits:4}); }
   function rs(v){ return v == null || v === "" || !isFinite(v) ? "—" : Number(v).toLocaleString("pt-BR", {minimumFractionDigits:2, maximumFractionDigits:2}); }
@@ -75995,7 +75995,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
       var cel = lin.map(function(v, i){
         var b = v && typeof v === "object" ? !!v.b : false, t = v && typeof v === "object" ? v.t : v;
         pdf.setFont(cols[i].mono ? "courier" : D.fonte, (b || ehTot) ? "bold" : "normal"); pdf.setFontSize(cols[i].mono ? 6.6 : FS);
-        return { b:b, t: pdf.splitTextToSize(ehTot ? String(t == null ? "" : t) : txt(t), cols[i].w - 2 * PAD).slice(0, 3) };
+        return { b:b, t: pdf.splitTextToSize(ehTot ? String(t == null ? "" : t) : txt(t), cols[i].w - 2 * PAD) };
       });
       var h = Math.max.apply(null, cel.map(function(c){ return c.t.length; })) * LH + 2.2;
       if(y + h > botY){ pdf.addPage("a4", "landscape"); pagina(); }
@@ -76029,7 +76029,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
       titulo: "Painel Geral: cadastros selecionados",
       sub: (R.filtros.length ? "Filtros: " + R.filtros.join(" · ") : "Sem filtro (todos os cadastros)") + " · " + R.itens.length + " cadastro(s)",
       cols: [ {t:"Lote (SPS)", w:15}, {t:"Nº Laudo", w:13}, {t:"Nº Processo SEI", w:35, mono:true}, {t:"Cadastro", w:15, forte:true},
-              {t:"Proprietário", w:40}, {t:"Posseiro", w:29}, {t:"Matrícula", w:20}, {t:"Telefone", w:22}, {t:"KM abrangido", w:30},
+              {t:"Proprietário", w:38}, {t:"Posseiro", w:27}, {t:"Matrícula", w:24}, {t:"Telefone", w:21}, {t:"KM abrangido", w:33},
               {t:"Área total (ha)", w:17, al:"r"}, {t:"Área abrangida pelo projeto (ha)", w:20, al:"r"} ],
       linhas: linhas,
       total: ["Total", "", "", R.itens.length + " cad.", "", "", "", "", "", haTxt(f, soma("area_total")), haTxt(f, soma("area_desapropriada"))]
@@ -76076,75 +76076,80 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
     });
   }
 
-  /* ---------- ficha corrida do imóvel (retrato, uma por cadastro) ---------- */
-  var BORDOES = [
-    "Acusado de estar no caminho da obra. Réu primário, bons antecedentes, cerca bem conservada.",
-    "Visto pela última vez à margem do eixo. Não oferece resistência, só uma porteira.",
-    "Flagrado dentro da faixa de domínio. Alega que chegou primeiro. Tem matrícula para provar (ou não).",
-    "Cúmplice de longa data da paisagem. Responde ao processo em liberdade, com sombra e água fresca."
-  ];
+  /* ---------- ficha resumo do imóvel (retrato, uma por cadastro) ----------
+     04/12/2026 (Fernando, revisão): tom sóbrio, sem termos de brincadeira; textos longos (KM com várias áreas, matrícula)
+     quebram em linhas e a altura do bloco acompanha, sem sobrepor; foto da entrevista escolhida pela legenda; foto nunca repete. */
   async function lerCadastro(it){
     var r = await fetch(API + "/api/cadastros/" + encodeURIComponent(it.secao) + "/" + encodeURIComponent(it.ctd) + "?leve=1", { credentials:"same-origin", cache:"no-store" });
     if(!r.ok) throw new Error("HTTP " + r.status);
     var j = await r.json(); return (j && j.pacote) || {};
   }
+  function ehImg(f){ return f && f.src && String(f.src).indexOf("data:") === 0; }
   function fotosDo(p){
-    var cf = p.campoFicha || {}, src = function(l, i){ var f = Array.isArray(l) ? l[i || 0] : null; return f && f.src && String(f.src).indexOf("data:") === 0 ? f.src : null; };
-    var benf = [].concat(cf.fotosBenf || [], cf.fotosBenfFaixa || [], cf.fotosBenfTotal || []).filter(function(f){ return f && f.src && String(f.src).indexOf("data:") === 0; });
-    var ger = (cf.fotosImovel || []).filter(function(f){ return f && f.src && String(f.src).indexOf("data:") === 0; });
-    var b1 = benf[0] ? { s:benf[0].src, o:"Benfeitorias" } : (ger[0] ? { s:ger[0].src, o:"Imagens gerais do imóvel" } : null);
-    var b2 = benf[1] ? { s:benf[1].src, o:"Benfeitorias" } : (ger[benf[0] ? 0 : 1] ? { s:ger[benf[0] ? 0 : 1].src, o:"Imagens gerais do imóvel" } : null);
-    return [
-      { t:"Prova nº 1 · Depoimento", p:"entrevista de campo", s: src(p.fotos, 0), o:"Ficha de Vistoria · 1ª foto" },
-      { t:"Prova nº 2 · Rota de acesso", p:"por onde se chega à cena", s: src(cf.fotosAcesso, 0), o:"Campo · Acesso" },
-      { t:"Prova nº 3 · Bem apreendido", p: b1 && b1.o === "Benfeitorias" ? "benfeitoria" : "vista geral", s: b1 && b1.s, o: b1 ? "Campo · " + b1.o : "" },
-      { t:"Prova nº 4 · Bem apreendido", p: b2 && b2.o === "Benfeitorias" ? "benfeitoria" : "vista geral", s: b2 && b2.s, o: b2 ? "Campo · " + b2.o : "" }
-    ];
+    var cf = p.campoFicha || {}, usadas = [];
+    var nova = function(f){ return ehImg(f) && usadas.indexOf(f.src) < 0; };
+    var pega = function(f, t, o){ if(!f) return { t:t, o:o, s:null }; usadas.push(f.src); return { t:t, o:o, s:f.src }; };
+    var leg = function(f){ return String((f && (f.legenda || f.leg)) || ""); };
+    var ficha = (p.fotos || []).filter(ehImg), acesso = (cf.fotosAcesso || []).filter(ehImg);
+    var srcAcesso = acesso.map(function(f){ return f.src; });
+    // 1. entrevista: a da Ficha com "entrevista" na legenda; senão a 1ª da Ficha que não seja foto de acesso
+    var ent = ficha.filter(function(f){ return /entrevist/i.test(leg(f)); })[0]
+           || ficha.filter(function(f){ return srcAcesso.indexOf(f.src) < 0 && !/acesso/i.test(leg(f)); })[0] || null;
+    var out = [pega(ent, "Foto 1 · Entrevista de campo", "Ficha de Vistoria")];
+    // 2. acesso indicado em campo
+    out.push(pega(acesso.filter(nova)[0], "Foto 2 · Acesso ao imóvel", "Campo · Acesso"));
+    // 3 e 4. benfeitorias; sem elas, imagens gerais do imóvel
+    var benf = [].concat(cf.fotosBenf || [], cf.fotosBenfFaixa || [], cf.fotosBenfTotal || []);
+    var ger = cf.fotosImovel || [];
+    for(var n = 3; n <= 4; n++){
+      var b = benf.filter(nova)[0];
+      if(b) out.push(pega(b, "Foto " + n + " · Benfeitoria", "Campo · Benfeitorias"));
+      else { var g = ger.filter(nova)[0]; out.push(pega(g, "Foto " + n + " · Vista geral do imóvel", "Campo · Imagens gerais")); }
+    }
+    return out;
   }
-  function rotulo(pdf, D, x, y, a, b){
+  function rotulo(pdf, D, x, y, a){
     pdf.setFont(D.fonte, "bold"); pdf.setFontSize(6.3); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]);
-    var A = a.toUpperCase(); pdf.text(A, x, y);
-    if(b){ var w = pdf.getTextWidth(A); pdf.setFont(D.fonte, "italic"); pdf.setFontSize(6.6); pdf.setTextColor(122, 59, 53); pdf.text(" · " + b, x + w, y); }
+    pdf.text(a.toUpperCase(), x, y);
   }
-  function celula(pdf, D, x, y, w, h, a, b, valor, op){
+  // célula de campo: rótulo + valor; valor longo quebra em até 2 linhas (fonte menor). Devolve nada: altura fixa h.
+  function celula(pdf, D, x, y, w, h, a, valor, op){
     op = op || {};
     if(op.fundo){ pdf.setFillColor(op.fundo[0], op.fundo[1], op.fundo[2]); pdf.rect(x, y, w, h, "F"); }
     pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.25); pdf.rect(x, y, w, h);
-    rotulo(pdf, D, x + 2, y + 3.4, a, b);
-    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(op.tam || 9.5); var c = op.cor || INK; pdf.setTextColor(c[0], c[1], c[2]);
-    pdf.text(pdf.splitTextToSize(txt(valor), w - 4)[0] || "", x + 2, y + (op.tam ? 4 + op.tam * .42 : 8.2));
+    rotulo(pdf, D, x + 2, y + 3.4, a);
+    var c = op.cor || INK, t = txt(valor), tam = op.tam || 9.5;
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(tam); pdf.setTextColor(c[0], c[1], c[2]);
+    var ls = pdf.splitTextToSize(t, w - 4);
+    if(ls.length > 1){ tam = 7.8; pdf.setFontSize(tam); ls = pdf.splitTextToSize(t, w - 4).slice(0, 2); pdf.text(ls, x + 2, y + 6.9, {lineHeightFactor:1.15}); }
+    else pdf.text(ls[0] || "", x + 2, y + 4 + tam * .42);
   }
+  function haCampo(f, v){ var n = f.ha(v); return n == null ? txt(v) : haTxt(f, v) + " ha"; }
   async function paginaFicha(D, it, mapas, idx){
     var pdf = D.pdf, f = D.R.fmt, W = 210, cw = W - 2 * M;
     var p = {}; try{ p = await lerCadastro(it); }catch(e){ D.avisos.push(f.ctd(it.ctd) + ": não li o cadastro (" + (e.message || e) + ")"); }
     var c = p.campos || {};
     pdf.addPage("a4", "portrait");
     var cod = f.ctd(it.ctd), sps = "SPS-" + String(f.lote(it.lote)).padStart(2, "0");
-    var y = cabecalho(D, "FICHA RESUMIDA DO IMÓVEL: INFRA S.A. CTD-" + cod + (it.sei ? " (SEI nº " + it.sei + ")" : ""));
+    cabecalho(D, "FICHA RESUMO DO IMÓVEL: INFRA S.A. CTD-" + cod + (it.sei ? " (SEI nº " + it.sei + ")" : ""));
     // faixa de identificação
-    var wR = 40, wB = cw - wR - 3, hB = 19; y = 18.5;
+    var y = 18.5, wR = 40, wB = cw - wR - 3, hB = 16;
     pdf.setFillColor(MARINHO[0], MARINHO[1], MARINHO[2]); pdf.rect(M, y, wB, hB, "F");
-    pdf.setFont(D.fonte, "normal"); pdf.setFontSize(6.3); pdf.setTextColor(197, 208, 220);
-    pdf.text("DEPARTAMENTO DE IMÓVEIS NO CAMINHO DA OBRA", M + 4, y + 4.6, {charSpace:.6});
-    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(17); pdf.setTextColor(255, 255, 255); pdf.text("FICHA CORRIDA DO IMÓVEL", M + 4, y + 11.4);
-    pdf.setFont(D.fonte, "normal"); pdf.setFontSize(7.2); pdf.setTextColor(197, 208, 220);
-    pdf.text(pdf.splitTextToSize(BORDOES[idx % BORDOES.length], wB - 8)[0], M + 4, y + 16.2);
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(15); pdf.setTextColor(255, 255, 255); pdf.text("FICHA RESUMO DO IMÓVEL", M + 4, y + 7.6);
+    pdf.setFont(D.fonte, "normal"); pdf.setFontSize(7.6); pdf.setTextColor(197, 208, 220);
+    pdf.text(pdf.splitTextToSize([sps, it.sei ? "Processo SEI nº " + it.sei : "", it.laudo_origem ? "Laudo " + f.laudo(it.laudo_origem) : ""].filter(Boolean).join("  ·  "), wB - 8)[0], M + 4, y + 12.6);
     var xr = M + wB + 3;
-    pdf.setDrawColor(MARINHO[0], MARINHO[1], MARINHO[2]); pdf.setLineWidth(.6); pdf.rect(xr, y, wR, hB);
-    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(6); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]); pdf.text("Nº DE REGISTRO", xr + wR / 2, y + 4, {align:"center"});
-    pdf.setFont("courier", "bold"); pdf.setFontSize(cod.length > 6 ? 13 : 17); pdf.setTextColor(MARINHO[0], MARINHO[1], MARINHO[2]); pdf.text(cod, xr + wR / 2, y + 10.6, {align:"center"});
-    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(7); pdf.setTextColor(ERRO[0], ERRO[1], ERRO[2]);
-    var selo = "FICHADO · " + sps, ws = pdf.getTextWidth(selo) + 4;
-    pdf.setDrawColor(ERRO[0], ERRO[1], ERRO[2]); pdf.setLineWidth(.4); pdf.rect(xr + (wR - ws) / 2, y + 12.6, ws, 4.6);
-    pdf.text(selo, xr + wR / 2, y + 15.9, {align:"center"});
+    pdf.setDrawColor(MARINHO[0], MARINHO[1], MARINHO[2]); pdf.setLineWidth(.5); pdf.rect(xr, y, wR, hB);
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(6.3); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]); pdf.text("CADASTRO", xr + wR / 2, y + 4.4, {align:"center"});
+    pdf.setFontSize(cod.length > 6 ? 14 : 17); pdf.setTextColor(MARINHO[0], MARINHO[1], MARINHO[2]); pdf.text("CTD " + cod, xr + wR / 2, y + 11.8, {align:"center"});
     // mapas
     y += hB + 3;
     var wm = (cw - 4) / 2, hm = wm / 1.5;
-    [["Cena do crime · área desapropriada", "zoom na mordida", mapas && mapas.desap], ["Retrato falado · perímetro total", "corpo inteiro, de frente", mapas && mapas.total]].forEach(function(m, i){
+    [["Área desapropriada (abrangida pelo projeto)", mapas && mapas.desap], ["Perímetro total do imóvel", mapas && mapas.total]].forEach(function(m, i){
       var x = M + i * (wm + 4);
-      rotulo(pdf, D, x, y + 2.6, m[0], m[1]);
-      if(m[2]) try{ pdf.addImage(m[2], "JPEG", x, y + 4, wm, hm, "map" + idx + "_" + i, "FAST"); }catch(e){}
-      else { pdf.setFillColor(231, 237, 244); pdf.rect(x, y + 4, wm, hm, "F"); pdf.setFont(D.fonte, "italic"); pdf.setFontSize(8); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]); pdf.text("Sem KML: o suspeito não se deixou mapear.", x + wm / 2, y + 4 + hm / 2, {align:"center"}); }
+      rotulo(pdf, D, x, y + 2.6, m[0]);
+      if(m[1]) try{ pdf.addImage(m[1], "JPEG", x, y + 4, wm, hm, "map" + idx + "_" + i, "FAST"); }catch(e){}
+      else { pdf.setFillColor(231, 237, 244); pdf.rect(x, y + 4, wm, hm, "F"); pdf.setFont(D.fonte, "italic"); pdf.setFontSize(8); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]); pdf.text("Cadastro sem KML: mapa não disponível.", x + wm / 2, y + 4 + hm / 2, {align:"center"}); }
       pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.25); pdf.rect(x, y + 4, wm, hm);
     });
     y += 4 + hm + 3.4;
@@ -76156,42 +76161,49 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
     leg(function(x, yy){ pdf.setDrawColor(255, 212, 0); pdf.setLineWidth(.8); pdf.setLineDashPattern([.4, 1], 0); pdf.line(x, yy, x + 5, yy); pdf.setLineDashPattern([], 0); }, "Perímetro total do imóvel");
     leg(function(x, yy){ pdf.setFillColor(255, 140, 26); pdf.rect(x, yy - 1.4, 1.7, 2.8, "F"); pdf.setFillColor(224, 85, 155); pdf.rect(x + 1.7, yy - 1.4, 1.6, 2.8, "F"); pdf.setFillColor(139, 90, 43); pdf.rect(x + 3.3, yy - 1.4, 1.7, 2.8, "F"); }, "Projeto revisado");
     leg(function(x, yy){ pdf.setDrawColor(255, 140, 26); pdf.setLineWidth(.5); pdf.line(x, yy, x + 5, yy); pdf.line(x + 1, yy - 1, x + 1, yy + 1); pdf.line(x + 4, yy - 1, x + 4, yy + 1); }, "Eixo com estacas");
-    pdf.setFont(D.fonte, "italic"); pdf.text("Mapas do Mapa Geral", M + cw, y + .9, {align:"right"});
+    pdf.setFont(D.fonte, "italic"); pdf.text("Fonte: Mapa Geral do sistema", M + cw, y + .9, {align:"right"});
     y += 3.6;
-    // campos principais
+    // identificação do imóvel: nome, município/SPS e o KM (pode ter várias áreas, uma por linha) — altura pelo conteúdo
     var q = cw / 4, mun = [c.fb_prop_mun || c.fb_municipio, c.fb_prop_uf].filter(Boolean).join("/");
-    pdf.setFillColor(CINZA_BG[0], CINZA_BG[1], CINZA_BG[2]); pdf.rect(M, y, cw, 15, "F");
-    pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.25); pdf.rect(M, y, cw, 15);
-    rotulo(pdf, D, M + 2, y + 3.4, "Identificação do imóvel rural", "vulgo");
-    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(12.5); pdf.setTextColor(INK[0], INK[1], INK[2]);
-    pdf.text(pdf.splitTextToSize(txt(c.fb_prop_id), cw - 4)[0], M + 2, y + 9);
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(12); var nomeL = pdf.splitTextToSize(txt(c.fb_prop_id), cw - 4).slice(0, 2);
+    pdf.setFont(D.fonte, "normal"); pdf.setFontSize(7.5);
+    var km = String(it.km_abrangido || "").split(/\r?\n/).map(function(s){ return s.trim(); }).filter(Boolean);
+    var kmL = []; km.forEach(function(s){ kmL = kmL.concat(pdf.splitTextToSize(/KM/i.test(s) ? s : "KM " + s, cw - 4)); });
+    var subL = [[mun, sps].filter(Boolean).join(" · ")].concat(kmL.slice(0, 4));
+    var hId = 5.6 + nomeL.length * 5 + subL.length * 3.3 + 1;
+    pdf.setFillColor(CINZA_BG[0], CINZA_BG[1], CINZA_BG[2]); pdf.rect(M, y, cw, hId, "F");
+    pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.25); pdf.rect(M, y, cw, hId);
+    rotulo(pdf, D, M + 2, y + 3.4, "Identificação do imóvel rural");
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(12); pdf.setTextColor(INK[0], INK[1], INK[2]);
+    nomeL.forEach(function(l, i){ pdf.text(l, M + 2, y + 8.4 + i * 5); });
     pdf.setFont(D.fonte, "normal"); pdf.setFontSize(7.5); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]);
-    pdf.text([mun, it.km_abrangido ? (/KM/i.test(it.km_abrangido) ? String(it.km_abrangido) : "KM " + it.km_abrangido) : "", sps].filter(Boolean).join(" · "), M + 2, y + 13);
-    y += 15;
+    var ys = y + 8.4 + (nomeL.length - 1) * 5 + 4;
+    subL.forEach(function(l, i){ pdf.text(l, M + 2, ys + i * 3.3); });
+    y += hId;
     var informante = String(c.fb_inf_nome || "").trim();
-    celula(pdf, D, M, y, 2 * q, 11, "Proprietário", "o mandante", it.proprietario || c.fb_nome);
-    celula(pdf, D, M + 2 * q, y, 2 * q, 11, "Possuidor", "o cúmplice", it.posseiro);
+    celula(pdf, D, M, y, 2 * q, 11, "Proprietário", it.proprietario || c.fb_nome);
+    celula(pdf, D, M + 2 * q, y, 2 * q, 11, "Possuidor", it.posseiro);
     y += 11;
-    celula(pdf, D, M, y, 2 * q, 11, "Informante", "a testemunha", informante || (/^1/.test(String(c.fb_ocup_e_prop || "")) ? "o próprio proprietário" : ""));
-    celula(pdf, D, M + 2 * q, y, 2 * q, 11, "Telefone", "direito a uma ligação", it.telefone || it.telefone_ocupante || c.fb_telefone);
+    celula(pdf, D, M, y, 2 * q, 11, "Informante", informante || (/^1/.test(String(c.fb_ocup_e_prop || "")) ? "O próprio proprietário" : ""));
+    celula(pdf, D, M + 2 * q, y, 2 * q, 11, "Telefone", it.telefone || it.telefone_ocupante || c.fb_telefone);
     y += 11;
-    celula(pdf, D, M, y, q, 11, "Matrícula", "RG do imóvel", it.matricula);
-    celula(pdf, D, M + q, y, q, 11, "Área de matrícula", "porte físico", c.fb_area_total ? haTxt(f, c.fb_area_total) + " ha" : "");
-    celula(pdf, D, M + 2 * q, y, q, 11, "Área desapropriada", "o estrago", (c.fb_area_desap || it.area_desapropriada) ? haTxt(f, c.fb_area_desap || it.area_desapropriada) + " ha" : "", { fundo: ERRO_BG, cor: ERRO, tam: 11 });
-    celula(pdf, D, M + 3 * q, y, q, 11, "Visita de campo", "flagrante", c.fb_data);
+    celula(pdf, D, M, y, q, 11, "Matrícula", it.matricula);
+    celula(pdf, D, M + q, y, q, 11, "Área de matrícula", c.fb_area_total ? haCampo(f, c.fb_area_total) : "");
+    celula(pdf, D, M + 2 * q, y, q, 11, "Área desapropriada", haCampo(f, c.fb_area_desap || it.area_desapropriada), { fundo: [231, 237, 244], tam: 11 });
+    celula(pdf, D, M + 3 * q, y, q, 11, "Data da visita de campo", c.fb_data);
     y += 11 + 4.2;
-    // provas fotográficas
-    rotulo(pdf, D, M, y, "Provas fotográficas", "anexadas aos autos pela equipe de campo");
+    // registro fotográfico: as 4 fotos dividem o espaço que sobra na página
+    rotulo(pdf, D, M, y, "Registro fotográfico");
     y += 2;
     var fotos = fotosDo(p), wf = (cw - 4) / 2, botY = 297 - 9, hf = (botY - y - 2 * 6.2 - 3) / 2;
     for(var i = 0; i < 4; i++){
       var fx = M + (i % 2) * (wf + 4), fy = y + Math.floor(i / 2) * (hf + 6.2 + 3), F = fotos[i];
       var im = F.s ? await recorte(F.s, wf, hf) : null;
       if(im) try{ pdf.addImage(im, "JPEG", fx, fy, wf, hf, "ft" + idx + "_" + i, "FAST"); }catch(e){ im = null; }
-      if(!im){ pdf.setFillColor(231, 237, 244); pdf.rect(fx, fy, wf, hf, "F"); pdf.setFont(D.fonte, "italic"); pdf.setFontSize(8); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]); pdf.text("Prova não encontrada nos autos", fx + wf / 2, fy + hf / 2, {align:"center"}); }
+      if(!im){ pdf.setFillColor(231, 237, 244); pdf.rect(fx, fy, wf, hf, "F"); pdf.setFont(D.fonte, "italic"); pdf.setFontSize(8); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]); pdf.text("Foto não disponível no cadastro", fx + wf / 2, fy + hf / 2, {align:"center"}); }
       pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.25); pdf.rect(fx, fy, wf, hf);
       pdf.setFont(D.fonte, "bold"); pdf.setFontSize(7.6); pdf.setTextColor(INK[0], INK[1], INK[2]); pdf.text(F.t, fx, fy + hf + 3.6);
-      pdf.setFont(D.fonte, "italic"); pdf.setFontSize(6.6); pdf.setTextColor(122, 59, 53); pdf.text(F.p + (F.o ? "  ·  " + F.o : ""), fx + wf, fy + hf + 3.6, {align:"right"});
+      pdf.setFont(D.fonte, "normal"); pdf.setFontSize(6.8); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]); if(F.s) pdf.text("Fonte: " + F.o, fx + wf, fy + hf + 3.6, {align:"right"});
     }
   }
 
@@ -78442,7 +78454,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.04-2';
+window.APP_VERSAO = '2026.12.04-3';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.04-1';
