@@ -5684,7 +5684,7 @@ body.ativ-pesquisa{ overflow:hidden; }
       <button type="button" class="pg-btn" id="pgBtnEntregas" onclick="ENTV_abrir()" hidden title="Versões do material técnico registradas no Baixar material técnico, de todos os cadastros (gerencial)"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="9" r="5.5"/><path d="M8.6 13.4 7 21l5-2.6 5 2.6-1.6-7.6"/></svg>Entregas</button>
       <button type="button" class="pg-btn" id="pgxBtnFiltros" onclick="PGX_toggleFiltros()"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Filtros<span class="pgx-badge" id="pgxFiltN" hidden></span></button>
       <button type="button" class="pg-btn" id="pgxBtnValores" onclick="PGX_toggleValores()" title="Mostrar só as áreas e valores (R$) do cálculo da terra nua — em negrito, o que entrou no cálculo de cada cadastro"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v18M16.5 7.5H10a2.75 2.75 0 0 0 0 5.5h4a2.75 2.75 0 0 1 0 5.5H7"/></svg>Valores</button>
-      <button type="button" class="pg-btn" onclick="PGX_exportar()" title="Baixar a visão atual em CSV (abre no Excel)"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg>Exportar</button>
+      <button type="button" class="pg-btn" onclick="PGX_menuExportar(this)" aria-haspopup="menu" aria-expanded="false" title="Baixar a visão atual: planilha (CSV) ou relatório gerencial (PDF)"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg>Exportar</button>
       <span class="pg-status" id="pgStatus"></span>
     </div>
 
@@ -25339,6 +25339,25 @@ function AV_gerarDescSituacao(){
     a.download = 'painel-geral-' + new Date().toISOString().slice(0, 10) + '.csv';
     document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 500);
   };
+  /* 04/12/2026 (Fernando): relatório gerencial em PDF (js/213) — os cadastros da visão atual (filtros e ordem da tela),
+     o texto dos filtros e os formatadores do Painel Geral, para o PDF sair igual à tabela. */
+  window.PGX_dadosRelatorio = function(){
+    var itens = _pgItensFiltrados(null).sort(window.PGX_cmp);
+    var ROT = {medicao:'Medição', lote:'Lote', laudo:'Nº Laudo', sei:'Processo SEI', cad:'Cadastro', proprietario:'Proprietário', posseiro:'Posseiro',
+               campo:'Campo', social:'Social', tecnica:'Técnica', juridica:'Jurídica', d1:'DESP 1', d2:'DESP 2', d3:'DESP 3'};
+    var ST = {nao_iniciado:'não iniciado', pendente:'pendente', concluido:'concluído'};
+    var filtros = [];
+    _PG_CAMPOS.forEach(function(c){
+      var s = _pgSel[c]; if(!s || !s.size) return;
+      var v = Array.from(s).map(function(x){ return c === 'lote' ? 'SPS-' + String(loteFmt(x)).padStart(2, '0') : (ST[x] || x); });
+      filtros.push(ROT[c] + ': ' + (v.length > 4 ? v.slice(0, 4).join(', ') + ' +' + (v.length - 4) : v.join(', ')));
+    });
+    var termo = ((document.getElementById('pgBusca') || {}).value || '').trim();
+    if(termo) filtros.unshift('Busca "' + termo + '"');
+    if(_pgMonOnly) filtros.push('só pendências');
+    return { itens: itens, filtros: filtros, vars: { on: !!_pgSel.lote, pib: _pgxVars.pib },
+      fmt: { lote: loteFmt, ctd: ctdFmt, laudo: laudoFmt, ha: haNum, benfTotal: PG_benfTotal, rgv: PGX_rgvDoLote } };
+  };
   // depois de cada renderização: setas, chips com contagem, resumo, selo de filtros
   function PGX_pos(){
     PGX_ligarCabecalho(); PGX_aplicarEstados();
@@ -26015,9 +26034,10 @@ function AV_gerarDescSituacao(){
     g.linhas.forEach(function(l){ ligar(L.polyline(l, Object.assign({renderer:rCad, pane:'cadPane'}, EST0, {fill:false}))); });
     g.pontos.forEach(function(pt){ ligar(L.circleMarker(pt, Object.assign({renderer:rCad, pane:'cadPane', radius:5}, EST0, {fillOpacity:.7}))); });
     // perímetro total do imóvel: amarelo pontilhado, sem preenchimento, não interfere no clique/destaque do contorno azul
+    regCad[chave].area = soArea ? regCad[chave].layers : [];   // relatório gerencial (js/213): enquadrar no perímetro total
     if(!soArea && g.area){
-      g.area.poligonos.forEach(function(aneis){ L.polygon(aneis, Object.assign({renderer:rCad, pane:'cadPane', interactive:false}, ESTILO_AREA)).addTo(grp); });
-      g.area.linhas.forEach(function(l){ L.polyline(l, Object.assign({renderer:rCad, pane:'cadPane', interactive:false}, ESTILO_AREA, {fill:false})).addTo(grp); });
+      g.area.poligonos.forEach(function(aneis){ var l = L.polygon(aneis, Object.assign({renderer:rCad, pane:'cadPane', interactive:false}, ESTILO_AREA)).addTo(grp); regCad[chave].area.push(l); });
+      g.area.linhas.forEach(function(l){ var p = L.polyline(l, Object.assign({renderer:rCad, pane:'cadPane', interactive:false}, ESTILO_AREA, {fill:false})).addTo(grp); regCad[chave].area.push(p); });
     }
     return grp;
   }
@@ -26441,7 +26461,9 @@ function AV_gerarDescSituacao(){
     });
   }
 
+  var _desenhos = 0;   // quantas vezes o mapa foi desenhado (o relatório gerencial espera o desenho com os filtros atuais)
   function desenhar(itens, comKml, semKml, spsLista){
+    _desenhos++;
     grupoCad.clearLayers(); regCad = {};
     var limites = null, usados = 0, comErro = [];
     comKml.forEach(function(it){
@@ -27110,6 +27132,150 @@ function AV_gerarDescSituacao(){
       msg('Não foi possível carregar o mapa: ' + (e && e.message || e));
     });
   }
+  /* ---------- Relatório gerencial em PDF (js/213, 04/12/2026) ----------
+     PG_mapaRetratos(alvos, opc) -> [{ desap, total } | null] — para cada cadastro, duas imagens (JPEG, dataURL) do PRÓPRIO
+     Mapa Geral, com a mesma simbologia e as camadas da tela, mais o Projeto revisado ligado, a faixa e o eixo com as estacas:
+       desap = enquadrado na área abrangida pelo projeto (cadastro); total = enquadrado no perímetro total do imóvel.
+     O mapa é enquadrado de verdade (fitBounds) e a imagem é composta das peças que o Leaflet desenhou: telhas da base
+     (de novo, com CORS; a que não deixa fica de fora), canvas e SVG dos panes. No fim tudo volta como estava.
+     alvos: [{ ctd, secao, lote }]; opc: { w, h (px CSS do quadro), escala (2), aoProgresso(i, n) } */
+  var _espera = function(ms){ return new Promise(function(r){ setTimeout(r, ms); }); };
+  function _tilesProntos(limite){
+    var t0 = Date.now(), box = mapa.getContainer();
+    return new Promise(function(ok){
+      (function ver(){
+        var pend = Array.prototype.some.call(box.querySelectorAll('img.leaflet-tile'), function(im){ return !im.classList.contains('leaflet-tile-loaded'); });
+        if(!pend || Date.now() - t0 > limite) return ok();
+        setTimeout(ver, 150);
+      })();
+    });
+  }
+  var _imgCors = {};
+  function imgCors(src){
+    if(_imgCors[src]) return _imgCors[src];
+    return (_imgCors[src] = new Promise(function(ok){
+      var im = new Image(); im.crossOrigin = 'anonymous';
+      im.onload = function(){ ok(im); }; im.onerror = function(){ ok(null); }; im.src = src;
+    }));
+  }
+  function imgSvg(svgEl, w, h){
+    var cl = svgEl.cloneNode(true);
+    cl.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); cl.setAttribute('width', w); cl.setAttribute('height', h);
+    cl.removeAttribute('style');
+    var url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(cl)], { type:'image/svg+xml' }));
+    return new Promise(function(ok){
+      var im = new Image();
+      im.onload = function(){ ok(im); setTimeout(function(){ URL.revokeObjectURL(url); }, 0); };
+      im.onerror = function(){ ok(null); URL.revokeObjectURL(url); };
+      im.src = url;
+    });
+  }
+  function opacidade(el, ate){ var o = 1; for(var e = el; e && e !== ate; e = e.parentElement){ var v = parseFloat(getComputedStyle(e).opacity); if(isFinite(v)) o *= v; } return o; }
+  async function comporMapa(escala){
+    var box = mapa.getContainer(), raiz = mapa.getPane('mapPane'), rb = box.getBoundingClientRect();
+    var cv = document.createElement('canvas'); cv.width = Math.round(rb.width * escala); cv.height = Math.round(rb.height * escala);
+    var ctx = cv.getContext('2d'); ctx.scale(escala, escala);
+    ctx.fillStyle = '#dfe5dc'; ctx.fillRect(0, 0, rb.width, rb.height);
+    var pecas = Array.prototype.filter.call(raiz.querySelectorAll('img.leaflet-tile, canvas, svg'), function(e){
+      if(e.closest('.leaflet-marker-pane, .leaflet-tooltip-pane, .leaflet-popup-pane, .leaflet-shadow-pane')) return false;
+      if(e.tagName.toLowerCase() === 'svg' && e.parentElement && e.parentElement.closest('svg')) return false;
+      var cs = getComputedStyle(e); return cs.display !== 'none' && cs.visibility !== 'hidden';
+    }).map(function(e, i){ var p = e.closest('.leaflet-pane'), z = p ? parseInt(getComputedStyle(p).zIndex, 10) : 0; return { e:e, i:i, z: isFinite(z) ? z : 0 }; });
+    pecas.sort(function(a, b){ return a.z - b.z || a.i - b.i; });
+    for(var k = 0; k < pecas.length; k++){
+      var e = pecas[k].e, r = e.getBoundingClientRect(), x = r.left - rb.left, y = r.top - rb.top;
+      if(r.width < 1 || r.height < 1 || x > rb.width || y > rb.height || x + r.width < 0 || y + r.height < 0) continue;
+      var tag = e.tagName.toLowerCase(), im = null;
+      if(tag === 'img') im = await imgCors(e.src);
+      else if(tag === 'canvas') im = e;
+      else im = await imgSvg(e, r.width, r.height);
+      if(!im) continue;
+      ctx.globalAlpha = opacidade(e, box);
+      try{ ctx.drawImage(im, x, y, r.width, r.height); }catch(er){}
+      ctx.globalAlpha = 1;
+    }
+    // norte e barra de escala (o controle de escala do Leaflet é HTML e não entra na composição)
+    var W = rb.width, H = rb.height;
+    ctx.save(); ctx.translate(W - 22, 30);
+    ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(7, 8); ctx.lineTo(0, 3); ctx.lineTo(-7, 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.font = '700 11px Segoe UI,Arial,sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeText('N', 0, -20); ctx.fillStyle = '#ffffff'; ctx.fillText('N', 0, -20);
+    ctx.restore();
+    try{
+      var c0 = mapa.containerPointToLatLng([W / 2, H / 2]), c1 = mapa.containerPointToLatLng([W / 2 + 100, H / 2]);
+      var mpp = mapa.distance(c0, c1) / 100, alvoM = mpp * W * .22, p10 = Math.pow(10, Math.floor(Math.log10(alvoM)));
+      var m = [1, 2, 5, 10].map(function(f){ return f * p10; }).filter(function(v){ return v <= alvoM; }).pop() || p10, px = m / mpp;
+      var bx = 12, by = H - 14;
+      ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(bx - 5, by - 17, px + 10, 24);
+      ctx.fillStyle = '#0f2236'; ctx.fillRect(bx, by, px, 3);
+      ctx.fillRect(bx, by - 4, 1.5, 7); ctx.fillRect(bx + px - 1.5, by - 4, 1.5, 7);
+      ctx.font = '600 10px Segoe UI,Arial,sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText(m >= 1000 ? (m / 1000).toLocaleString('pt-BR') + ' km' : m.toLocaleString('pt-BR') + ' m', bx, by - 5);
+    }catch(er){}
+    return cv.toDataURL('image/jpeg', .84);
+  }
+  window.PG_mapaRetratos = async function(alvos, opc){
+    opc = opc || {};
+    var Wq = opc.w || 680, Hq = opc.h || 520, escala = opc.escala || 2;
+    var estavaAberto = aberto, d0 = _desenhos;
+    if(!aberto) abrir();
+    var t0 = Date.now();
+    while(!(mapa && projGrupos && (estavaAberto ? _desenhos > 0 : _desenhos > d0))){
+      if(!aberto || Date.now() - t0 > 90000) throw new Error('o Mapa Geral não carregou');
+      await _espera(250);
+    }
+    await _espera(1600);   // o flyToBounds do primeiro desenho
+    var box = $('pgmMapa'), cssAntes = box.style.cssText, vistaAntes = mapa.getBounds(), visCadAntes = visCad;
+    var ligadosPorMim = [], fixosPorMim = [];
+    // simbologia padrão do Mapa Geral nas imagens (cadastro em ciano), seja qual for o tema de cor escolhido na tela
+    var coresAntes = {}; Object.keys(regCad).forEach(function(k){ coresAntes[k] = regCad[k].cor; regCad[k].cor = ESTILO_CAD.color; });
+    var selAntes = selKey; selKey = null; hoverKey = null; aplicarDestaque();
+    if(!mapa.hasLayer(grupoCad)) grupoCad.addTo(mapa);
+    var spsQ = {}; alvos.forEach(function(a){ var q = sps2(a.lote); if(q) spsQ[q] = true; });
+    Object.keys(spsQ).forEach(function(q){ if(fixoLayers[q] && !mapa.hasLayer(fixoLayers[q])){ fixoLayers[q].addTo(mapa); fixosPorMim.push(q); } });
+    for(var gi = 0; gi < projGrupos.length; gi++){
+      var g = projGrupos[gi]; if(!spsQ[g.sps]) continue;
+      for(var ci = 0; ci < (g.camadas || []).length; ci++){
+        var c = g.camadas[ci];
+        if(!visProj[chaveProj(g, c)]){ await ligarProj(g, c, true); if(visProj[chaveProj(g, c)]) ligadosPorMim.push([g, c]); }
+      }
+    }
+    sincronizarEstacasEixo();
+    box.style.width = Wq + 'px'; box.style.height = Hq + 'px'; box.style.flex = 'none'; box.style.maxWidth = 'none';
+    mapa.invalidateSize({ animate:false });
+    await _espera(900);
+    var out = [];
+    try{
+      for(var i = 0; i < alvos.length; i++){
+        if(opc.aoProgresso) opc.aoProgresso(i, alvos.length);
+        var a = alvos[i], rc = regCad[a.secao + '/' + a.ctd];
+        if(!rc || !rc.layers.length){ out.push(null); continue; }
+        var bD = L.featureGroup(rc.layers).getBounds();
+        var bT = rc.area && rc.area.length ? L.featureGroup(rc.area).getBounds() : null;
+        var bTot = bT && bT.isValid() ? L.latLngBounds(bT.getSouthWest(), bT.getNorthEast()).extend(bD) : bD;
+        var res = { cor: ESTILO_CAD.color };
+        var vistas = [['desap', bD], ['total', bTot]];
+        for(var v = 0; v < vistas.length; v++){
+          if(!vistas[v][1].isValid()){ res[vistas[v][0]] = null; continue; }
+          mapa.fitBounds(vistas[v][1], { padding:[26, 26], maxZoom:19, animate:false });
+          await _espera(300); await _tilesProntos(9000); await _espera(450);
+          res[vistas[v][0]] = await comporMapa(escala);
+        }
+        out.push(res);
+      }
+    } finally {
+      box.style.cssText = cssAntes; mapa.invalidateSize({ animate:false });
+      for(var j = 0; j < ligadosPorMim.length; j++) await ligarProj(ligadosPorMim[j][0], ligadosPorMim[j][1], false);
+      fixosPorMim.forEach(function(q){ if(fixoLayers[q]) mapa.removeLayer(fixoLayers[q]); });
+      sincronizarEstacasEixo();
+      if(!visCadAntes) mapa.removeLayer(grupoCad);
+      Object.keys(coresAntes).forEach(function(k){ if(regCad[k]) regCad[k].cor = coresAntes[k]; });
+      selKey = selAntes && regCad[selAntes] ? selAntes : null; aplicarDestaque();
+      if(vistaAntes && vistaAntes.isValid()) mapa.fitBounds(vistaAntes, { animate:false });
+      if(!estavaAberto) window.PG_mapaFechar();
+    }
+    return out;
+  };
   window.PG_mapaFechar = function(){
     var pg = $('painelGeral'), painel = $('pgMapaPainel'), btn = $('pgBtnMapa');
     aberto = false; geracao++; hoverKey = null; selKey = null;
@@ -75731,6 +75897,367 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
   window.ENTV_montar = montar;
   window.ENTV_abrir = abrir;
 })();
+</script><style>/* Painel Geral › Exportar: menu com "Planilha (CSV)" e "Relatório gerencial (PDF)" (js/213, 04/12/2026) */
+.pgx-exp-menu{ position:fixed; z-index:9000; min-width:260px; padding:6px; background:#fff; border:1px solid #dce1e8; border-radius:12px;
+  box-shadow:0 24px 48px -18px rgba(15,34,54,.30), 0 6px 14px rgba(15,34,54,.08); font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+.pgx-exp-menu button{ display:flex; flex-direction:column; align-items:flex-start; gap:2px; width:100%; padding:8px 10px; border:0; border-radius:8px;
+  background:none; color:#0f2236; text-align:left; cursor:pointer; transition:background .18s cubic-bezier(.2,.7,.2,1); }
+.pgx-exp-menu button b{ font-size:13px; font-weight:600; }
+.pgx-exp-menu button span{ font-size:12px; color:#55616f; }
+.pgx-exp-menu button:hover{ background:#e7edf4; }
+.pgx-exp-menu button:focus-visible{ outline:none; box-shadow:0 0 0 3px rgba(27,58,92,.14); background:#e7edf4; }
+</style><script>/* Relatório gerencial em PDF (04/12/2026, Fernando) — Painel Geral › Exportar › "Relatório gerencial (PDF)".
+   Desenho aprovado no canvas "Relatório Gerencial de Cadastros (PDF)". Usa os cadastros da visão atual (filtros e ordem da tela):
+     1. A4 paisagem, margem mínima: a tabela do Painel Geral SEM os grupos "Medição e produtos (DESP)" e "Andamento por etapa";
+     2. A4 paisagem: a visão "$ Valores" (as variáveis do cálculo só com filtro de SPS, como na tela; negrito = entrou no cálculo);
+     3. A4 retrato, UMA POR CADASTRO: a "ficha corrida do imóvel" (tom de brincadeira, identidade da Ficha de Vistoria):
+        mapa da área desapropriada | mapa do perímetro total (motor do Mapa Geral, js/108 PG_mapaRetratos, Projeto revisado
+        ligado), campos principais e quatro fotos: 1ª da entrevista (Ficha), acesso (Campo), duas de Benfeitorias (Campo) —
+        sem benfeitoria, imagens gerais do imóvel.
+   Moldura: motor DOCPDF (cores, tabela, logos, fonte). Exceção do manual, pedida pelo Fernando: margem mínima (7 mm) e
+   rodapé só com a régua, a data e o nº da página (sem os endereços) — ver MANUAL-PADRAO-DE-DOCUMENTO §0. */
+(function(){
+  "use strict";
+  var API = (typeof window.CAD_SERVIDOR_URL === "string" ? window.CAD_SERVIDOR_URL : "").replace(/\/+$/, "");
+  var M = 7;                                  // margem (mm) em todas as páginas
+  var AZUL = [31,111,192], INK = [15,34,54], TXT = [30,41,53], MUDO = [85,97,111], LINHA = [201,208,217];
+  var MARINHO = [13,55,85], ERRO = [174,63,56], ERRO_BG = [251,236,234], CINZA_BG = [247,248,250];
+
+  function haTxt(fmt, v){ var n = fmt.ha(v); return n == null ? (v ? String(v) : "—") : n.toLocaleString("pt-BR", {minimumFractionDigits:4, maximumFractionDigits:4}); }
+  function rs(v){ return v == null || v === "" || !isFinite(v) ? "—" : Number(v).toLocaleString("pt-BR", {minimumFractionDigits:2, maximumFractionDigits:2}); }
+  function agora(){ var d = new Date(), z = function(n){ return ("0" + n).slice(-2); }; return z(d.getDate()) + "/" + z(d.getMonth() + 1) + "/" + d.getFullYear() + " " + z(d.getHours()) + ":" + z(d.getMinutes()); }
+  // "KM=227+574,41 ao KM=231+869,35 - faixa de domínio" -> "227+574,41 a 231+869,35" (tabela)
+  function kmCurto(v){ var t = String(v || "").replace(/\s*-\s*faixa de dom[ií]nio\s*$/i, "").replace(/KM\s*=?\s*/gi, "").replace(/\s+ao\s+/gi, " a ").trim(); return t || "—"; }
+  function txt(v){ var t = String(v == null ? "" : v).trim(); return t || "—"; }
+  function carregar(src){ return new Promise(function(r){ if(!src){ r(null); return; } var im = new Image(); im.onload = function(){ r(im); }; im.onerror = function(){ r(null); }; im.src = src; }); }
+  // foto recortada para caber no quadro (como object-fit: cover), já em JPEG leve
+  async function recorte(src, wmm, hmm){
+    var im = await carregar(src); if(!im || !im.width) return null;
+    var pxmm = 7, W = Math.round(wmm * pxmm), H = Math.round(hmm * pxmm), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    var s = Math.max(W / im.width, H / im.height), w = im.width * s, h = im.height * s;
+    cv.getContext("2d").drawImage(im, (W - w) / 2, (H - h) / 2, w, h);
+    return cv.toDataURL("image/jpeg", .82);
+  }
+
+  /* ---------- moldura (cabeçalho e rodapé compactos) ---------- */
+  function cabecalho(D, ident){
+    var pdf = D.pdf, W = pdf.internal.pageSize.getWidth(), xR = W - M, lg = D.logos;
+    var lH = 6;
+    if(lg.I) try{ pdf.addImage(lg.I, "JPEG", M, 4.5, lH * lg.I.width / lg.I.height, lH, "lgI"); }catch(e){}
+    if(lg.E) try{ var wE = lH * lg.E.width / lg.E.height; pdf.addImage(lg.E, "JPEG", xR - wE, 4.5, wE, lH, "lgE"); }catch(e){}
+    pdf.setFont(D.fonte, "normal"); pdf.setFontSize(7); pdf.setTextColor(90, 90, 90);
+    pdf.text(pdf.splitTextToSize(ident, W - 2 * M - 30)[0] || "", M, 14.2);
+    D.pag++; pdf.text(DOCPDF.T.cab.rotuloPagina + D.pag, xR, 14.2, {align:"right"});
+    pdf.setDrawColor(AZUL[0], AZUL[1], AZUL[2]); pdf.setLineWidth(.5); pdf.line(M, 15.8, xR, 15.8);
+    var H = pdf.internal.pageSize.getHeight();
+    pdf.setLineWidth(.3); pdf.line(M, H - 7.5, xR, H - 7.5);
+    pdf.setFontSize(6.5); pdf.setTextColor(90, 100, 115);
+    pdf.text("Relatório gerencial de cadastros · Sistema de Cadastros ENPROL / INFRA · gerado em " + D.quando, M, H - 4.6);
+    pdf.text(D.n + " cadastro(s)", xR, H - 4.6, {align:"right"});
+    return 20;   // y do conteúdo
+  }
+
+  /* ---------- tabela (paisagem): cabeçalho repetido a cada página, zebra, total ---------- */
+  function tabela(D, o){
+    var pdf = D.pdf, T = DOCPDF.T.tabela, W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight();
+    var cw = W - 2 * M, soma = o.cols.reduce(function(a, c){ return a + c.w; }, 0), k = cw / soma;
+    var cols = o.cols.map(function(c){ return Object.assign({}, c, { w: c.w * k }); });
+    var FS = 7.6, LH = 3.3, PAD = 1.3, botY = H - 10;
+    var y;
+    function pagina(){
+      y = cabecalho(D, o.ident);
+      pdf.setFont(D.fonte, "bold"); pdf.setFontSize(13); pdf.setTextColor(INK[0], INK[1], INK[2]);
+      pdf.text(o.titulo, M, y + 4.5);
+      pdf.setFont(D.fonte, "normal"); pdf.setFontSize(8); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]);
+      pdf.text(pdf.splitTextToSize(o.sub, cw - (o.direita ? 110 : 0))[0] || "", M, y + 9);
+      if(o.direita) o.direita(pdf, W - M, y);
+      y += 13;
+      // cabeçalho da tabela
+      pdf.setFont(D.fonte, "bold"); pdf.setFontSize(6.8);
+      var linhasCab = cols.map(function(c){ return pdf.splitTextToSize(c.t.toUpperCase(), c.w - 2 * PAD); });
+      var hc = Math.max.apply(null, linhasCab.map(function(l){ return l.length; })) * 2.9 + 2.6;
+      pdf.setFillColor(T.cabFundo[0], T.cabFundo[1], T.cabFundo[2]); pdf.rect(M, y, cw, hc, "F");
+      pdf.setTextColor(T.cabTexto[0], T.cabTexto[1], T.cabTexto[2]);
+      var x = M;
+      cols.forEach(function(c, i){
+        var ls = linhasCab[i], yy = y + hc - 1.6 - (ls.length - 1) * 2.9;
+        ls.forEach(function(l, j){ pdf.text(l, c.al === "r" ? x + c.w - PAD : x + PAD, yy + j * 2.9, c.al === "r" ? {align:"right"} : undefined); });
+        x += c.w;
+      });
+      pdf.setDrawColor(T.reguaCor[0], T.reguaCor[1], T.reguaCor[2]); pdf.setLineWidth(T.reguaLarg); pdf.line(M, y + hc, M + cw, y + hc);
+      y += hc;
+    }
+    pagina();
+    var todas = o.linhas.concat(o.total ? [o.total] : []);
+    todas.forEach(function(lin, li){
+      var ehTot = o.total && li === todas.length - 1;
+      pdf.setFontSize(FS);
+      var cel = lin.map(function(v, i){
+        var b = v && typeof v === "object" ? !!v.b : false, t = v && typeof v === "object" ? v.t : v;
+        pdf.setFont(cols[i].mono ? "courier" : D.fonte, (b || ehTot) ? "bold" : "normal"); pdf.setFontSize(cols[i].mono ? 6.6 : FS);
+        return { b:b, t: pdf.splitTextToSize(ehTot ? String(t == null ? "" : t) : txt(t), cols[i].w - 2 * PAD).slice(0, 3) };
+      });
+      var h = Math.max.apply(null, cel.map(function(c){ return c.t.length; })) * LH + 2.2;
+      if(y + h > botY){ pdf.addPage("a4", "landscape"); pagina(); }
+      if(ehTot){ pdf.setFillColor(CINZA_BG[0], CINZA_BG[1], CINZA_BG[2]); pdf.rect(M, y, cw, h, "F"); pdf.setDrawColor(INK[0], INK[1], INK[2]); pdf.setLineWidth(.4); pdf.line(M, y, M + cw, y); }
+      else if(li % 2){ pdf.setFillColor(T.zebra[0], T.zebra[1], T.zebra[2]); pdf.rect(M, y, cw, h, "F"); }
+      var x = M;
+      cel.forEach(function(c, i){
+        var col = cols[i];
+        pdf.setFont(col.mono ? "courier" : D.fonte, (c.b || ehTot || col.forte) ? "bold" : "normal");
+        pdf.setFontSize(col.mono ? 6.6 : FS);
+        var cor = col.forte || ehTot ? INK : TXT; pdf.setTextColor(cor[0], cor[1], cor[2]);
+        c.t.forEach(function(l, j){ pdf.text(l, col.al === "r" ? x + col.w - PAD : x + PAD, y + 3.4 + j * LH, col.al === "r" ? {align:"right"} : undefined); });
+        x += col.w;
+      });
+      pdf.setDrawColor(T.linhaCor[0], T.linhaCor[1], T.linhaCor[2]); pdf.setLineWidth(.25); pdf.line(M, y + h, M + cw, y + h);
+      y += h;
+    });
+    if(o.nota){ pdf.setFont(D.fonte, "italic"); pdf.setFontSize(7); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]); if(y + 5 < botY) pdf.text(o.nota, M, y + 4.5); }
+  }
+
+  /* ---------- páginas 1 e 2 ---------- */
+  function paginaPainel(D){
+    var R = D.R, f = R.fmt;
+    var linhas = R.itens.map(function(it){
+      return ["SPS-" + String(f.lote(it.lote)).padStart(2, "0"), f.laudo(it.laudo_origem), it.sei, f.ctd(it.ctd), it.proprietario, it.posseiro,
+              it.matricula, it.telefone || it.telefone_ocupante, kmCurto(it.km_abrangido), haTxt(f, it.area_total), haTxt(f, it.area_desapropriada)];
+    });
+    var soma = function(k){ return R.itens.reduce(function(a, it){ var n = f.ha(it[k]); return a + (n == null ? 0 : n); }, 0); };
+    tabela(D, {
+      ident: "RELATÓRIO GERENCIAL DE CADASTROS · Visão Painel Geral",
+      titulo: "Painel Geral: cadastros selecionados",
+      sub: (R.filtros.length ? "Filtros: " + R.filtros.join(" · ") : "Sem filtro (todos os cadastros)") + " · " + R.itens.length + " cadastro(s)",
+      cols: [ {t:"Lote (SPS)", w:15}, {t:"Nº Laudo", w:13}, {t:"Nº Processo SEI", w:35, mono:true}, {t:"Cadastro", w:15, forte:true},
+              {t:"Proprietário", w:40}, {t:"Posseiro", w:29}, {t:"Matrícula", w:20}, {t:"Telefone", w:22}, {t:"KM abrangido", w:30},
+              {t:"Área total (ha)", w:17, al:"r"}, {t:"Área abrangida pelo projeto (ha)", w:20, al:"r"} ],
+      linhas: linhas,
+      total: ["Total", "", "", R.itens.length + " cad.", "", "", "", "", "", haTxt(f, soma("area_total")), haTxt(f, soma("area_desapropriada"))]
+    });
+  }
+  function paginaValores(D){
+    var R = D.R, f = R.fmt, v = R.vars;
+    var tem1 = false, tem2 = false;
+    R.itens.forEach(function(it){ var p = f.rgv(it.lote) || it.rgv; if(p === "FTN-RGV2") tem2 = true; else tem1 = true; });
+    var infl = tem1 && tem2 ? "Influência Vila / Sede" : tem2 ? "Influência da Sede" : "Influência Vila";
+    var cols = [ {t:"Cadastro", w:13, forte:true}, {t:"Proprietário", w:38}, {t:"Área total (ha)", w:16, al:"r"}, {t:"Área abrangida (ha)", w:17, al:"r"} ];
+    if(v.on){ if(v.pib) cols.push({t:"PIB per capita (R$)", w:17, al:"r"}); cols.push({t:"N.A.", w:9, al:"r"}, {t:infl, w:13, al:"r"}); }
+    cols.push({t:"R$ VTN/ha", w:16, al:"r"}, {t:"R$ Terra nua", w:20, al:"r"}, {t:"R$ Benf. reprodutivas", w:19, al:"r"},
+              {t:"R$ Benf. não reprodutivas", w:19, al:"r"}, {t:"R$ Benf. total", w:19, al:"r"}, {t:"R$ Total de desapropriação", w:22, al:"r", forte:true});
+    var tot = { tn:0, br:0, bn:0, bt:0, t:0, at:0, ab:0 };
+    var linhas = R.itens.map(function(it){
+      var bt = f.benfTotal(it), at = f.ha(it.area_total), ab = f.ha(it.area_desapropriada);
+      tot.tn += +it.valor_terra_nua || 0; tot.br += +it.valor_benf_reprodutiva || 0; tot.bn += +it.valor_benf_nao_reprodutiva || 0;
+      tot.bt += +bt || 0; tot.t += +it.valor_total || 0; tot.at += at || 0; tot.ab += ab || 0;
+      var l = [f.ctd(it.ctd), it.proprietario,
+        { t: haTxt(f, it.area_total), b: it.calc_area === "total" || it.calc_area === "ocupada" },
+        { t: haTxt(f, it.area_desapropriada), b: !!it.calc_area_desap || it.calc_area === "desap" }];
+      if(v.on){ if(v.pib) l.push({ t: it.calc_pib ? String(it.calc_pib) : "—", b: !!it.calc_pib }); l.push({ t: txt(it.calc_na), b: !!it.calc_na }, { t: txt(it.calc_vila), b: !!it.calc_vila }); }
+      l.push({ t: rs(it.calc_vtn_ha), b: it.calc_vtn_ha != null }, rs(it.valor_terra_nua), rs(it.valor_benf_reprodutiva), rs(it.valor_benf_nao_reprodutiva), rs(bt), rs(it.valor_total));
+      return l;
+    });
+    var total = ["Total", R.itens.length + " cadastro(s)", tot.at.toLocaleString("pt-BR", {minimumFractionDigits:4, maximumFractionDigits:4}), tot.ab.toLocaleString("pt-BR", {minimumFractionDigits:4, maximumFractionDigits:4})];
+    if(v.on){ if(v.pib) total.push(""); total.push("", ""); }
+    total.push("", rs(tot.tn), rs(tot.br), rs(tot.bn), rs(tot.bt), rs(tot.t));
+    tabela(D, {
+      ident: "RELATÓRIO GERENCIAL DE CADASTROS · Visão $ Valores",
+      titulo: "Valores de desapropriação",
+      sub: "Mesma seleção da tabela anterior · colunas do botão $ Valores do Painel Geral" + (v.on ? "" : " (variáveis do cálculo só com filtro de SPS)"),
+      cols: cols, linhas: linhas, total: total,
+      nota: "Em negrito: o valor que entrou no cálculo do R$ Terra nua. \"—\": sem cálculo no cadastro.",
+      direita: function(pdf, xR, y){
+        var tem = function(k){ return R.itens.some(function(it){ return it[k] != null; }); };
+        [["TERRA NUA", tem("valor_terra_nua") ? tot.tn : null, 0], ["BENFEITORIAS", tem("valor_benf_reprodutiva") || tem("valor_benf_nao_reprodutiva") ? tot.bt : null, 0], ["TOTAL", tem("valor_total") ? tot.t : null, 1]].reverse().forEach(function(k, i){
+          var x = xR - i * 40;
+          pdf.setFont(D.fonte, "bold"); pdf.setFontSize(6.5); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]); pdf.text(k[0], x, y + 2.5, {align:"right"});
+          pdf.setFontSize(k[2] ? 12 : 10); var c = k[2] ? [0,102,162] : INK; pdf.setTextColor(c[0], c[1], c[2]); pdf.text(k[1] == null ? "—" : "R$ " + rs(k[1]), x, y + 8, {align:"right"});
+        });
+      }
+    });
+  }
+
+  /* ---------- ficha corrida do imóvel (retrato, uma por cadastro) ---------- */
+  var BORDOES = [
+    "Acusado de estar no caminho da obra. Réu primário, bons antecedentes, cerca bem conservada.",
+    "Visto pela última vez à margem do eixo. Não oferece resistência, só uma porteira.",
+    "Flagrado dentro da faixa de domínio. Alega que chegou primeiro. Tem matrícula para provar (ou não).",
+    "Cúmplice de longa data da paisagem. Responde ao processo em liberdade, com sombra e água fresca."
+  ];
+  async function lerCadastro(it){
+    var r = await fetch(API + "/api/cadastros/" + encodeURIComponent(it.secao) + "/" + encodeURIComponent(it.ctd) + "?leve=1", { credentials:"same-origin", cache:"no-store" });
+    if(!r.ok) throw new Error("HTTP " + r.status);
+    var j = await r.json(); return (j && j.pacote) || {};
+  }
+  function fotosDo(p){
+    var cf = p.campoFicha || {}, src = function(l, i){ var f = Array.isArray(l) ? l[i || 0] : null; return f && f.src && String(f.src).indexOf("data:") === 0 ? f.src : null; };
+    var benf = [].concat(cf.fotosBenf || [], cf.fotosBenfFaixa || [], cf.fotosBenfTotal || []).filter(function(f){ return f && f.src && String(f.src).indexOf("data:") === 0; });
+    var ger = (cf.fotosImovel || []).filter(function(f){ return f && f.src && String(f.src).indexOf("data:") === 0; });
+    var b1 = benf[0] ? { s:benf[0].src, o:"Benfeitorias" } : (ger[0] ? { s:ger[0].src, o:"Imagens gerais do imóvel" } : null);
+    var b2 = benf[1] ? { s:benf[1].src, o:"Benfeitorias" } : (ger[benf[0] ? 0 : 1] ? { s:ger[benf[0] ? 0 : 1].src, o:"Imagens gerais do imóvel" } : null);
+    return [
+      { t:"Prova nº 1 · Depoimento", p:"entrevista de campo", s: src(p.fotos, 0), o:"Ficha de Vistoria · 1ª foto" },
+      { t:"Prova nº 2 · Rota de acesso", p:"por onde se chega à cena", s: src(cf.fotosAcesso, 0), o:"Campo · Acesso" },
+      { t:"Prova nº 3 · Bem apreendido", p: b1 && b1.o === "Benfeitorias" ? "benfeitoria" : "vista geral", s: b1 && b1.s, o: b1 ? "Campo · " + b1.o : "" },
+      { t:"Prova nº 4 · Bem apreendido", p: b2 && b2.o === "Benfeitorias" ? "benfeitoria" : "vista geral", s: b2 && b2.s, o: b2 ? "Campo · " + b2.o : "" }
+    ];
+  }
+  function rotulo(pdf, D, x, y, a, b){
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(6.3); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]);
+    var A = a.toUpperCase(); pdf.text(A, x, y);
+    if(b){ var w = pdf.getTextWidth(A); pdf.setFont(D.fonte, "italic"); pdf.setFontSize(6.6); pdf.setTextColor(122, 59, 53); pdf.text(" · " + b, x + w, y); }
+  }
+  function celula(pdf, D, x, y, w, h, a, b, valor, op){
+    op = op || {};
+    if(op.fundo){ pdf.setFillColor(op.fundo[0], op.fundo[1], op.fundo[2]); pdf.rect(x, y, w, h, "F"); }
+    pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.25); pdf.rect(x, y, w, h);
+    rotulo(pdf, D, x + 2, y + 3.4, a, b);
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(op.tam || 9.5); var c = op.cor || INK; pdf.setTextColor(c[0], c[1], c[2]);
+    pdf.text(pdf.splitTextToSize(txt(valor), w - 4)[0] || "", x + 2, y + (op.tam ? 4 + op.tam * .42 : 8.2));
+  }
+  async function paginaFicha(D, it, mapas, idx){
+    var pdf = D.pdf, f = D.R.fmt, W = 210, cw = W - 2 * M;
+    var p = {}; try{ p = await lerCadastro(it); }catch(e){ D.avisos.push(f.ctd(it.ctd) + ": não li o cadastro (" + (e.message || e) + ")"); }
+    var c = p.campos || {};
+    pdf.addPage("a4", "portrait");
+    var cod = f.ctd(it.ctd), sps = "SPS-" + String(f.lote(it.lote)).padStart(2, "0");
+    var y = cabecalho(D, "FICHA RESUMIDA DO IMÓVEL: INFRA S.A. CTD-" + cod + (it.sei ? " (SEI nº " + it.sei + ")" : ""));
+    // faixa de identificação
+    var wR = 40, wB = cw - wR - 3, hB = 19; y = 18.5;
+    pdf.setFillColor(MARINHO[0], MARINHO[1], MARINHO[2]); pdf.rect(M, y, wB, hB, "F");
+    pdf.setFont(D.fonte, "normal"); pdf.setFontSize(6.3); pdf.setTextColor(197, 208, 220);
+    pdf.text("DEPARTAMENTO DE IMÓVEIS NO CAMINHO DA OBRA", M + 4, y + 4.6, {charSpace:.6});
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(17); pdf.setTextColor(255, 255, 255); pdf.text("FICHA CORRIDA DO IMÓVEL", M + 4, y + 11.4);
+    pdf.setFont(D.fonte, "normal"); pdf.setFontSize(7.2); pdf.setTextColor(197, 208, 220);
+    pdf.text(pdf.splitTextToSize(BORDOES[idx % BORDOES.length], wB - 8)[0], M + 4, y + 16.2);
+    var xr = M + wB + 3;
+    pdf.setDrawColor(MARINHO[0], MARINHO[1], MARINHO[2]); pdf.setLineWidth(.6); pdf.rect(xr, y, wR, hB);
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(6); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]); pdf.text("Nº DE REGISTRO", xr + wR / 2, y + 4, {align:"center"});
+    pdf.setFont("courier", "bold"); pdf.setFontSize(cod.length > 6 ? 13 : 17); pdf.setTextColor(MARINHO[0], MARINHO[1], MARINHO[2]); pdf.text(cod, xr + wR / 2, y + 10.6, {align:"center"});
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(7); pdf.setTextColor(ERRO[0], ERRO[1], ERRO[2]);
+    var selo = "FICHADO · " + sps, ws = pdf.getTextWidth(selo) + 4;
+    pdf.setDrawColor(ERRO[0], ERRO[1], ERRO[2]); pdf.setLineWidth(.4); pdf.rect(xr + (wR - ws) / 2, y + 12.6, ws, 4.6);
+    pdf.text(selo, xr + wR / 2, y + 15.9, {align:"center"});
+    // mapas
+    y += hB + 3;
+    var wm = (cw - 4) / 2, hm = wm / 1.5;
+    [["Cena do crime · área desapropriada", "zoom na mordida", mapas && mapas.desap], ["Retrato falado · perímetro total", "corpo inteiro, de frente", mapas && mapas.total]].forEach(function(m, i){
+      var x = M + i * (wm + 4);
+      rotulo(pdf, D, x, y + 2.6, m[0], m[1]);
+      if(m[2]) try{ pdf.addImage(m[2], "JPEG", x, y + 4, wm, hm, "map" + idx + "_" + i, "FAST"); }catch(e){}
+      else { pdf.setFillColor(231, 237, 244); pdf.rect(x, y + 4, wm, hm, "F"); pdf.setFont(D.fonte, "italic"); pdf.setFontSize(8); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]); pdf.text("Sem KML: o suspeito não se deixou mapear.", x + wm / 2, y + 4 + hm / 2, {align:"center"}); }
+      pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.25); pdf.rect(x, y + 4, wm, hm);
+    });
+    y += 4 + hm + 3.4;
+    // legenda (mesma simbologia do Mapa Geral)
+    var lx = M; pdf.setFont(D.fonte, "normal"); pdf.setFontSize(6.8); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]);
+    var leg = function(desenho, t){ desenho(lx, y); pdf.text(t, lx + 7, y + .9); lx += 9 + pdf.getTextWidth(t) + 4; };
+    var cc = /^#?([0-9a-f]{6})$/i.exec((mapas && mapas.cor) || "#00e5ff"), cr = cc ? [0, 2, 4].map(function(k){ return parseInt(cc[1].substr(k, 2), 16); }) : [0, 229, 255];
+    leg(function(x, yy){ pdf.setFillColor(Math.round(cr[0] * .3 + 178), Math.round(cr[1] * .3 + 178), Math.round(cr[2] * .3 + 178)); pdf.setDrawColor(cr[0], cr[1], cr[2]); pdf.setLineWidth(.6); pdf.rect(x, yy - 1.4, 5, 2.8, "FD"); }, "Cadastros");
+    leg(function(x, yy){ pdf.setDrawColor(255, 212, 0); pdf.setLineWidth(.8); pdf.setLineDashPattern([.4, 1], 0); pdf.line(x, yy, x + 5, yy); pdf.setLineDashPattern([], 0); }, "Perímetro total do imóvel");
+    leg(function(x, yy){ pdf.setFillColor(255, 140, 26); pdf.rect(x, yy - 1.4, 1.7, 2.8, "F"); pdf.setFillColor(224, 85, 155); pdf.rect(x + 1.7, yy - 1.4, 1.6, 2.8, "F"); pdf.setFillColor(139, 90, 43); pdf.rect(x + 3.3, yy - 1.4, 1.7, 2.8, "F"); }, "Projeto revisado");
+    leg(function(x, yy){ pdf.setDrawColor(255, 140, 26); pdf.setLineWidth(.5); pdf.line(x, yy, x + 5, yy); pdf.line(x + 1, yy - 1, x + 1, yy + 1); pdf.line(x + 4, yy - 1, x + 4, yy + 1); }, "Eixo com estacas");
+    pdf.setFont(D.fonte, "italic"); pdf.text("Mapas do Mapa Geral", M + cw, y + .9, {align:"right"});
+    y += 3.6;
+    // campos principais
+    var q = cw / 4, mun = [c.fb_prop_mun || c.fb_municipio, c.fb_prop_uf].filter(Boolean).join("/");
+    pdf.setFillColor(CINZA_BG[0], CINZA_BG[1], CINZA_BG[2]); pdf.rect(M, y, cw, 15, "F");
+    pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.25); pdf.rect(M, y, cw, 15);
+    rotulo(pdf, D, M + 2, y + 3.4, "Identificação do imóvel rural", "vulgo");
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(12.5); pdf.setTextColor(INK[0], INK[1], INK[2]);
+    pdf.text(pdf.splitTextToSize(txt(c.fb_prop_id), cw - 4)[0], M + 2, y + 9);
+    pdf.setFont(D.fonte, "normal"); pdf.setFontSize(7.5); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]);
+    pdf.text([mun, it.km_abrangido ? (/KM/i.test(it.km_abrangido) ? String(it.km_abrangido) : "KM " + it.km_abrangido) : "", sps].filter(Boolean).join(" · "), M + 2, y + 13);
+    y += 15;
+    var informante = String(c.fb_inf_nome || "").trim();
+    celula(pdf, D, M, y, 2 * q, 11, "Proprietário", "o mandante", it.proprietario || c.fb_nome);
+    celula(pdf, D, M + 2 * q, y, 2 * q, 11, "Possuidor", "o cúmplice", it.posseiro);
+    y += 11;
+    celula(pdf, D, M, y, 2 * q, 11, "Informante", "a testemunha", informante || (/^1/.test(String(c.fb_ocup_e_prop || "")) ? "o próprio proprietário" : ""));
+    celula(pdf, D, M + 2 * q, y, 2 * q, 11, "Telefone", "direito a uma ligação", it.telefone || it.telefone_ocupante || c.fb_telefone);
+    y += 11;
+    celula(pdf, D, M, y, q, 11, "Matrícula", "RG do imóvel", it.matricula);
+    celula(pdf, D, M + q, y, q, 11, "Área de matrícula", "porte físico", c.fb_area_total ? haTxt(f, c.fb_area_total) + " ha" : "");
+    celula(pdf, D, M + 2 * q, y, q, 11, "Área desapropriada", "o estrago", (c.fb_area_desap || it.area_desapropriada) ? haTxt(f, c.fb_area_desap || it.area_desapropriada) + " ha" : "", { fundo: ERRO_BG, cor: ERRO, tam: 11 });
+    celula(pdf, D, M + 3 * q, y, q, 11, "Visita de campo", "flagrante", c.fb_data);
+    y += 11 + 4.2;
+    // provas fotográficas
+    rotulo(pdf, D, M, y, "Provas fotográficas", "anexadas aos autos pela equipe de campo");
+    y += 2;
+    var fotos = fotosDo(p), wf = (cw - 4) / 2, botY = 297 - 9, hf = (botY - y - 2 * 6.2 - 3) / 2;
+    for(var i = 0; i < 4; i++){
+      var fx = M + (i % 2) * (wf + 4), fy = y + Math.floor(i / 2) * (hf + 6.2 + 3), F = fotos[i];
+      var im = F.s ? await recorte(F.s, wf, hf) : null;
+      if(im) try{ pdf.addImage(im, "JPEG", fx, fy, wf, hf, "ft" + idx + "_" + i, "FAST"); }catch(e){ im = null; }
+      if(!im){ pdf.setFillColor(231, 237, 244); pdf.rect(fx, fy, wf, hf, "F"); pdf.setFont(D.fonte, "italic"); pdf.setFontSize(8); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]); pdf.text("Prova não encontrada nos autos", fx + wf / 2, fy + hf / 2, {align:"center"}); }
+      pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.25); pdf.rect(fx, fy, wf, hf);
+      pdf.setFont(D.fonte, "bold"); pdf.setFontSize(7.6); pdf.setTextColor(INK[0], INK[1], INK[2]); pdf.text(F.t, fx, fy + hf + 3.6);
+      pdf.setFont(D.fonte, "italic"); pdf.setFontSize(6.6); pdf.setTextColor(122, 59, 53); pdf.text(F.p + (F.o ? "  ·  " + F.o : ""), fx + wf, fy + hf + 3.6, {align:"right"});
+    }
+  }
+
+  /* ---------- montagem ---------- */
+  var _ocupado = false;
+  window.RGER_gerarPDF = async function(){
+    if(_ocupado) return;
+    if(!window.jspdf || !window.DOCPDF || !window.PGX_dadosRelatorio){ alert("O gerador de PDF não carregou. Recarregue a página."); return; }
+    var R = window.PGX_dadosRelatorio();
+    if(!R.itens.length){ alert("Nenhum cadastro na visão atual: ajuste os filtros do Painel Geral."); return; }
+    if(R.itens.length > 40 && !confirm("São " + R.itens.length + " cadastros: o relatório terá uma ficha (com mapas e fotos) para cada um e pode demorar alguns minutos.\n\nContinuar?")) return;
+    _ocupado = true;
+    // ENP_loading conta as chamadas (cada true pede um false): liga uma vez e depois só troca o texto
+    var load = window.ENP_loading || function(){}, ligado = false;
+    var andamento = function(t){ var e = document.querySelector("#enp-loading span"); if(e) e.textContent = t; };
+    try{
+      load(true, "Relatório gerencial: preparando…"); ligado = true;
+      var pdf = new window.jspdf.jsPDF({ unit:"mm", format:"a4", orientation:"landscape", compress:true });
+      var D = { pdf:pdf, R:R, fonte: DOCPDF.fonteCorpo(pdf), logos: await DOCPDF.logos(), pag:0, n:R.itens.length, quando: agora(), avisos:[] };
+      paginaPainel(D);
+      pdf.addPage("a4", "landscape");
+      paginaValores(D);
+      var mapas = [];
+      if(window.PG_mapaRetratos){
+        try{
+          mapas = await window.PG_mapaRetratos(R.itens.map(function(it){ return { ctd:it.ctd, secao:it.secao, lote:it.lote }; }),
+            { w:720, h:480, escala:1.5, aoProgresso:function(i, n){ andamento("Relatório gerencial: mapas " + (i + 1) + " de " + n + "…"); } });
+        }catch(e){ D.avisos.push("Mapas: " + (e.message || e)); }
+      } else D.avisos.push("Mapas: o Mapa Geral não está disponível nesta versão.");
+      for(var i = 0; i < R.itens.length; i++){
+        andamento("Relatório gerencial: ficha " + (i + 1) + " de " + R.itens.length + "…");
+        await paginaFicha(D, R.itens[i], mapas[i], i);
+      }
+      var nome = "Relatorio-gerencial-" + new Date().toISOString().slice(0, 10) + ".pdf";
+      if(window.__RGER_DEVOLVER) return pdf;          // teste/conferência: devolve o documento em vez de baixar
+      pdf.save(nome);
+      if(D.avisos.length) alert("Relatório gerado, com observações:\n\n• " + D.avisos.join("\n• "));
+    }catch(e){
+      alert("Não consegui gerar o relatório gerencial: " + (e && e.message || e));
+    }finally{ if(ligado) load(false); _ocupado = false; }
+  };
+
+  /* ---------- menu do botão Exportar (Painel Geral) ---------- */
+  window.PGX_menuExportar = function(btn){
+    var m = document.getElementById("pgxExpMenu");
+    if(m){ m.remove(); btn.setAttribute("aria-expanded", "false"); return; }
+    m = document.createElement("div"); m.id = "pgxExpMenu"; m.className = "pgx-exp-menu"; m.setAttribute("role", "menu");
+    var item = function(t, s, fn){
+      var b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitem");
+      b.innerHTML = "<b></b><span></span>"; b.firstChild.textContent = t; b.lastChild.textContent = s;
+      b.onclick = function(){ fechar(); fn(); }; m.appendChild(b);
+    };
+    item("Planilha da visão atual (CSV)", "Abre no Excel", window.PGX_exportar);
+    item("Relatório gerencial (PDF)", "Tabela, valores e uma ficha por cadastro", window.RGER_gerarPDF);
+    document.body.appendChild(m);
+    var r = btn.getBoundingClientRect();
+    m.style.top = Math.round(r.bottom + 6) + "px";
+    m.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - m.offsetWidth - 8, r.right - m.offsetWidth))) + "px";
+    btn.setAttribute("aria-expanded", "true");
+    m.firstChild.focus();
+    function fechar(){ m.remove(); btn.setAttribute("aria-expanded", "false"); document.removeEventListener("mousedown", fora, true); document.removeEventListener("keydown", esc, true); }
+    function fora(ev){ if(!m.contains(ev.target) && ev.target !== btn && !btn.contains(ev.target)) fechar(); }
+    function esc(ev){ if(ev.key === "Escape"){ fechar(); btn.focus(); } }
+    setTimeout(function(){ document.addEventListener("mousedown", fora, true); document.addEventListener("keydown", esc, true); }, 0);
+  };
+})();
 </script><script>/* ===== RGV — motor do modelo de terra nua por perfil (F1, 27/11/2026) =====
    docs/decisoes/2026-11-27-rgv2-sps06-07.md §4. O RGV deixa de estar no código: cada RGV é um PERFIL em
    dados/rgv-perfis.json (FTN-RGV1 = SPS-04/05; FTN-RGV2 = SPS-06/07), com os termos da regressão
@@ -77915,7 +78442,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.04-1';
+window.APP_VERSAO = '2026.12.04-2';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.04-1';
