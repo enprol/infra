@@ -2,7 +2,7 @@
    Guarda a página no celular para ela abrir e funcionar SEM internet.
    Estratégia: network-first para a própria página (pega versão nova quando
    há sinal), com cache como reserva. Nada é enviado para lugar nenhum. */
-var CACHE = 'enprol-campo-v1';
+var CACHE = 'enprol-campo-v2';   // 04/12/2026: app remontado
 var ARQS  = ['campo.html', 'campo.webmanifest', './'];
 
 self.addEventListener('install', function (e) {
