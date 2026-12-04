@@ -27134,7 +27134,8 @@ function AV_gerarDescSituacao(){
   }
   /* ---------- Relatório gerencial em PDF (js/213, 04/12/2026) ----------
      PG_mapaRetratos(alvos, opc) -> [{ desap, total } | null] — para cada cadastro, duas imagens (JPEG, dataURL) do PRÓPRIO
-     Mapa Geral: só a imagem de fundo e o próprio cadastro (área desapropriada em ciano, perímetro total em amarelo pontilhado):
+     Mapa Geral: imagem de fundo, Projeto revisado, faixa, eixo com estacas e SÓ o próprio cadastro (área desapropriada em
+     ciano, perímetro total em amarelo pontilhado) — os outros cadastros e as demais camadas da tela ficam de fora:
        desap = enquadrado na área abrangida pelo projeto (cadastro); total = enquadrado no perímetro total do imóvel.
      O mapa é enquadrado de verdade (fitBounds) e a imagem é composta das peças que o Leaflet desenhou: telhas da base
      (de novo, com CORS; a que não deixa fica de fora), canvas e SVG dos panes. No fim tudo volta como estava.
@@ -27228,11 +27229,25 @@ function AV_gerarDescSituacao(){
     await _espera(1600);   // o flyToBounds do primeiro desenho
     var box = $('pgmMapa'), cssAntes = box.style.cssText, vistaAntes = mapa.getBounds();
     // 04/12/2026 (Fernando): no mapa da ficha só a área desapropriada e o perímetro total DO cadastro, sobre a imagem de
-    // fundo — nada de outros cadastros, projeto, eixo, CAR/SIGEF etc. O cadastro é redesenhado num pane próprio, com a
+    // fundo — nada de outros cadastros, CAR/SIGEF etc. O cadastro é redesenhado num pane próprio, com a
     // simbologia padrão do Mapa Geral (ciano + amarelo pontilhado), e a composição só pega a base e esse pane.
     if(!mapa.getPane('retratoPane')){ var pr = mapa.createPane('retratoPane'); pr.style.zIndex = 430; pr.style.pointerEvents = 'none'; }
     var rRet = L.svg({ pane:'retratoPane', padding:.4 });
-    var panesOk = [mapa.getPane('tilePane'), mapa.getPane('ortoPane'), mapa.getPane('rotBasePane'), mapa.getPane('retratoPane')].filter(Boolean);
+    // 04/12/2026 (Fernando, 2ª): o Projeto básico/revisado, a faixa de domínio, o eixo e as estacas continuam no mapa —
+    // fora ficam só os OUTROS cadastros (e as demais camadas da tela: CAR, SIGEF, vilas, relevo…)
+    var ligadosPorMim = [], fixosPorMim = [];
+    var spsQ = {}; alvos.forEach(function(a){ var q = sps2(a.lote); if(q) spsQ[q] = true; });
+    Object.keys(spsQ).forEach(function(q){ if(fixoLayers[q] && !mapa.hasLayer(fixoLayers[q])){ fixoLayers[q].addTo(mapa); fixosPorMim.push(q); } });
+    for(var gi = 0; gi < projGrupos.length; gi++){
+      var g = projGrupos[gi]; if(!spsQ[g.sps]) continue;
+      for(var ci = 0; ci < (g.camadas || []).length; ci++){
+        var c = g.camadas[ci];
+        if(!visProj[chaveProj(g, c)]){ await ligarProj(g, c, true); if(visProj[chaveProj(g, c)]) ligadosPorMim.push([g, c]); }
+      }
+    }
+    sincronizarEstacasEixo();
+    var panesOk = ['tilePane', 'ortoPane', 'rotBasePane', 'projPoli', 'projLin', 'projEst', 'projTxt', 'fixosPane', 'retratoPane']
+      .map(function(n){ return mapa.getPane(n); }).filter(Boolean);
     var copia = function(l, est, grp){
       var o = Object.assign({ renderer:rRet, pane:'retratoPane', interactive:false }, est);
       if(l instanceof L.Polygon) L.polygon(l.getLatLngs(), o).addTo(grp);
@@ -27259,8 +27274,9 @@ function AV_gerarDescSituacao(){
           var vistas = [['desap', bD], ['total', bTot]];
           for(var v = 0; v < vistas.length; v++){
             if(!vistas[v][1].isValid()){ res[vistas[v][0]] = null; continue; }
-            mapa.fitBounds(vistas[v][1], { padding:[26, 26], maxZoom:18, animate:false });
-            await _espera(300); await _tilesProntos(9000); await _espera(450);
+            // área desapropriada: enquadrada rente ao polígono (zoom fracionado, até 19); perímetro total: com folga
+            var desapV = vistas[v][0] === 'desap';
+            mapa.fitBounds(vistas[v][1], { padding: desapV ? [10, 10] : [26, 26], maxZoom: desapV ? 19 : 18, animate:false });            await _espera(300); await _tilesProntos(9000); await _espera(450);
             res[vistas[v][0]] = await comporMapa(escala, panesOk);
           }
         } finally { mapa.removeLayer(tmp); }
@@ -27268,6 +27284,9 @@ function AV_gerarDescSituacao(){
       }
     } finally {
       box.style.cssText = cssAntes; mapa.invalidateSize({ animate:false });
+      for(var j = 0; j < ligadosPorMim.length; j++) await ligarProj(ligadosPorMim[j][0], ligadosPorMim[j][1], false);
+      fixosPorMim.forEach(function(q){ if(fixoLayers[q]) mapa.removeLayer(fixoLayers[q]); });
+      sincronizarEstacasEixo();
       if(vistaAntes && vistaAntes.isValid()) mapa.fitBounds(vistaAntes, { animate:false });
       if(!estavaAberto) window.PG_mapaFechar();
     }
@@ -75908,8 +75927,8 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
      1. A4 paisagem, margem mínima: a tabela do Painel Geral SEM os grupos "Medição e produtos (DESP)" e "Andamento por etapa";
      2. A4 paisagem: a visão "$ Valores" (as variáveis do cálculo só com filtro de SPS, como na tela; negrito = entrou no cálculo);
      3. A4 retrato, UMA POR CADASTRO: a "Ficha resumo do imóvel" (identidade da Ficha de Vistoria, tom sóbrio):
-        mapa da área desapropriada | mapa do perímetro total (motor do Mapa Geral, js/108 PG_mapaRetratos: só o próprio
-        cadastro — área desapropriada e perímetro total — sobre a imagem, sem outros cadastros), campos principais e quatro fotos: 1ª da entrevista (Ficha), acesso (Campo), duas de Benfeitorias (Campo) —
+        mapa da área desapropriada | mapa do perímetro total (motor do Mapa Geral, js/108 PG_mapaRetratos: projeto, faixa,
+        eixo/estacas e só o próprio cadastro — área desapropriada e perímetro total —, sem outros cadastros), campos principais e quatro fotos: 1ª da entrevista (Ficha), acesso (Campo), duas de Benfeitorias (Campo) —
         sem benfeitoria, imagens gerais do imóvel.
    Moldura: motor DOCPDF (cores, tabela, logos, fonte). Exceção do manual, pedida pelo Fernando: margem mínima (7 mm) e
    rodapé só com a régua, a data e o nº da página (sem os endereços) — ver MANUAL-PADRAO-DE-DOCUMENTO §0. */
@@ -76156,6 +76175,8 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
     var cc = /^#?([0-9a-f]{6})$/i.exec((mapas && mapas.cor) || "#00e5ff"), cr = cc ? [0, 2, 4].map(function(k){ return parseInt(cc[1].substr(k, 2), 16); }) : [0, 229, 255];
     leg(function(x, yy){ pdf.setFillColor(Math.round(cr[0] * .3 + 178), Math.round(cr[1] * .3 + 178), Math.round(cr[2] * .3 + 178)); pdf.setDrawColor(cr[0], cr[1], cr[2]); pdf.setLineWidth(.6); pdf.rect(x, yy - 1.4, 5, 2.8, "FD"); }, "Área desapropriada");
     leg(function(x, yy){ pdf.setDrawColor(255, 212, 0); pdf.setLineWidth(.8); pdf.setLineDashPattern([.4, 1], 0); pdf.line(x, yy, x + 5, yy); pdf.setLineDashPattern([], 0); }, "Perímetro total do imóvel");
+    leg(function(x, yy){ pdf.setFillColor(255, 140, 26); pdf.rect(x, yy - 1.4, 1.7, 2.8, "F"); pdf.setFillColor(224, 85, 155); pdf.rect(x + 1.7, yy - 1.4, 1.6, 2.8, "F"); pdf.setFillColor(139, 90, 43); pdf.rect(x + 3.3, yy - 1.4, 1.7, 2.8, "F"); }, "Projeto revisado");
+    leg(function(x, yy){ pdf.setDrawColor(255, 140, 26); pdf.setLineWidth(.5); pdf.line(x, yy, x + 5, yy); pdf.line(x + 1, yy - 1, x + 1, yy + 1); pdf.line(x + 4, yy - 1, x + 4, yy + 1); }, "Faixa, eixo e estacas");
     pdf.setFont(D.fonte, "italic"); pdf.text("Fonte: Mapa Geral do sistema", M + cw, y + .9, {align:"right"});
     y += 3.6;
     // identificação do imóvel: nome, município/SPS e o KM (pode ter várias áreas, uma por linha) — altura pelo conteúdo
@@ -78449,7 +78470,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.04-4';
+window.APP_VERSAO = '2026.12.04-5';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.04-1';
