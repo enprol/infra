@@ -36779,12 +36779,12 @@ function AV_gerarDescSituacao(){
         var m = modos[k];
         ST.geral = m.g;
         if(!m.g){ ST.area = m.i; if(m.i === est0.area){ ST.inicio = est0.ini; ST.inverter = est0.inv; } else { ST.inicio = 0; ST.inverter = false; } }
-        G = null; PAN.x = 0; PAN.y = 0; CACHE_SAT.chave = ""; OPC.folha = 0; analisar(); OPC.escala = escLer();
+        G = null; panCarregar(); CACHE_SAT.chave = ""; OPC.folha = 0; analisar(); OPC.escala = escLer();
         await fn(m, k);
       }
     } finally {
       ST.geral = est0.geral; ST.area = est0.area; ST.inicio = est0.ini; ST.inverter = est0.inv; OPC.folha = est0.folha;
-      G = null; PAN.x = 0; PAN.y = 0; CACHE_SAT.chave = "";
+      G = null; panCarregar(); CACHE_SAT.chave = "";
       try{ analisar(); OPC.escala = escLer(); sincronizarBarras(); renderTudo(); agendarPreview(60); }catch(e){}
     }
   }
@@ -37100,6 +37100,23 @@ function AV_gerarDescSituacao(){
 
   /* ---- escala / transformação UTM -> mm ---- */
   var PAN = { x:0, y:0 };                                     // deslocamento manual da janela (mm na folha)
+  /* 07/12/2026 (Fernando): o deslocamento só vivia na memória — toda troca de área, PDF de "todas", restauração de versão ou
+     reabertura do cadastro zerava o PAN e a poligonal voltava ao centro. Agora fica em extras().pan = { "<escKey>": [x, y] }
+     (mm de papel, como a escala em extras().escalas): gravado ao soltar o arrasto, lido ao trocar de área/abrir/restaurar. */
+  function panLer(){
+    var o = extras().pan, p = (o && typeof o === "object") ? o[escKey()] : null;
+    return (Array.isArray(p) && isFinite(p[0]) && isFinite(p[1])) ? { x:+p[0], y:+p[1] } : { x:0, y:0 };
+  }
+  function panCarregar(){ var p = panLer(); PAN.x = p.x; PAN.y = p.y; }
+  function panGravar(){
+    var ex = extras(), o = (ex.pan && typeof ex.pan === "object") ? Object.assign({}, ex.pan) : {}, k = escKey();
+    var x = Math.round(PAN.x*100)/100, y = Math.round(PAN.y*100)/100, p = o[k];
+    if(!x && !y){ if(!(k in o)) return; delete o[k]; }
+    else { if(Array.isArray(p) && p[0] === x && p[1] === y) return; o[k] = [x, y]; }
+    setExtra("pan", o);
+  }
+  // G refeito do zero (abrir o cadastro, trocar de área): o deslocamento volta a ser o gravado para a visão
+  var _analisar0 = analisar; analisar = function(){ var semG = !G, r = _analisar0.apply(this, arguments); if(semG && G) panCarregar(); return r; };
   /* 13/10/2026: a escala automática reserva espaço (mm, nos dois eixos) para o texto dos confrontantes, que fica FORA do perímetro */
   function folgaConfMm(){
     try{
@@ -37120,7 +37137,9 @@ function AV_gerarDescSituacao(){
     var cx = (bx0+bx1)/2, cy = (by0+by1)/2;
     if(op && op.centro){ cx = op.centro[0]; cy = op.centro[1]; }   // quadro de uma planta dividida em pranchas
     var mmPorM = 1000/esc;                                    // 1:1500 -> 0,6667 mm/m
-    cx -= PAN.x/mmPorM; cy += PAN.y/mmPorM;                   // arrasto com o botão do meio
+    // arrasto com o botão do meio. 07/12/2026: área dividida em quadros não usa o PAN (o arrasto fica bloqueado ali; um PAN
+    // antigo deslocava todos os quadros e a Mesa, o PDF com ortofoto e o sem ortofoto podiam sair diferentes)
+    if(!(op && op.semPan)){ cx -= PAN.x/mmPorM; cy += PAN.y/mmPorM; }
     return {
       esc: esc, cx: cx, cy: cy, mmPorM: mmPorM,
       x: function(E){ return MAPA.x + MAPA.w/2 + (E - cx)*mmPorM; },
@@ -37176,14 +37195,31 @@ function AV_gerarDescSituacao(){
       var u = tiles[tiles.length - 1], ne = u.nova.map(function(q){ return q.E; }), nn = u.nova.map(function(q){ return q.N; });
       u.cx = (Math.min.apply(null, ne) + Math.max.apply(null, ne))/2; u.cy = (Math.min.apply(null, nn) + Math.max.apply(null, nn))/2;
     }
-    tiles.forEach(function(t){ delete t.nova; });
+    tiles.forEach(function(t, i){ delete t.nova; t.id = i + 1; });   // id = ordem de criação: escopo das posições à mão (ROT_ESC), não muda com a ordem abaixo
     if(!tiles.length) return { esc:esc, tiles:null };
+    /* 07/12/2026 (Fernando, CTD 013-CP SPS-07, Área 02): a 1ª folha é a do PONTO INICIAL da área (P01 = G.v[0]) e as demais
+       seguem a continuidade. A varredura acima vai na direção do KM (ou do eixo maior) e podia começar pela outra ponta: a folha
+       de cima saía "3" e a de baixo "4" com o P01 embaixo. Os quadros são os mesmos; só a sequência inverte. */
+    var p1 = G.v && G.v[0];
+    if(p1 && tiles.length > 1){
+      var ks = -1, md = Infinity;
+      [true, false].forEach(function(soDentro){
+        if(ks >= 0) return;
+        tiles.forEach(function(t, i){
+          if(soDentro && !(Math.abs(p1.E - t.cx) <= wm/2 && Math.abs(p1.N - t.cy) <= hm/2)) return;
+          var d = Math.hypot(p1.E - t.cx, p1.N - t.cy); if(d < md){ md = d; ks = i; }
+        });
+      });
+      if(ks > (tiles.length - 1)/2) tiles.reverse();
+    }
+    // um quadro só: a poligonal se move como numa prancha comum — o deslocamento entra no centro do quadro (mapa-chave junto)
+    if(tiles.length === 1){ tiles[0].cx -= PAN.x*esc/1000; tiles[0].cy += PAN.y*esc/1000; }
     return { esc:esc, tiles:tiles, wm:wm, hm:hm };
   }
   // enquadramento da prancha: o quadro dela, nas pranchas de mapa; nas demais, o contorno inteiro
   function enquadrarPg(pg){
     var pm = planoMapa();
-    if(pm && pm.tiles) return enquadrar({ escala:pm.esc, centro:(pg && pg.mapa) ? pg.centro : null });
+    if(pm && pm.tiles) return enquadrar({ escala:pm.esc, centro:(pg && pg.mapa) ? pg.centro : null, semPan:true });   // um quadro só: o PAN já está no centro do quadro (planoMapa)
     return enquadrar({ escala:OPC.escala });
   }
   // a prancha mostrada no quadro/JPG: a escolhida, se for de mapa; senão a primeira
@@ -39488,7 +39524,7 @@ function AV_gerarDescSituacao(){
          o mapa-chave encolhe (até CHAVE_MIN) e, se ainda faltar, as linhas apertam (ALT_LIN_APERTO) para caberem
          nas pranchas de quadro. */
       var M = pm.tiles.length, fp = [];
-      for(var i = 0; i < M; i++) fp.push({ n:i + 1, total:0, mapa:true, k:i, kTotal:M, centro:[pm.tiles[i].cx, pm.tiles[i].cy], tiles:pm.tiles, esc:pm.esc, wm:pm.wm, hm:pm.hm, de:0, ate:0, fmt:base });
+      for(var i = 0; i < M; i++) fp.push({ n:i + 1, rid:pm.tiles[i].id, total:0, mapa:true, k:i, kTotal:M, centro:[pm.tiles[i].cx, pm.tiles[i].cy], tiles:pm.tiles, esc:pm.esc, wm:pm.wm, hm:pm.hm, de:0, ate:0, fmt:base });
       var capQ = function(h, am){ return fp.reduce(function(s, p){ return s + capSobChave(p, h, am); }, 0); };
       var hCh = chaveHmax(), aMin = null, sobra = total - capQ(hCh), capC = capContinuacao(fmtFolha(M + 1)).cap;
       if(sobra > 0 && sobra <= Math.max(12, capC*.2)){
@@ -39569,7 +39605,7 @@ function AV_gerarDescSituacao(){
   function desenharFolha(P, T, op, pg){
     var T0 = Object.assign({}, TAM);
     LEG_USO = {};                                                            // zera o registro do que esta folha desenhou
-    ROT_ESC = (geralAtivo() ? "g" : "a" + ST.area) + "#" + ((pg && pg.n) || 1);   // posição dos rótulos é de cada prancha
+    ROT_ESC = (geralAtivo() ? "g" : "a" + ST.area) + "#" + ((pg && (pg.rid || pg.n)) || 1);   // posição dos rótulos é de cada prancha (quadro de área dividida: pelo id do quadro, que não muda com a ordem das folhas)
     Object.keys(EST_TXT).forEach(function(k){
       var prop = EST_TXT[k], m = EST(k).tam;
       if(TAM[prop] != null && isFinite(m) && m > 0) TAM[prop] = TAM[prop]*m/100;
@@ -40948,7 +40984,7 @@ function AV_gerarDescSituacao(){
     document.addEventListener("click", function(ev){
       var t = ev.target; if(t && t.closest && t.closest("[data-opc-dxf]")){ dxfEscolher(); return; }
       if(!t || !t.getAttribute || !t.hasAttribute("data-opc-pan")) return;
-      PAN.x = 0; PAN.y = 0; CACHE_SAT.chave = ""; agendarPreview(30);
+      PAN.x = 0; PAN.y = 0; panGravar(); CACHE_SAT.chave = ""; agendarPreview(30);
     });
   }
 
@@ -40971,7 +41007,7 @@ function AV_gerarDescSituacao(){
       PAN.y = py0 + (ev.clientY - y0)*mmPorPx;
       agendarPreview(180);
     });
-    window.addEventListener("mouseup", function(){ if(ativo){ ativo = false; cv.style.cursor = ""; CACHE_SAT.chave = ""; agendarPreview(60); } });
+    window.addEventListener("mouseup", function(){ if(ativo){ ativo = false; cv.style.cursor = ""; panGravar(); CACHE_SAT.chave = ""; agendarPreview(60); } });
     cv.addEventListener("auxclick", function(ev){ if(ev.button === 1) ev.preventDefault(); });
   }
   function chaveSat(T){ return [T.esc, T.cx.toFixed(1), T.cy.toFixed(1)].join("|"); }
@@ -41048,6 +41084,7 @@ function AV_gerarDescSituacao(){
   // desenha a folha num canvas (tela); devolve quando terminar
   async function pintarNoCanvas(cv, larguraCss, aviso, dpiMapa, cancelado){
     await figLivre();
+    await prepararP1();                                          // 07/12/2026: eixo/KM e P01 antes do plano das folhas
     aplicarFormato(OPC.formato);
     var plano = planoFolhas();
     if(OPC.folha >= plano.length) OPC.folha = 0;
@@ -41127,14 +41164,14 @@ function AV_gerarDescSituacao(){
         var rot = "ÁREA " + numArea(ordem[k]);   // a mesma numeração desenhada na planta (e no memorial)
         ST.geral = false; ST.area = ordem[k];
         if(ordem[k] !== est0.area){ ST.inicio = 0; ST.inverter = false; } else { ST.inicio = est0.inicio; ST.inverter = est0.inverter; }
-        G = null; PAN.x = 0; PAN.y = 0; CACHE_SAT.chave = ""; OPC.folha = 0;
+        G = null; panCarregar(); CACHE_SAT.chave = ""; OPC.folha = 0;
         analisar(); OPC.escala = escLer();
         var oo = Object.assign({}, o, { _dentro:true, aviso:function(t){ if(o.aviso) o.aviso(rot + " (" + (k + 1) + "/" + ordem.length + "): " + t); } });
         out.push({ rot:rot, url:await window.MDP_imagemQuadro(oo) });
       }
     } finally {
       ST.geral = est0.geral; ST.area = est0.area; ST.inicio = est0.inicio; ST.inverter = est0.inverter;
-      G = null; PAN.x = 0; PAN.y = 0; CACHE_SAT.chave = ""; OPC.folha = est0.folha;
+      G = null; panCarregar(); CACHE_SAT.chave = ""; OPC.folha = est0.folha;
       try{ analisar(); OPC.escala = escLer(); } finally { figFim(); }
       sincronizarBarras(); renderTudo(); agendarPreview(60);
     }
@@ -41170,6 +41207,7 @@ function AV_gerarDescSituacao(){
   // pinta SÓ o quadro do mapa: desenha a folha deslocada, o resto cai fora do canvas
   async function pintarQuadroNoCanvas(cv, larguraCss, dpiMapa, aviso, cancelado, sobre){
     await figLivre();
+    await prepararP1();                                          // 07/12/2026: eixo/KM e P01 antes do plano das folhas
     aplicarFormato(OPC.formato);
     var pgQ = pgDoQuadro(), T = enquadrarPg(pgQ);
     var dpr = Math.min(2, window.devicePixelRatio || 1), s = (larguraCss/MAPA.w)*dpr;
@@ -42115,6 +42153,11 @@ function AV_gerarDescSituacao(){
     if(!window.jspdf){ alert("Biblioteca de PDF ainda carregando."); return; }
     var load = $("mdp_comp_load"); var aviso = function(t){ if(load){ load.textContent = t; load.style.display = "block"; } };
     aviso("gerando o PDF…");
+    /* 07/12/2026 (Fernando, CTD 013-CP SPS-07): o plano das folhas era feito ANTES de o eixo/KM da área chegar (preparar() é que
+       carrega). Na 1ª passada de cada área — a versão COM ORTOFOTO — a área dividida saía em quadros de outra direção (sem o KM),
+       com outra ordem, e os nomes movidos à mão (guardados por quadro) não valiam; a versão sem ortofoto, feita depois, já saía
+       como a Mesa. Agora o contexto e o P01 ficam prontos antes do plano: as duas versões saem com os mesmos quadros. */
+    await prepararP1();
     aplicarFormato(OPC.formato);
     var plano = planoFolhas();
     var T = enquadrarPg(plano[0]);
@@ -42663,6 +42706,7 @@ function AV_gerarDescSituacao(){
       var D = dxfDoc();
       // as pranchas de UMA visão (a que está em ST) entram no documento D; prefixo = nome da visão na aba do CAD
       var folhasDaVisao = async function(prefixo){
+        await prepararP1();                                  // 07/12/2026: eixo/KM e P01 antes do plano (mesmos quadros do PDF e da Mesa)
         aplicarFormato(OPC.formato);
         var plano = planoFolhas(), sobre = { satelite:false, ortofoto:false };
         var T0 = enquadrarPg(plano[0]);
@@ -42865,6 +42909,7 @@ function AV_gerarDescSituacao(){
     try{
       if(typeof window.GPKG_escrever !== "function") throw new Error("o gravador de GeoPackage não carregou (recarregue a página)");
       aviso("montando o GeoPackage…");
+      await prepararP1();                                    // 07/12/2026: mesmos quadros do PDF e da Mesa
       aplicarFormato(OPC.formato);
       var plano = planoFolhas(), sobre = { satelite:false, ortofoto:false }, mg = 15;
       var T0 = enquadrarPg(plano[0]), Ts = [], ext = [Infinity, Infinity, -Infinity, -Infinity];
@@ -43398,12 +43443,12 @@ function AV_gerarDescSituacao(){
   }
   window.MDP_usarArea = function(i){
     ST.area = i|0; ST.inicio = 0; ST.inverter = false; ST.geral = false;
-    G = null; PAN.x = 0; PAN.y = 0; CACHE_SAT.chave = ""; OPC.folha = 0;
+    G = null; panCarregar(); CACHE_SAT.chave = ""; OPC.folha = 0;
     analisar(); OPC.escala = escLer(); sincronizarBarras(); renderTudo(); agendarPreview(60);
   };
   window.MDP_usarGeral = function(){
     if(ANEIS.length < 2) return;
-    ST.geral = true; PAN.x = 0; PAN.y = 0; CACHE_SAT.chave = ""; OPC.folha = 0;
+    ST.geral = true; panCarregar(); CACHE_SAT.chave = ""; OPC.folha = 0;
     OPC.escala = escLer(); sincronizarBarras(); renderTudo(); agendarPreview(60);
   };
   // PDF da planta geral + um de cada área (cada um na sua escala), um arquivo por perímetro
@@ -43446,7 +43491,7 @@ function AV_gerarDescSituacao(){
         if(!m.atual){
           ST.geral = m.g;
           if(!m.g){ ST.area = m.i; if(m.i === est0.area){ ST.inicio = est0.ini; ST.inverter = est0.inv; } else { ST.inicio = 0; ST.inverter = false; } }
-          G = null; PAN.x = 0; PAN.y = 0; CACHE_SAT.chave = ""; OPC.folha = 0; analisar(); OPC.escala = escLer();
+          G = null; panCarregar(); CACHE_SAT.chave = ""; OPC.folha = 0; analisar(); OPC.escala = escLer();
         }
         for(var v = 0; v < vars.length; v++){
           aviso("PDF das pranchas… " + (multi ? (ST.geral ? "planta geral" : ("Área " + numArea(ST.area))) + " — " : "") + vars[v].rot);
@@ -43456,7 +43501,7 @@ function AV_gerarDescSituacao(){
       }
     } finally {
       if(multi){
-        ST.geral = est0.geral; ST.area = est0.area; ST.inicio = est0.ini; ST.inverter = est0.inv; G = null; PAN.x = 0; PAN.y = 0; CACHE_SAT.chave = "";
+        ST.geral = est0.geral; ST.area = est0.area; ST.inicio = est0.ini; ST.inverter = est0.inv; G = null; panCarregar(); CACHE_SAT.chave = "";
         try{ analisar(); OPC.escala = escLer(); sincronizarBarras(); renderTudo(); agendarPreview(60); }catch(e){}
       }
     }
@@ -43478,7 +43523,7 @@ function AV_gerarDescSituacao(){
     if(ex.formato && FORMATOS[ex.formato]) OPC.formato = ex.formato;
     OPC.escala = escLer();
     aplicarFormato(OPC.formato);
-    analisar(); OPC.escala = escLer(); renderCampos(); renderTudo(); sincronizarBarras(); agendarPreview(250);
+    analisar(); panCarregar(); OPC.escala = escLer(); renderCampos(); renderTudo(); sincronizarBarras(); agendarPreview(250);
   };
 
   /* ---- tabela de confrontação para o DRL (vetorial no PDF, tabela no Word) ---- */
@@ -43709,7 +43754,7 @@ function AV_gerarDescSituacao(){
       if(ex.formato && FORMATOS[ex.formato]) OPC.formato = ex.formato;
       OPC.escala = escLer();
       aplicarFormato(OPC.formato);
-      CACHE_SAT.chave = ""; analisar(); renderTabela(); renderMemorial(); renderCampos(); sincronizarBarras(); v2Trilha();
+      CACHE_SAT.chave = ""; analisar(); panCarregar(); renderTabela(); renderMemorial(); renderCampos(); sincronizarBarras(); v2Trilha();
       if(compAberto()){ compCotasLista(); compPintar(); } else agendarPreview(80);
     } finally { V2.aplicando = false; V2.snapT = Date.now(); }
   }
@@ -44247,11 +44292,11 @@ function AV_gerarDescSituacao(){
     PAN.x = 0; PAN.y = 0;
     var T0 = enquadrarPg(pgDoQuadro()), k = T0.mmPorM, xc = MAPA.x + MAPA.w/2, yc = MAPA.y + MAPA.h/2;
     var cxN = z.E - (z.ancora[0] - xc)/k, cyN = z.N + (z.ancora[1] - yc)/k;
-    PAN.x = (T0.cx - cxN)*k; PAN.y = (cyN - T0.cy)*k;
+    PAN.x = (T0.cx - cxN)*k; PAN.y = (cyN - T0.cy)*k; panGravar();
     v2LimparTransf(); sincronizarBarras(); CACHE_SAT.chave = ""; compPintar();
   }
   function v2Encaixar(){
-    v2Antes(); OPC.escala = 0; gravarEscala(0); PAN.x = 0; PAN.y = 0; v2LimparTransf(); sincronizarBarras(); CACHE_SAT.chave = ""; compPintar();
+    v2Antes(); OPC.escala = 0; gravarEscala(0); PAN.x = 0; PAN.y = 0; panGravar(); v2LimparTransf(); sincronizarBarras(); CACHE_SAT.chave = ""; compPintar();
   }
   /* ---- navegação do desenho (13/11/2026, Fernando): Mover (pan com o botão esquerdo), − / +, Ajustar e a ESCALA numa lista
      rolável (são muitas: até 1:15.000 na planta geral). A roda pressionada continua movendo e a roda girando continua dando zoom. */
@@ -44264,7 +44309,7 @@ function AV_gerarDescSituacao(){
   function v2EscalaPara(e){
     V2.zoomPend = null; v2LimparTransf(); v2Antes();
     e = escUso(+e || 0); OPC.escala = e; gravarEscala(e);
-    if(!e){ PAN.x = 0; PAN.y = 0; }
+    if(!e){ PAN.x = 0; PAN.y = 0; panGravar(); }
     sincronizarBarras(); CACHE_SAT.chave = ""; compPintar();
   }
   function v2NavLista(abrir){
@@ -44290,6 +44335,47 @@ function AV_gerarDescSituacao(){
     if(!vis){ v2NavLista(false); return; }
     var bm = nav.querySelector('[data-nav="mao"]'); bm.classList.toggle("on", !!V2.mao); bm.setAttribute("aria-pressed", V2.mao ? "true" : "false");
     nav.querySelector('[data-nav="esc"]').innerHTML = '1:' + T.esc.toLocaleString("pt-BR") + (escUso(OPC.escala) ? '' : ' <small>auto</small>') + ' <span aria-hidden="true">▾</span>';
+  }
+  /* 07/12/2026 (Fernando, CTD 013-CP): as janelas flutuantes da Mesa — navegação/escala (Mover, − 1:2.000 +, Ajustar) e a doca de
+     ferramentas — ficavam fixas sobre o desenho e tapavam setas de cerca e nomes. Agora se arrastam pela alça ⠿ para qualquer
+     ponto da área de trabalho; a posição fica lembrada nesta máquina e o duplo clique na alça devolve ao lugar de sempre. */
+  function mesaArrastavel(el, chave){
+    if(!el || el.__mzArr) return; el.__mzArr = true; el.classList.add("mz-arrastavel");
+    var alca = document.createElement("span"); alca.className = "mz-alca"; alca.textContent = "⠿";
+    alca.title = "Arraste para mover esta barra (duplo clique: volta ao lugar)"; alca.setAttribute("aria-hidden", "true");
+    el.insertBefore(alca, el.firstChild);
+    var K = "mdp_pos_" + chave;
+    function pai(){ return el.offsetParent || el.parentNode; }
+    function por(x, y){
+      var p = pai(); if(!p) return;
+      x = Math.max(0, Math.min(p.clientWidth - el.offsetWidth, x)); y = Math.max(0, Math.min(p.clientHeight - el.offsetHeight, y));
+      el.style.left = Math.round(x) + "px"; el.style.top = Math.round(y) + "px"; el.style.right = "auto"; el.style.bottom = "auto"; el.style.transform = "none";
+    }
+    function solto(){ ["left", "top", "right", "bottom", "transform"].forEach(function(k){ el.style[k] = ""; }); }
+    function ondeEsta(){ var p = pai(), r = el.getBoundingClientRect(), rp = p.getBoundingClientRect(); return [r.left - rp.left - p.clientLeft, r.top - rp.top - p.clientTop]; }
+    function lembrar(){
+      try{
+        var s = JSON.parse(localStorage.getItem(K) || "null"); if(!Array.isArray(s)) return;
+        if(el.offsetWidth) por(s[0], s[1]);
+        else { el.style.left = s[0] + "px"; el.style.top = s[1] + "px"; el.style.right = "auto"; el.style.bottom = "auto"; el.style.transform = "none"; }   // escondida (vista Prancha): só aplica
+      }catch(e){}
+    }
+    requestAnimationFrame(lembrar);
+    window.addEventListener("resize", function(){ if(el.style.left) por(parseFloat(el.style.left) || 0, parseFloat(el.style.top) || 0); });
+    alca.addEventListener("mousedown", function(ev){
+      if(ev.button !== 0) return;
+      ev.preventDefault(); ev.stopPropagation();
+      var x0 = ev.clientX, y0 = ev.clientY, o = ondeEsta();
+      function mv(e){ por(o[0] + e.clientX - x0, o[1] + e.clientY - y0); }
+      function up(){
+        window.removeEventListener("mousemove", mv, true); window.removeEventListener("mouseup", up, true); el.classList.remove("mz-movendo");
+        try{ localStorage.setItem(K, JSON.stringify([parseFloat(el.style.left) || 0, parseFloat(el.style.top) || 0])); }catch(e){}
+      }
+      el.classList.add("mz-movendo"); window.addEventListener("mousemove", mv, true); window.addEventListener("mouseup", up, true);
+    });
+    alca.addEventListener("click", function(ev){ ev.stopPropagation(); });
+    alca.addEventListener("dblclick", function(ev){ ev.stopPropagation(); solto(); try{ localStorage.removeItem(K); }catch(e){} });
+    return { lembrar:lembrar };
   }
   function v2NavCriar(esq){
     if($("v2_nav")) return;
@@ -44328,12 +44414,13 @@ function AV_gerarDescSituacao(){
     });
     document.addEventListener("mousedown", function(ev){ if(!nav.contains(ev.target)) v2NavLista(false); });
     esq.appendChild(nav);
+    mesaArrastavel(nav, "nav");                               // 07/12/2026: a janela da escala se arrasta pela alça ⠿
   }
   function v2CentrarEm(q, esc1){
-    var pm = planoMapa(); if(pm && pm.tiles) return;
+    var pm = planoMapa(); if(pm && pm.tiles && pm.tiles.length > 1) return;
     if(esc1){ OPC.escala = esc1; gravarEscala(esc1); }
     PAN.x = 0; PAN.y = 0; var T0 = enquadrarPg(pgDoQuadro()), k = T0.mmPorM;
-    PAN.x = (T0.cx - q.E)*k; PAN.y = (q.N - T0.cy)*k;
+    PAN.x = (T0.cx - q.E)*k; PAN.y = (q.N - T0.cy)*k; panGravar();
     CACHE_SAT.chave = ""; compPintar();
   }
   function v2Cliques(ev){
@@ -44441,7 +44528,8 @@ function AV_gerarDescSituacao(){
     pal.addEventListener("mousedown", function(ev){
       if(COMP.vista === "folha" || !COMP.T) return;
       if(ev.button === 1 || (ev.button === 0 && V2.mao && !ev.shiftKey && !COMP.cota && !COMP.leader)){   // 13/11/2026: com "Mover" ligado, o botão esquerdo também move
-        var pm0 = planoMapa(); if(pm0 && pm0.tiles){ if(ev.button === 0) v2Toast("área extensa em várias pranchas: escolha o quadro no seletor de prancha"); return; }
+        var pm0 = planoMapa(); if(pm0 && pm0.tiles && pm0.tiles.length > 1){   // 07/12/2026: com UM quadro só a poligonal se move como numa prancha comum
+          if(ev.button === 0) v2Toast("área extensa em várias pranchas: escolha o quadro no seletor de prancha"); return; }
         ev.preventDefault();                                     // sem a rolagem automática do navegador
         var cv = $("mdp_comp_cv"), r = cv.getBoundingClientRect();
         V2.drag = { x:ev.clientX, y:ev.clientY, moved:false, px:PAN.x, py:PAN.y, mmPx:MAPA.w/(r.width || 1), meio:true };
@@ -44467,7 +44555,7 @@ function AV_gerarDescSituacao(){
       if(k && ev.button === 0 && Math.hypot(ev.clientX - k.x, ev.clientY - k.y) <= 4 && ev.target && pal.contains(ev.target) && !COMP.arr) v2Cliques(ev);
       var d = V2.drag; if(!d) return; V2.drag = null; pal.classList.remove("v2-arrastando");
       if(d.moved){
-        PAN.x = d.px + (ev.clientX - d.x)*d.mmPx; PAN.y = d.py + (ev.clientY - d.y)*d.mmPx;
+        PAN.x = d.px + (ev.clientX - d.x)*d.mmPx; PAN.y = d.py + (ev.clientY - d.y)*d.mmPx; panGravar();   // 07/12/2026: a posição fica no cadastro
         v2LimparTransf(); CACHE_SAT.chave = ""; compPintar();
       }
     });
@@ -44850,6 +44938,7 @@ function AV_gerarDescSituacao(){
     var pan = top.querySelector("[data-opc-pan]"); if(pan){ pan.style.margin = "0"; doca.appendChild(pan); }
     ["v2_bt_viz", "v2_bt_sug", "v2_bt_pal"].forEach(function(id){ var e = $(id); if(e) doca.appendChild(e); });
     esq.appendChild(doca);
+    mesaArrastavel(doca, "doca");                             // 07/12/2026: a doca também
     var btab = $("v2_bt_tab"); if(btab) btab.style.display = "none";          // o trilho faz o papel do "Tabela"
     // 4. título + chave Desenho / Prancha
     var tit = top.querySelector("b"); if(tit) tit.textContent = "Mesa de Desenho";
@@ -64868,6 +64957,12 @@ window.MG_motion={abertura:abertura,cadastro:cadastro,fichas:fichas};
 #panel-desp1-planta .mz-doca{ position:absolute; left:50%; bottom:14px; transform:translateX(-50%); z-index:7; display:flex; align-items:center; gap:4px; padding:6px;
   border-radius:14px; background:rgba(12,30,36,.94); border:1px solid #23515b; box-shadow:0 16px 36px rgba(0,0,0,.45); }
 #panel-desp1-planta .mz-doca .mdp-mini{ min-height:36px; }
+/* 07/12/2026 — barras flutuantes da Mesa arrastáveis pela alça ⠿ (js/110 mesaArrastavel) */
+#panel-desp1-planta .mz-alca{ display:inline-flex; align-items:center; justify-content:center; align-self:stretch; min-width:16px; padding:0 3px; margin-right:2px;
+  border-radius:6px; color:#7f9fa8; font-size:15px; line-height:1; cursor:grab; user-select:none; }
+#panel-desp1-planta .mz-alca:hover{ background:#19434f; color:#dff0f3; }
+#panel-desp1-planta .mz-movendo{ opacity:.88; box-shadow:0 18px 40px rgba(0,0,0,.55); }
+#panel-desp1-planta .mz-movendo, #panel-desp1-planta .mz-movendo .mz-alca{ cursor:grabbing; }
 #panel-desp1-planta .mz-doca-sep{ width:1px; height:24px; background:#23515b; margin:0 4px; }
 #panel-desp1-planta .mz-modo{ position:relative; display:inline-flex; padding:3px; border-radius:999px; background:#06161a; border:1px solid #1f3b43; margin:0 6px; }
 #panel-desp1-planta .mz-modo button{ min-height:30px; padding:0 16px; border:0; border-radius:999px; background:none; color:#93aeb5; font:600 12.5px "Segoe UI",sans-serif; cursor:pointer; transition:background .2s, color .2s; }
@@ -78916,7 +79011,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.07-1';
+window.APP_VERSAO = '2026.12.07-2';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.04-1';
