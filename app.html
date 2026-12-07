@@ -8469,7 +8469,7 @@ RGV - Relatório Genérico de Valores - FIOL - Lote-5F - 4ª Revisão (SEI/MT n�
        Os quadros são montados por js/105 (BNF_sgpdQuadros) a partir dos itens 12/13 da Técnica e do "▸ SGPD" de cada linha. -->
   <h2 class="vsec acc" onclick="FV_toggleSec(this)"><span>Benfeitorias não reprodutivas (laudo SGPD)</span><span class="acc-chevron">▾</span></h2>
   <div class="vcard">
-    <p class="av-sg-nota">Como o SGPD mostra a aba, com as contas já feitas. Vem das benfeitorias da aba Técnica (item 13); cada linha se ajusta no "▸ SGPD" dela. Clique numa célula para copiar o valor.</p>
+    <p class="av-sg-nota">Vem das benfeitorias da aba Técnica (item 13). Cada linha se ajusta no "▸ SGPD" dela, aqui embaixo ou na Técnica (é o mesmo dado). Depois, o quadro como o SGPD mostra a aba, com as contas já feitas: clique numa célula para copiar o valor.</p>
     <div id="av_sg_bnr_quadros" class="sgq-box"></div>
     <div class="vfield grow"><label for="av_sg_bnr_info">Informações complementares sobre as benfeitorias não reprodutivas <span class="hint-auto"> limite não visto no SGPD; 1500 como nas reprodutivas</span></label>
       <textarea id="av_sg_bnr_info" rows="3" maxlength="1500"></textarea></div>
@@ -8477,7 +8477,7 @@ RGV - Relatório Genérico de Valores - FIOL - Lote-5F - 4ª Revisão (SEI/MT n�
 
   <h2 class="vsec acc" onclick="FV_toggleSec(this)"><span>Benfeitorias reprodutivas (laudo SGPD)</span><span class="acc-chevron">▾</span></h2>
   <div class="vcard">
-    <p class="av-sg-nota">Vem do item 12 da aba Técnica; a seção (VB3 sem / VB4 com exploração econômica) se escolhe no "▸ SGPD" de cada linha. Clique numa célula para copiar o valor.</p>
+    <p class="av-sg-nota">Vem do item 12 da aba Técnica. A seção (VB3 sem / VB4 com exploração econômica) se escolhe no "▸ SGPD" de cada linha, aqui embaixo ou na Técnica (é o mesmo dado). No quadro, clique numa célula para copiar o valor.</p>
     <div id="av_sg_br_quadros" class="sgq-box"></div>
     <div class="vfield grow"><label for="av_sg_br_info">Informações complementares referentes ao cálculo do valor das benfeitorias reprodutivas <span class="hint-auto"> até 1500 caracteres</span></label>
       <textarea id="av_sg_br_info" rows="3" maxlength="1500"></textarea></div>
@@ -23627,8 +23627,58 @@ function AV_gerarDescSituacao(){
         h += sgqTabela("VB4 — reprodutivas com exploração econômica", COL_R, qr.vb4, qr.tot.vb4);
         rp.innerHTML = h + sgqResumo(qr, ["vb3","vb4"], "12", qr.tot.vb3 + qr.tot.vb4);
       }
+      espelhoSgpd();
     }, 120);
   };
+  /* 07/12/2026 (Fernando): DESP 3 › Avaliação FTN › abas de benfeitorias: uma linha por benfeitoria da Técnica com o MESMO "▸ SGPD"
+     (contas de custo). Grava em tr.dataset.sg da linha da Técnica; nada novo no cadastro. Fica dentro do #av_sg (data-sem-doc):
+     não sai em PDF nem Word. Linhas já desenhadas não são refeitas (quem está digitando não perde o foco). */
+  const ESP_G = [["av_sg_bnr_esp", "av_sg_bnr_quadros", ["131","132"], "13", "não reprodutivas"], ["av_sg_br_esp", "av_sg_br_quadros", ["121","122","123","124"], "12", "reprodutivas"]];
+  const ESP_ROT = { "121":"12.1", "122":"12.2", "123":"12.3", "124":"12.4", "131":"13.1 Principal", "132":"13.2 Acessória" };
+  function espelhoSgpd(){
+    ESP_G.forEach(function(e){
+      const q = document.getElementById(e[1]); if(!q) return;
+      let host = document.getElementById(e[0]);
+      if(!host){
+        host = document.createElement("div"); host.id = e[0]; host.className = "bnf-esp";
+        host.innerHTML = '<div class="bnf-esp-tit">Benfeitorias ' + e[4] + ' da Técnica — custos no SGPD <span class="org-marca espelho" title="O mesmo painel do item ' + e[3] +
+          ' da aba Técnica (DESP 1): o que se preenche aqui aparece lá e vice-versa">mesmo dado da aba Técnica</span></div>' +
+          '<div class="bnf-esp-vazio">Nenhuma benfeitoria lançada no item ' + e[3] + ' da aba Técnica (DESP 1).</div><div class="bnf-esp-lista"></div>';
+        q.parentNode.insertBefore(host, q);
+      }
+      const lista = host.querySelector(".bnf-esp-lista"), linhas = [];
+      e[2].forEach(function(g){ document.querySelectorAll('.bnf-tab[data-grupo="' + g + '"] tbody tr.bnf-lin').forEach(function(tr){ linhas.push([tr, g]); }); });
+      [...lista.children].forEach(function(it){ if(!linhas.some(function(l){ return l[0] === it._tr; })){ if(it._tr && it._tr._sgEsp === it._sg){ it._tr._sgEsp = null; it._tr._sgEspTg = null; } it.remove(); } });
+      linhas.forEach(function(l, i){
+        const tr = l[0];
+        let it = [...lista.children].find(function(x){ return x._tr === tr; });
+        if(!it) it = novoItemEsp(tr);
+        if(lista.children[i] !== it) lista.insertBefore(it, lista.children[i] || null);
+        const disc = String(tr.querySelector(".bnf-disc")?.value || "").split(/\r?\n/)[0].trim() || "(sem discriminação)";
+        const q2 = tr.querySelector(".bnf-qtd")?.value || "—", un = tr.querySelector(".bnf-unid")?.value || "", vu = tr.querySelector(".bnf-vu")?.value || "—";
+        it.querySelector(".bnf-esp-g").textContent = ESP_ROT[l[1]] || l[1];
+        it.querySelector(".bnf-esp-nome").textContent = disc; it.querySelector(".bnf-esp-nome").title = disc;
+        it.querySelector(".bnf-esp-q").textContent = q2 + (un ? " " + un : "") + " × R$ " + vu;
+        it.querySelector(".bnf-esp-v").textContent = tr.querySelector(".bnf-vtotal")?.textContent || "";
+      });
+      host.classList.toggle("vazio", !linhas.length);
+    });
+  }
+  function novoItemEsp(tr){
+    const it = document.createElement("div"); it.className = "bnf-esp-it";
+    it.innerHTML = '<div class="bnf-esp-cab"><span class="bnf-esp-g"></span><span class="bnf-esp-nome"></span><span class="bnf-esp-q"></span><b class="bnf-esp-v"></b>' +
+      '<button type="button" class="bnf-sg-tg">▸ SGPD</button></div><div class="bnf-esp-sg" hidden><div class="bnf-sg"></div></div>';
+    it._tr = tr; it._sg = it.querySelector(".bnf-esp-sg");
+    tr._sgEsp = it._sg; tr._sgEspTg = it.querySelector(".bnf-sg-tg");
+    tr._sgEspTg.addEventListener("click", function(){
+      if(tr._sgEsp !== it._sg){ tr._sgEsp = it._sg; tr._sgEspTg = this; }
+      it._sg.hidden = !it._sg.hidden;
+      if(!it._sg.hidden) montarSg(tr, grupoDe(tr), it._sg.querySelector(".bnf-sg")); else marcaPendente(tr, sgFinal(tr, grupoDe(tr)));
+    });
+    ligarCaixa(it._sg, tr);
+    marcaPendente(tr, sgFinal(tr, grupoDe(tr)));
+    return it;
+  }
   // linha final: total no SGPD × total do item no app, e quantos erros faltam corrigir nos "▸ SGPD"
   function sgqResumo(q, chaves, item, totSgpd){
     const appTxt = document.getElementById("bnf_tot_" + item)?.textContent || "", app = brnum(appTxt.replace(/^R\$\s*/, ""));
@@ -23638,7 +23688,7 @@ function AV_gerarDescSituacao(){
       (dif ? ' (diferente: confira método, coeficiente, B.D.I ou linhas excluídas)' : '') + '</span>' +
       (q.repetidos.length ? '<span class="sgq-dif">⚠ nome repetido (o SGPD não aceita): ' + esc(q.repetidos.map(function(n){ return n.length > 40 ? n.slice(0, 40) + "…" : n; }).join("; ")) +
         '. Junte as linhas iguais ou diferencie o nome no "▸ SGPD".</span>' : '') +
-      (q.erros ? '<span class="sgq-dif">⚠ ' + q.erros + ' erro(s) a corrigir nos painéis "▸ SGPD" das linhas (aba Técnica)</span>' : '') + '</div>';
+      (q.erros ? '<span class="sgq-dif">⚠ ' + q.erros + ' erro(s) a corrigir nos painéis "▸ SGPD" das linhas (acima ou na aba Técnica)</span>' : '') + '</div>';
   }
   document.addEventListener("click", function(ev){
     const c = ev.target && ev.target.closest && ev.target.closest(".sgq-c");
@@ -23689,9 +23739,19 @@ function AV_gerarDescSituacao(){
         '<select data-k="ano">'+SG.ANOS.map(function(o){ return '<option'+(o === s.ano ? ' selected' : '')+'>'+o+'</option>'; }).join("")+'</select></span></label>';
   }
   function situacao(s){ return campoSel("situacao", "Situação", SG.SITUACOES, s.situacao, false).replace("bnf-sg-f", "bnf-sg-f bnf-sg-media") + campoChk("excluir", "Excluir do valor final do laudo?", s.excluir); }
-  function montarSg(tr, grupo){
-    const s = sgFinal(tr, grupo), box = tr.nextElementSibling && tr.nextElementSibling.querySelector(".bnf-sg");
-    if(!box) return;
+  /* 07/12/2026 (Fernando): o "▸ SGPD" de cada linha abre também na DESP 3 › Avaliação FTN (abas de benfeitorias, js/214).
+     Os dois painéis são vistas do MESMO dado (tr.dataset.sg da linha da Técnica): o que se preenche num aparece no outro. */
+  function caixasSg(tr){
+    const out = [], det = tr.nextElementSibling;
+    if(det && det.classList.contains("bnf-sgrow") && !det.hidden){ const b = det.querySelector(".bnf-sg"); if(b) out.push(b); }
+    const e = tr._sgEsp;
+    if(e && e.isConnected && !e.hidden){ const b = e.querySelector(".bnf-sg"); if(b) out.push(b); }
+    return out;
+  }
+  // box: só esta caixa; sem box: todas as abertas
+  function montarSg(tr, grupo, box){
+    const s = sgFinal(tr, grupo), caixas = box ? [box] : caixasSg(tr);
+    if(!caixas.length){ marcaPendente(tr, s); return; }
     let h = "";
     if(s.tipo === "reprodutiva"){
       h += '<div class="bnf-sg-tit">Benfeitoria reprodutiva (SGPD, aba Benfeitorias Reprodutivas)</div>' +
@@ -23725,8 +23785,39 @@ function AV_gerarDescSituacao(){
         fonteDataBase(s, "Fonte do Projeto Padrão") + campoTxt("coeficiente", "Coeficiente", s.coeficiente, "", { dica:SG_DICA_COEF }) + campoTxt("bdi", "B.D.I (%)", s.bdi) +
         '<div class="bnf-sg-tit">Custo de reedição</div>' + blocoDep(s);
     }
-    box.innerHTML = h + '<div class="bnf-sg-res bnf-sg-larga" aria-live="polite"></div>';
+    caixas.forEach(function(b){ b.innerHTML = h + '<div class="bnf-sg-res bnf-sg-larga" aria-live="polite"></div>'; });
     marcaPendente(tr, s);
+  }
+  /* 07/12/2026 (Fernando): origem do dado em cada campo do "▸ SGPD", como no resto do sistema (js/160): o que vem do RGV e da linha
+     da Técnica fica na caixa cinza com "preenchimento automático"; mexido à mão, "editado" + "↺ usar automático" (volta a acompanhar). */
+  const SG_K_RGV = ["fonte", "outraFonte", "mes", "ano"];
+  function sgAutoValores(tr, tipo){
+    const u = sgLer(tr), a = automaticos(tr, tipo, u.compart), p = padroes(tipo);
+    SG_K_RGV.forEach(function(k){ if(p[k] != null) a[k] = p[k]; });
+    if(tipo === "acessoria") a.compart = automaticos(tr, tipo).compart;
+    return a;
+  }
+  const SG_ORIGEM = { codigo:"código da tabela do RGV", nome:"1ª linha da discriminação (Técnica)", unidade:"unidade da linha (RGV)", areaPrivativa:"quantidade da linha (Técnica)",
+    vuSgpd:"V.U. da linha (RGV) × fator", fonte:"perfil de RGV do cadastro", outraFonte:"perfil de RGV do cadastro", mes:"data-base do RGV", ano:"data-base do RGV",
+    compart:"observação / fator 0,5 da linha", metodo:"fator de depreciação da linha e grau de vulnerabilidade", depreciacao:"fator de depreciação da linha",
+    justificativa:"grau de vulnerabilidade (Relatório Socioeconômico)", conserv:"grau de vulnerabilidade", residual:"grau de vulnerabilidade", vidaUtil:"grau de vulnerabilidade", idade:"grau de vulnerabilidade" };
+  function sgVal(v){ return typeof v === "boolean" ? (v ? "1" : "") : String(v == null ? "" : v).trim(); }
+  function marcarOrigem(box, tr, tipo){
+    const a = sgAutoValores(tr, tipo), u = sgLer(tr);
+    box.querySelectorAll("label.bnf-sg-f").forEach(function(lb){
+      const ks = [...lb.querySelectorAll("[data-k]")].map(function(el){ return el.dataset.k; }).filter(function(k){ return k in a && (typeof a[k] === "boolean" || sgVal(a[k]) !== ""); });
+      let org = lb.querySelector(".bnf-sg-org");
+      if(!ks.length){ lb.classList.remove("bnf-sg-auto", "bnf-sg-man"); if(org) org.remove(); return; }
+      const ed = ks.filter(function(k){ return Object.prototype.hasOwnProperty.call(u, k) && sgVal(u[k]) !== sgVal(a[k]); });
+      const de = ks.map(function(k){ return SG_ORIGEM[k] || "dados da linha"; }).filter(function(x, i, l){ return l.indexOf(x) === i; }).join("; ");
+      if(!org){ org = document.createElement("span"); org.className = "bnf-sg-org"; (lb.querySelector(":scope > span") || lb).appendChild(org); }
+      const html = ed.length ?
+        '<span class="rel-km-selo man" title="Digitado à mão no lugar do automático (' + esc(de) + ')">editado</span>' +
+          '<button type="button" class="bnf-sg-volta" data-volta="' + ed.join(",") + '" title="Descarta o que foi digitado e volta ao valor automático">↺ usar automático</button>' :
+        '<span class="rel-km-selo auto" title="Vem de: ' + esc(de) + '. Pode editar; o campo passa a \'editado\'">preenchimento automático</span>';
+      if(org.innerHTML !== html) org.innerHTML = html;
+      lb.classList.toggle("bnf-sg-auto", !ed.length); lb.classList.toggle("bnf-sg-man", !!ed.length);
+    });
   }
   // linha do app para as contas do SGPD
   function linhaApp(tr){
@@ -23736,8 +23827,8 @@ function AV_gerarDescSituacao(){
   }
   // quadro do resultado (custo de reprodução, depreciação, reedição) e lista de erros/avisos, sem refazer os campos (não tira o foco)
   function atualizaRes(tr, s, r){
-    const det = tr.nextElementSibling, box = det && det.querySelector(".bnf-sg-res");
-    if(!box) return;
+    const caixas = caixasSg(tr);
+    if(!caixas.length) return;
     let h = '<div class="bnf-sg-conta">';
     if(s.tipo === "reprodutiva") h += '<span>Valor total no SGPD <b>' + (isFinite(r.custo) ? "R$ " + sgFmt(r.custo) : "—") + '</b></span>';
     else {
@@ -23748,12 +23839,16 @@ function AV_gerarDescSituacao(){
     h += '</div>';
     if(r.erros.length) h += '<ul class="bnf-sg-erros">' + r.erros.map(function(m){ return '<li>' + esc(m) + '</li>'; }).join("") + '</ul>';
     if(r.notas.length) h += '<ul class="bnf-sg-notas">' + r.notas.map(function(m){ return '<li>' + esc(m) + '</li>'; }).join("") + '</ul>';
-    box.innerHTML = h;
-    const at = det.querySelector("[data-area-total]");
-    if(at) at.value = sgFmt(sgAreaTotal(s));
-    det.querySelectorAll("[data-cont]").forEach(function(em){
-      const k = em.dataset.cont, n = String(s[k] == null ? "" : s[k]).length, max = k === "pavimentos" ? 3 : SG_LIMITES[k];
-      em.textContent = n + "/" + max; em.classList.toggle("exc", n > max);
+    caixas.forEach(function(cx){
+      const res = cx.querySelector(".bnf-sg-res");
+      if(res) res.innerHTML = h;
+      const at = cx.querySelector("[data-area-total]");
+      if(at) at.value = sgFmt(sgAreaTotal(s));
+      cx.querySelectorAll("[data-cont]").forEach(function(em){
+        const k = em.dataset.cont, n = String(s[k] == null ? "" : s[k]).length, max = k === "pavimentos" ? 3 : SG_LIMITES[k];
+        em.textContent = n + "/" + max; em.classList.toggle("exc", n > max);
+      });
+      marcarOrigem(cx, tr, s.tipo);
     });
   }
   // atributos da principal que faltam (o SGPD pede todos no diálogo Adicionar Benfeitoria) + erros de limite e de conta
@@ -23761,11 +23856,14 @@ function AV_gerarDescSituacao(){
     const tg = tr.querySelector(".bnf-sg-tg"); if(!tg) return;
     const falta = s.tipo === "principal" ? ["posicao","padrao","fundacoes","estrutura","fechExt","fechInt","acabExt","acabInt","pisos","forros","esqPortas","esqJanelas","cobEst","cobTelhas"].filter(function(k){ return !s[k]; }).length : 0;
     const l = linhaApp(tr), r = sgResumo(s, l, l.total);
-    const aberto = !tr.nextElementSibling.hidden;
-    tg.textContent = (aberto ? "▾ SGPD" : "▸ SGPD") + (falta ? " · faltam " + falta : "") + (r.erros.length ? " · ⚠ " + r.erros.length : "");
-    tg.title = r.erros.join("\n");
-    tg.classList.toggle("pend", !!(falta || r.erros.length));
-    if(aberto) atualizaRes(tr, s, r);
+    const det = tr.nextElementSibling, esp = tr._sgEsp && tr._sgEsp.isConnected ? tr._sgEsp : null;
+    [[tg, det && !det.hidden], [tr._sgEspTg, esp && !esp.hidden]].forEach(function(p){
+      const b = p[0]; if(!b || !b.isConnected) return;
+      b.textContent = (p[1] ? "▾ SGPD" : "▸ SGPD") + (falta ? " · faltam " + falta : "") + (r.erros.length ? " · ⚠ " + r.erros.length : "");
+      b.title = r.erros.join("\n");
+      b.classList.toggle("pend", !!(falta || r.erros.length));
+    });
+    atualizaRes(tr, s, r);
   }
   function grupoDe(tr){ const t = tr.closest(".bnf-tab"); return t ? t.dataset.grupo : ""; }
   function ligarSg(tr){
@@ -23775,24 +23873,44 @@ function AV_gerarDescSituacao(){
     tr.after(det);
     tr.querySelector(".bnf-sg-tg").addEventListener("click", function(){
       det.hidden = !det.hidden;
-      if(!det.hidden) montarSg(tr, grupoDe(tr)); else marcaPendente(tr, sgFinal(tr, grupoDe(tr)));
+      if(!det.hidden) montarSg(tr, grupoDe(tr), det.querySelector(".bnf-sg")); else marcaPendente(tr, sgFinal(tr, grupoDe(tr)));
+    });
+    ligarCaixa(det, tr);
+  }
+  // eventos de um painel "▸ SGPD" (o da Técnica ou o espelho da DESP 3); grava sempre na linha da Técnica (tr)
+  function ligarCaixa(cont, tr){
+    cont.addEventListener("click", function(ev){
+      const b = ev.target.closest && ev.target.closest(".bnf-sg-volta"); if(!b) return;
+      ev.preventDefault();
+      const o = sgLer(tr);
+      b.dataset.volta.split(",").forEach(function(k){ delete o[k]; });
+      tr.dataset.sg = JSON.stringify(o);
+      montarSg(tr, grupoDe(tr));
+      BNF_recalc();
+      try{ if(window.CAD_marcarSujo && !window.__CAD_RESTAURANDO) window.CAD_marcarSujo(); }catch(e){}
     });
     const mudou = function(ev){
       const el = ev.target, k = el && el.dataset && el.dataset.k; if(!k) return;
+      const box = el.closest(".bnf-sg");
       if(k === "pavimentos" && /\D/.test(el.value)) el.value = el.value.replace(/\D/g, "").slice(0, 3);   // como no SGPD: só dígitos
       if(ev.type === "change" && SG_DECIMAIS.indexOf(k) >= 0 && el.value.trim()){                        // máscara de 2 casas ao sair do campo
         const n = brnum(el.value);
         if(isFinite(n)) el.value = sgFmt(n);
       }
-      const o = sgLer(tr);
-      o[k] = el.type === "checkbox" ? el.checked : el.value;
+      const o = sgLer(tr), v = el.type === "checkbox" ? el.checked : el.value;
+      o[k] = v;
+      const a = sgAutoValores(tr, tipoDe(grupoDe(tr)));                 // digitou o mesmo do automático: continua automático
+      if(k in a && sgVal(a[k]) === sgVal(v)) delete o[k];
       tr.dataset.sg = JSON.stringify(o);
       if(ev.type === "change" && (k === "metodo" || k === "fonte" || k === "fonteArea" || k === "projeto" || k === "compart")) montarSg(tr, grupoDe(tr));   // abre/fecha os campos que dependem
-      else marcaPendente(tr, sgFinal(tr, grupoDe(tr)));
-      window.BNF_sgpdQuadros();
+      else {
+        caixasSg(tr).forEach(function(cx){ if(cx !== box) montarSg(tr, grupoDe(tr), cx); });   // a outra vista (Técnica ↔ DESP 3)
+        marcaPendente(tr, sgFinal(tr, grupoDe(tr)));
+      }
+      BNF_recalc();                                                        // o valor da linha muda com o SGPD (plano de paridade)
       try{ if(window.CAD_marcarSujo && !window.__CAD_RESTAURANDO) window.CAD_marcarSujo(); }catch(e){}
     };
-    det.addEventListener("input", mudou); det.addEventListener("change", mudou);
+    cont.addEventListener("input", mudou); cont.addEventListener("change", mudou);
   }
 
   window.BNF_addLinha = function(grupo, dados){
@@ -23807,7 +23925,7 @@ function AV_gerarDescSituacao(){
       const dest = document.querySelector('.bnf-tab[data-grupo="'+(grupoDe(tr) === "131" ? "132" : "131")+'"] tbody');
       if(!dest) return;
       const det = tr.nextElementSibling; dest.appendChild(tr); dest.appendChild(det);
-      if(!det.hidden) montarSg(tr, grupoDe(tr)); else marcaPendente(tr, sgFinal(tr, grupoDe(tr)));
+      montarSg(tr, grupoDe(tr));
       BNF_recalc();
     });
     const obsTg = tr.querySelector(".bnf-obs-tg"), obsBox = tr.querySelector(".bnf-obs-box"), obsIn = tr.querySelector(".bnf-obs");
@@ -23825,9 +23943,8 @@ function AV_gerarDescSituacao(){
     }
     tr.querySelectorAll("input,textarea").forEach(el=> el.addEventListener("input", function(){
       BNF_recalc();
-      const det = tr.nextElementSibling;                                        // qtd/dep/V.U. mudam os automáticos do SGPD
-      if(!det || /bnf-obs/.test(el.className)) return;
-      if(!det.hidden) montarSg(tr, grupoDe(tr)); else marcaPendente(tr, sgFinal(tr, grupoDe(tr)));
+      if(/bnf-obs/.test(el.className)) return;                                // qtd/dep/V.U. mudam os automáticos do SGPD
+      montarSg(tr, grupoDe(tr));
     }));
     if(dados){
       const set=(cls,v)=>{ const e=tr.querySelector(cls); if(e&&v!=null) e.value=v; };
@@ -74736,7 +74853,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
 .sgc-chip.sgc-falta, .sgc-falta .sgc-chip, .sgc-chip.aud-pend{ background:var(--pend-claro); color:var(--pend-texto); }
 #panel-desp1-campo .cm-st.st-pend{ color:var(--pend-escuro); }
 #mdp_aba_car .car-obs-lista .car-ind.pend,
-#panel-avaliacao .bnf-sg-tg.pend, #panel-desp1-tecnica .bnf-sg-tg.pend,
+#panel-avaliacao .bnf-sg-tg.pend, #panel-desp1-tecnica .bnf-sg-tg.pend, #panel-avaliacao-ftn .bnf-sg-tg.pend,
 .ddx-ctl button.pend:not(.zero){ border-color:var(--pend-fio); background:var(--pend-claro); color:var(--pend-texto); }
 #panel-desp1-rel .rel-grau-conf:has(.rel-grau-info.pendente){ border-left-color:var(--pend); background:var(--pend-claro); }
 
@@ -76422,25 +76539,37 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
 #panel-avaliacao-ftn .ftn-abas-vazio{padding:70px 20px; text-align:center; font-size:14px; color:#5d6b7a;}
 #panel-avaliacao-ftn .ftn-abas-vazio[hidden]{display:none;}
 
-/* aba Terra nua: sumário lateral fixo (altura zero no fluxo; a lista fica presa abaixo da barra) */
-#panel-avaliacao-ftn .ftn-sum{display:none;}
-#panel-avaliacao-ftn.ftn-abas[data-ftn-ativa="g2"] .ftn-sum{display:block; position:sticky; top:calc(var(--ftn-topo, 0px) + 60px); height:0; z-index:5;}
-#panel-avaliacao-ftn.ftn-abas[data-ftn-ativa="g2"] [data-ftn-g="g2"]{margin-left:206px;}
-#panel-avaliacao-ftn .ftn-sum-in{position:absolute; left:0; top:0; width:188px; display:flex; flex-direction:column; gap:2px; padding-right:12px; border-right:1px solid #e6eaef; font-size:12.5px;}
-#panel-avaliacao-ftn .ftn-sum-tit{padding:0 8px 8px; font-size:10.5px; font-weight:700; letter-spacing:.08em; color:#5d6b7a;}
-#panel-avaliacao-ftn .ftn-sum a{padding:7px 8px; border-radius:6px; color:#3b4b5c; text-decoration:none; line-height:1.3;}
-#panel-avaliacao-ftn .ftn-sum a:hover{background:#eef2f6;}
-#panel-avaliacao-ftn .ftn-sum a.ativo{background:#e8eef5; color:#0f2236; font-weight:700;}
-@media (max-width:900px){
-  #panel-avaliacao-ftn.ftn-abas[data-ftn-ativa="g2"] .ftn-sum{display:none;}
-  #panel-avaliacao-ftn.ftn-abas[data-ftn-ativa="g2"] [data-ftn-g="g2"]{margin-left:0;}
-}
-@media print{ #panel-avaliacao-ftn .ftn-abas-barra, #panel-avaliacao-ftn .ftn-sum{display:none !important;} }
+/* 07/12/2026: abas de benfeitorias › uma linha por benfeitoria da Técnica com o mesmo "▸ SGPD" (js/105 espelhoSgpd) */
+#panel-avaliacao-ftn .bnf-esp{margin:0 0 14px; border:1px solid #dce1e8; border-radius:10px; overflow:hidden;}
+#panel-avaliacao-ftn .bnf-esp-tit{display:flex; align-items:center; flex-wrap:wrap; gap:4px; padding:9px 12px; background:#f4f7fa; border-bottom:1px solid #dce1e8; font-size:13px; font-weight:700; color:#0f2236;}
+#panel-avaliacao-ftn .bnf-esp-vazio{display:none; padding:14px 12px; font-size:13px; color:#5d6b7a;}
+#panel-avaliacao-ftn .bnf-esp.vazio .bnf-esp-vazio{display:block;}
+#panel-avaliacao-ftn .bnf-esp-it + .bnf-esp-it{border-top:1px solid #e6eaef;}
+#panel-avaliacao-ftn .bnf-esp-cab{display:grid; grid-template-columns:auto minmax(0, 1fr) auto auto auto; align-items:center; gap:10px; padding:7px 12px; font-size:12.5px; color:#243447;}
+#panel-avaliacao-ftn .bnf-esp-g{padding:1px 7px; border-radius:5px; background:#e8eef5; color:#1b3a5c; font-size:11px; font-weight:700; white-space:nowrap;}
+#panel-avaliacao-ftn .bnf-esp-nome{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+#panel-avaliacao-ftn .bnf-esp-q{color:#5d6b7a; white-space:nowrap; font-variant-numeric:tabular-nums;}
+#panel-avaliacao-ftn .bnf-esp-v{color:#0e3a66; white-space:nowrap; font-variant-numeric:tabular-nums;}
+#panel-avaliacao-ftn .bnf-esp-cab .bnf-sg-tg{margin-top:0; white-space:nowrap;}
+#panel-avaliacao-ftn .bnf-esp-sg{padding:8px 12px 12px; background:#f7fafd; border-top:1px solid #e6eaef;}
+#panel-avaliacao-ftn .bnf-esp-sg[hidden]{display:none;}
+@media (max-width:900px){ #panel-avaliacao-ftn .bnf-esp-cab{grid-template-columns:auto minmax(0, 1fr) auto;} #panel-avaliacao-ftn .bnf-esp-q{display:none;} }
+
+/* 07/12/2026: origem do dado nos campos do "▸ SGPD" (Técnica e DESP 3), como o resto do sistema (js/160):
+   caixa cinza + "preenchimento automático"; mexido à mão: caixa branca com fio âmbar + "editado" e "↺ usar automático" */
+:is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-f.bnf-sg-auto :is(input[type=text], select, textarea){background:#eef1f4 !important; color:#3b4b5c; border-color:#d3dbe4 !important;}
+:is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-f.bnf-sg-man :is(input[type=text], select, textarea){border-color:#e7c27a !important; background:#fff !important;}
+:is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-org{display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px;}
+:is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-org .rel-km-selo{margin-left:4px;}
+:is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-volta{padding:1px 7px; border:1px solid #cbd6e3; border-radius:999px; background:#fff; color:#1b4f86; font-size:10.5px; font-weight:600; cursor:pointer;}
+:is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-volta:hover{background:#e4eef9;}
+
+@media print{ #panel-avaliacao-ftn .ftn-abas-barra, #panel-avaliacao-ftn .bnf-esp{display:none !important;} }
 </style><script>/* DESP 3 › Avaliação FTN em abas de navegador (04/12/2026, Fernando; desenho aprovado no canvas
    "DESP3 · Avaliação FTN — navegação por abas"). Os 12 tópicos da aba viram 5 grupos:
      g1 Aspectos gerais ............ Objetivo e finalidade … Localização (perímetros)   (todos abertos numa página só)
-     g2 Terra nua .................. Terra nua (laudo SGPD) + Avaliação da terra nua    (apresentação igual; sumário lateral fixo)
-     g3 Benfeitorias não reprodutivas (laudo SGPD)
+     g2 Terra nua .................. Terra nua (laudo SGPD) + Avaliação da terra nua    (apresentação igual; sem sumário lateral desde 07/12)
+     g3 Benfeitorias não reprodutivas (laudo SGPD)       (+ "▸ SGPD" de cada linha da Técnica, js/105 BNF_sgpdEspelho)
      g4 Benfeitorias reprodutivas (laudo SGPD)
      g5 Resultado da avaliação (laudo SGPD)
    Nada sai do lugar no DOM: cada h2.vsec e o .vcard dele recebem data-ftn-g; o painel recebe data-ftn-ativa e o css/214
@@ -76467,7 +76596,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
     { id:"g5", rot:"Resultado da avaliação", dica:"Resultado da avaliação (laudo SGPD)", re:/^resultado da avaliacao/ }
   ];
   var st = { ativa:"g1", abertas:GRUPOS.map(function(g){ return g.id; }) };
-  var P = null, barra = null, lista = null, menu = null, vazio = null, sum = null, sumItens = [];
+  var P = null, barra = null, lista = null, menu = null, vazio = null;
 
   function G(id){ return document.getElementById(id); }
   function norm(s){ return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase(); }
@@ -76515,7 +76644,6 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
     vazio.hidden = !!st.ativa;
     var a = lista.querySelector(".ftn-aba.ativa");
     if(a) try{ a.scrollIntoView({ block:"nearest", inline:"nearest" }); }catch(e){}
-    if(st.ativa === "g2") montarSumario();
   }
 
   function ativar(id, rolar){
@@ -76537,51 +76665,12 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
     desenhar();
   }
 
-  /* ---- aba Terra nua: sumário lateral (só o que está visível na tela, na ordem da página) ---- */
-  function rotSub(el){
-    var t = ""; for(var n = el.firstChild; n; n = n.nextSibling){ if(n.nodeType === 3) t += n.textContent; else if(!t.trim()) t += n.textContent; else break; }
-    t = t.replace(/\s+/g, " ").trim(); var k = norm(t);
-    if(/^i\s*—\s*dimensionamento/.test(k)) return "I — Variável CCU";
-    if(/^ii\s*—/.test(k)) return "II — Variável Situação";
-    if(/^iii\s*—/.test(k)) return "III — Nota Agronômica";
-    if(/tabela de nota agronomica/.test(k)) return "Tabela de Nota Agronômica";
-    if(/capacidade de uso.*gleba/.test(k)) return "CCU por gleba";
-    if(/zonas homogeneas/.test(k)) return "Zonas Homogêneas";
-    return t.length > 36 ? t.slice(0, 34) + "…" : t;
-  }
-  function visivel(el){ return !!(el && el.offsetParent && el.getBoundingClientRect().height > 0); }
-  function montarSumario(){
-    var itens = [];
-    var h = P.querySelector('h2.vsec[data-ftn-g="g2"]');
-    if(h) itens.push({ rot:"Terra nua (laudo SGPD)", el:h });
-    var host = G("av_t11_host_ftn");
-    if(host){
-      host.querySelectorAll(".vsub").forEach(function(v){ if(visivel(v)) itens.push({ rot:rotSub(v), el:v }); });
-      var mem = host.querySelector("table.memoria"); if(visivel(mem)) itens.push({ rot:"Variáveis e VTN/ha", el:mem });
-      var imp = null; host.querySelectorAll("button.vbtn").forEach(function(b){ if(!imp && /importar dados da amostra/i.test(b.textContent) && visivel(b)) imp = b; });
-      if(imp) itens.push({ rot:"Dados da amostra", el:imp.parentElement || imp });
-      var ia = host.querySelector("table.ia-tab"); if(visivel(ia)) itens.push({ rot:"Imóvel avaliando e mapa", el:ia });
-    }
-    itens.sort(function(a, b){ return a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1; });
-    sumItens = itens;
-    sum.querySelector(".ftn-sum-in").innerHTML = '<div class="ftn-sum-tit">SUMÁRIO</div>' +
-      itens.map(function(x, i){ return '<a href="#" data-i="' + i + '">' + esc(x.rot) + '</a>'; }).join("");
-    espiar();
-  }
-  function deslocamento(){ return topo() + barra.getBoundingClientRect().height + 14; }
-  function espiar(){
-    if(st.ativa !== "g2" || !sumItens.length) return;
-    var lim = deslocamento() + 40, at = 0;
-    sumItens.forEach(function(x, i){ if(x.el.getBoundingClientRect().top <= lim) at = i; });
-    sum.querySelectorAll("a").forEach(function(a, i){ a.classList.toggle("ativo", i === at); });
-  }
-
   /* abre a aba do elemento antes de alguém rolar até ele (pendência, conferência, auditoria) */
   window.FTNABAS_revelar = function(el){
     if(!P || !el || !P.contains(el) || !P.classList.contains("ftn-abas")) return;
     var b = el.closest("[data-ftn-g]"); if(!b) return;
     var g = b.getAttribute("data-ftn-g");
-    if(g && g !== st.ativa){ ativar(g, false); if(g === "g2") setTimeout(montarSumario, 0); }
+    if(g && g !== st.ativa) ativar(g, false);
   };
   var siv = Element.prototype.scrollIntoView;
   if(siv && !siv.__ftnAbas){
@@ -76601,11 +76690,9 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
       '<div class="ftn-abas-menu" hidden></div></div>';
     vazio = document.createElement("div"); vazio.className = "ftn-abas-vazio"; vazio.hidden = true;
     vazio.innerHTML = 'Nenhuma aba aberta. Use o <b>+</b> para reabrir um grupo — o que foi preenchido continua lá.';
-    sum = document.createElement("nav"); sum.className = "ftn-sum"; sum.setAttribute("aria-label", "Sumário da Terra nua");
-    sum.innerHTML = '<div class="ftn-sum-in"></div>';
     var ancora = vw.querySelector(".doc-head");
     var depois = ancora ? ancora.nextSibling : vw.firstChild;
-    vw.insertBefore(barra, depois); vw.insertBefore(vazio, barra.nextSibling); vw.insertBefore(sum, vazio.nextSibling);
+    vw.insertBefore(barra, depois); vw.insertBefore(vazio, barra.nextSibling);
     lista = barra.querySelector(".ftn-abas-lista"); menu = barra.querySelector(".ftn-abas-menu");
 
     lista.addEventListener("click", function(ev){
@@ -76626,16 +76713,9 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
     barra.querySelector(".ftn-abas-add").addEventListener("click", function(ev){ ev.stopPropagation(); menu.hidden = !menu.hidden; });
     menu.addEventListener("click", function(ev){ var b = ev.target.closest("[data-reabrir]"); if(b) ativar(b.getAttribute("data-reabrir")); });
     document.addEventListener("click", function(ev){ if(menu && !menu.hidden && !ev.target.closest(".ftn-abas-mais")) menu.hidden = true; });
-    sum.addEventListener("click", function(ev){
-      var a = ev.target.closest("a[data-i]"); if(!a) return; ev.preventDefault();
-      var x = sumItens[+a.getAttribute("data-i")]; if(!x) return;
-      window.scrollTo({ top:Math.max(0, x.el.getBoundingClientRect().top + window.scrollY - deslocamento()), behavior:"smooth" });
-    });
-    var pend = false;
-    window.addEventListener("scroll", function(){ if(pend) return; pend = true; requestAnimationFrame(function(){ pend = false; espiar(); }); }, { passive:true });
     window.addEventListener("resize", function(){ topo(); });
-    /* ao entrar na aba do menu lateral: refaz a altura do cabeçalho e o sumário (as tabelas mudam com o cadastro) */
-    new MutationObserver(function(){ if(P.classList.contains("ativa")){ topo(); if(st.ativa === "g2") setTimeout(montarSumario, 300); } })
+    /* ao entrar na aba do menu lateral: refaz a altura do cabeçalho */
+    new MutationObserver(function(){ if(P.classList.contains("ativa")) topo(); })
       .observe(P, { attributes:true, attributeFilter:["class"] });
     P.classList.add("ftn-abas");
     topo(); desenhar();
@@ -77110,11 +77190,11 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
 #panel-avaliacao-ftn .av-sg-met{align-items:flex-end;}
 
 /* ===== Itens 12/13 › "▸ SGPD" por linha (22/10/2026). As tabelas moram na Avaliação e vão para a Técnica (DOM-portal). ===== */
-#panel-avaliacao .bnf-sg-tg, #panel-desp1-tecnica .bnf-sg-tg{
+#panel-avaliacao .bnf-sg-tg, #panel-desp1-tecnica .bnf-sg-tg, #panel-avaliacao-ftn .bnf-sg-tg{
   margin-top:4px; border:1px solid #c9d8ea; background:#f3f8fd; color:#1F6FC0; border-radius:5px;
   padding:2px 8px; font-size:11px; font-weight:700; cursor:pointer;
 }
-#panel-avaliacao .bnf-sg-tg.pend, #panel-desp1-tecnica .bnf-sg-tg.pend{border-color:#e7c27a; background:#fdf6e6; color:#9a6500;}
+#panel-avaliacao .bnf-sg-tg.pend, #panel-desp1-tecnica .bnf-sg-tg.pend, #panel-avaliacao-ftn .bnf-sg-tg.pend{border-color:#e7c27a; background:#fdf6e6; color:#9a6500;}
 /* 13/11/2026: observação da benfeitoria não reprodutiva (vai para o quadro OBSERVAÇÃO da prancha) */
 #panel-avaliacao .bnf-obs-tg, #panel-desp1-tecnica .bnf-obs-tg{
   margin:4px 0 0 6px; border:1px solid #c9d6e3; background:#fff; color:#3d5062; border-radius:5px;
@@ -77131,31 +77211,31 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
   border:none; background:#eef4fa; color:#1F6FC0; border-radius:5px; width:26px; height:26px; cursor:pointer; font-weight:700; margin-right:4px;
 }
 #panel-avaliacao tr.bnf-sgrow > td, #panel-desp1-tecnica tr.bnf-sgrow > td{background:#f7fafd; padding:8px 10px;}
-#panel-avaliacao .bnf-sg, #panel-desp1-tecnica .bnf-sg{display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:8px 12px;}
-#panel-avaliacao .bnf-sg-tit, #panel-desp1-tecnica .bnf-sg-tit{
+#panel-avaliacao .bnf-sg, #panel-desp1-tecnica .bnf-sg, #panel-avaliacao-ftn .bnf-sg{display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:8px 12px;}
+#panel-avaliacao .bnf-sg-tit, #panel-desp1-tecnica .bnf-sg-tit, #panel-avaliacao-ftn .bnf-sg-tit{
   grid-column:1 / -1; font-size:11.5px; font-weight:800; color:var(--azul-esc, #0e3a66); border-bottom:1px solid #d3dbe4; padding-bottom:3px; margin-top:4px;
 }
-#panel-avaliacao .bnf-sg-f, #panel-desp1-tecnica .bnf-sg-f{display:flex; flex-direction:column; gap:3px; font-size:11px; color:var(--label, #5a6b7c); text-align:left;}
-#panel-avaliacao .bnf-sg-media, #panel-desp1-tecnica .bnf-sg-media{grid-column:span 2;}
-#panel-avaliacao .bnf-sg-larga, #panel-desp1-tecnica .bnf-sg-larga{grid-column:1 / -1;}
-#panel-avaliacao .bnf-sg-chk, #panel-desp1-tecnica .bnf-sg-chk{flex-direction:row; align-items:center; gap:6px; font-size:12px; color:var(--texto, #243447); align-self:end; padding-bottom:6px;}
+#panel-avaliacao .bnf-sg-f, #panel-desp1-tecnica .bnf-sg-f, #panel-avaliacao-ftn .bnf-sg-f{display:flex; flex-direction:column; gap:3px; font-size:11px; color:var(--label, #5a6b7c); text-align:left;}
+#panel-avaliacao .bnf-sg-media, #panel-desp1-tecnica .bnf-sg-media, #panel-avaliacao-ftn .bnf-sg-media{grid-column:span 2;}
+#panel-avaliacao .bnf-sg-larga, #panel-desp1-tecnica .bnf-sg-larga, #panel-avaliacao-ftn .bnf-sg-larga{grid-column:1 / -1;}
+#panel-avaliacao .bnf-sg-chk, #panel-desp1-tecnica .bnf-sg-chk, #panel-avaliacao-ftn .bnf-sg-chk{flex-direction:row; align-items:center; gap:6px; font-size:12px; color:var(--texto, #243447); align-self:end; padding-bottom:6px;}
 #panel-avaliacao .bnf-sg select, #panel-avaliacao .bnf-sg input[type=text], #panel-avaliacao .bnf-sg textarea,
-#panel-desp1-tecnica .bnf-sg select, #panel-desp1-tecnica .bnf-sg input[type=text], #panel-desp1-tecnica .bnf-sg textarea{
+#panel-desp1-tecnica .bnf-sg select,#panel-avaliacao-ftn .bnf-sg select, #panel-desp1-tecnica .bnf-sg input[type=text], #panel-avaliacao-ftn .bnf-sg input[type=text], #panel-desp1-tecnica .bnf-sg textarea, #panel-avaliacao-ftn .bnf-sg textarea{
   width:100%; box-sizing:border-box; border:1px solid var(--borda-forte, #c3cfdb); border-radius:5px; padding:4px 6px; font-size:12px; text-align:left; background:#fff;
 }
-#panel-avaliacao .bnf-sg-chk input, #panel-desp1-tecnica .bnf-sg-chk input{width:15px !important; height:15px;}
-#panel-avaliacao .bnf-sg-par, #panel-desp1-tecnica .bnf-sg-par{display:flex; gap:6px;}
+#panel-avaliacao .bnf-sg-chk input, #panel-desp1-tecnica .bnf-sg-chk input, #panel-avaliacao-ftn .bnf-sg-chk input{width:15px !important; height:15px;}
+#panel-avaliacao .bnf-sg-par, #panel-desp1-tecnica .bnf-sg-par, #panel-avaliacao-ftn .bnf-sg-par{display:flex; gap:6px;}
 /* 01/12/2026: conta do SGPD na hora (reprodução, depreciação, reedição), contador de caracteres e erros */
-#panel-avaliacao .bnf-sg-cont, #panel-desp1-tecnica .bnf-sg-cont{font-style:normal; font-size:10px; color:#8a98a8; margin-left:4px;}
-#panel-avaliacao .bnf-sg-cont.exc, #panel-desp1-tecnica .bnf-sg-cont.exc{color:#b42318; font-weight:700;}
-#panel-avaliacao .bnf-sg input.bnf-sg-num, #panel-desp1-tecnica .bnf-sg input.bnf-sg-num{text-align:right;}
-#panel-avaliacao .bnf-sg input.bnf-sg-ro, #panel-desp1-tecnica .bnf-sg input.bnf-sg-ro{background:#eef2f6; color:#243447; text-align:right;}
-#panel-avaliacao .bnf-sg-res, #panel-desp1-tecnica .bnf-sg-res{border-top:1px solid #d3dbe4; padding-top:6px; font-size:12px; text-align:left;}
-#panel-avaliacao .bnf-sg-conta, #panel-desp1-tecnica .bnf-sg-conta{display:flex; flex-wrap:wrap; gap:6px 18px; color:var(--label, #5a6b7c);}
-#panel-avaliacao .bnf-sg-conta b, #panel-desp1-tecnica .bnf-sg-conta b{color:var(--azul-esc, #0e3a66); margin-left:4px;}
-#panel-avaliacao .bnf-sg-erros, #panel-avaliacao .bnf-sg-notas, #panel-desp1-tecnica .bnf-sg-erros, #panel-desp1-tecnica .bnf-sg-notas{margin:6px 0 0; padding-left:18px; font-size:11.5px;}
-#panel-avaliacao .bnf-sg-erros, #panel-desp1-tecnica .bnf-sg-erros{color:#9a6500;}
-#panel-avaliacao .bnf-sg-notas, #panel-desp1-tecnica .bnf-sg-notas{color:#5a6b7c;}
+#panel-avaliacao .bnf-sg-cont, #panel-desp1-tecnica .bnf-sg-cont, #panel-avaliacao-ftn .bnf-sg-cont{font-style:normal; font-size:10px; color:#8a98a8; margin-left:4px;}
+#panel-avaliacao .bnf-sg-cont.exc, #panel-desp1-tecnica .bnf-sg-cont.exc, #panel-avaliacao-ftn .bnf-sg-cont.exc{color:#b42318; font-weight:700;}
+#panel-avaliacao .bnf-sg input.bnf-sg-num, #panel-desp1-tecnica .bnf-sg input.bnf-sg-num, #panel-avaliacao-ftn .bnf-sg input.bnf-sg-num{text-align:right;}
+#panel-avaliacao .bnf-sg input.bnf-sg-ro, #panel-desp1-tecnica .bnf-sg input.bnf-sg-ro, #panel-avaliacao-ftn .bnf-sg input.bnf-sg-ro{background:#eef2f6; color:#243447; text-align:right;}
+#panel-avaliacao .bnf-sg-res, #panel-desp1-tecnica .bnf-sg-res, #panel-avaliacao-ftn .bnf-sg-res{border-top:1px solid #d3dbe4; padding-top:6px; font-size:12px; text-align:left;}
+#panel-avaliacao .bnf-sg-conta, #panel-desp1-tecnica .bnf-sg-conta, #panel-avaliacao-ftn .bnf-sg-conta{display:flex; flex-wrap:wrap; gap:6px 18px; color:var(--label, #5a6b7c);}
+#panel-avaliacao .bnf-sg-conta b, #panel-desp1-tecnica .bnf-sg-conta b, #panel-avaliacao-ftn .bnf-sg-conta b{color:var(--azul-esc, #0e3a66); margin-left:4px;}
+#panel-avaliacao .bnf-sg-erros, #panel-avaliacao .bnf-sg-notas, #panel-desp1-tecnica .bnf-sg-erros, #panel-avaliacao-ftn .bnf-sg-erros, #panel-desp1-tecnica .bnf-sg-notas, #panel-avaliacao-ftn .bnf-sg-notas{margin:6px 0 0; padding-left:18px; font-size:11.5px;}
+#panel-avaliacao .bnf-sg-erros, #panel-desp1-tecnica .bnf-sg-erros, #panel-avaliacao-ftn .bnf-sg-erros{color:#9a6500;}
+#panel-avaliacao .bnf-sg-notas, #panel-desp1-tecnica .bnf-sg-notas, #panel-avaliacao-ftn .bnf-sg-notas{color:#5a6b7c;}
 /* 01/12/2026: quadros das benfeitorias no formato do SGPD (Avaliação FTN › Aspectos Gerais) */
 #av_sg .sgq-box{margin-bottom:10px;}
 #av_sg .sgq-cx{font-size:12.5px; color:var(--texto, #243447); margin:2px 0;}
@@ -77189,7 +77269,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
   background:#fdf6e6; color:#6b4a06; font-size:12px; line-height:1.45; text-align:left;}
 #panel-avaliacao td.bnf-vtotal.bnf-exc, #panel-desp1-tecnica td.bnf-vtotal.bnf-exc{color:#8a98a8; text-decoration:line-through;}
 @media (max-width:600px){
-  #panel-avaliacao .bnf-sg-media, #panel-desp1-tecnica .bnf-sg-media{grid-column:auto;}
+  #panel-avaliacao .bnf-sg-media, #panel-desp1-tecnica .bnf-sg-media, #panel-avaliacao-ftn .bnf-sg-media{grid-column:auto;}
 }
 </style>
 <style id="lote10-abas-css">
@@ -78836,7 +78916,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.04-10';
+window.APP_VERSAO = '2026.12.07-1';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.04-1';
