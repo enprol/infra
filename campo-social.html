@@ -434,14 +434,14 @@ body.modo-prj .aviso{display:none!important;}
 .prj-leg{position:absolute;left:10px;bottom:14px;right:76px;z-index:500;display:flex;flex-wrap:wrap;gap:6px;}
 .prj-leg button{display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:6px 11px;border-radius:19px;border:0;background:rgba(10,22,34,.82);color:#fff;
   font:700 12.5px/1 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;box-shadow:0 3px 10px rgba(0,0,0,.3);}
-.prj-leg button i{width:16px;height:4px;border-radius:2px;background:currentColor;}
+.prj-leg button i{width:16px;height:4px;border-radius:2px;background:currentColor;flex:none;}
+.prj-leg button i.q{height:12px;border:1.5px solid;border-radius:3px;}
+.prj-leg button i.tr{height:12px;background:repeating-linear-gradient(90deg,#ff8c1a 0 2px,transparent 2px 5px);border-radius:0;}
+.prj-leg button span{color:#fff;}
 .prj-leg button.off{opacity:.45;}
 .prj-leg button.off i{background:#7d8a97!important;}
 .prj-msg{position:absolute;inset:0;z-index:400;display:flex;align-items:center;justify-content:center;padding:30px;text-align:center;color:#cfd8e2;font-size:14px;line-height:1.5;}
 .prj-msg b{display:block;color:#fff;font-size:16px;margin-bottom:6px;}
-.prj-est{background:none;border:0;}
-.prj-est span{display:inline-block;transform:translate(-50%,-135%);padding:2px 6px;border-radius:6px;background:rgba(10,22,34,.8);color:#fff;
-  font:700 11px/1.2 ui-monospace,"SF Mono","Cascadia Mono","Roboto Mono",Menlo,Consolas,monospace;white-space:nowrap;border:1px solid rgba(255,255,255,.25);}
 .prj-eu{position:relative;width:20px;height:20px;}
 .prj-eu::before{content:"";position:absolute;inset:0;border-radius:50%;background:#2f8cff;border:3px solid #fff;box-shadow:0 0 8px rgba(0,0,0,.5);box-sizing:border-box;}
 .prj-eu::after{content:"";position:absolute;inset:-10px;border-radius:50%;border:2px solid rgba(47,140,255,.7);animation:prjPulso 2s ease-out infinite;}
@@ -1627,7 +1627,7 @@ var SECOES = [
      "Zona urbana",
      "Zona de expansão urbana"
     ],
-    "d": "Escolhe o bloco: zona urbana → 2.5 Imóvel urbano; zona rural ou de expansão → 2.4 Imóvel rural. É o mesmo Zoneamento do 1.4 na web."
+    "d": "Escolhe o bloco: zona urbana → 2.5 Imóvel urbano; zona rural ou de expansão → 2.4 Imóvel rural. Também entra na frase da 2.2 Localização. É o mesmo Zoneamento do 1.4 na web."
    },
    {
     "k": "campos.fb_21_amb",
@@ -3504,8 +3504,9 @@ var FRASES = {
       ["CCIR / ITR",      "O imóvel possui CCIR e ITR"]] }
   ]},
   loc: { ph:"Ex.: Sítio Cacimbinha, próximo ao povoado Cruzeiro do Nordeste", g:[
-    { t:"Zona", um:true, pre:"Imóvel localizado na ", suf:"{mun}", o:[
-      ["Rural","zona rural"], ["Urbana","zona urbana"], ["Expansão urbana","zona de expansão urbana"]] },
+    // 09/12/2026 (Fernando): a zona não se marca aqui — vem do "Zoneamento do imóvel" do início da aba (um campo só).
+    // Grupo mantido na posição 0 (as marcações das fichas já preenchidas são guardadas pela posição do grupo).
+    { t:"Zona", auto:"zona", pre:"Imóvel localizado na ", suf:"{mun}", o:[] },
     { t:"Acesso por", pre:", com acesso por ", o:[
       ["Estrada de terra","estrada vicinal de terra"], ["Via asfaltada","via asfaltada"], ["BR-232","rodovia BR-232"],
       ["Rodovia estadual","rodovia estadual"], ["Trilha","trilha"]] },
@@ -3628,7 +3629,9 @@ function fzTexto(f, cam){
   var c = defDe(cam), fr = c && FRASES[c.fr]; if(!fr) return String(getv(f, cam) || "");
   var e = fzEstado(f, cam);
   if(e.n) return e.n;
+  var temMarca = fr.g.some(function(g, gi){ return !g.auto && (e.s[gi] || []).length; });   // a zona sozinha não preenche o campo
   var pedacos = function(g, gi){
+    if(g.auto === "zona"){ if(!temMarca) return []; var zn = String(getv(f, "campos.av_sg_zoneamento") || "").trim(); return zn ? [zn.charAt(0).toLowerCase() + zn.slice(1)] : []; }
     var sel = e.s[gi] || [];
     return g.o.filter(function(op){ return sel.indexOf(op[0]) >= 0; }).map(function(op){ return op[1]; });
   };
@@ -3656,7 +3659,7 @@ function fzTexto(f, cam){
 function fraseHTML(cam, c, lid, fid){
   var f = atual(), fr = FRASES[c.fr], e = fzEstado(f, cam);
   // município/UF podem ter mudado depois das marcações: a frase acompanha
-  if(!e.n && Object.keys(e.s).some(function(k){ return (e.s[k] || []).length; })){ var nv = fzTexto(f, cam); if(nv !== getv(f, cam)) setv(f, cam, nv); }
+  if(!e.n && Object.keys(e.s).some(function(k){ return (e.s[k] || []).length && !(fr.g[k] && fr.g[k].auto); })){ var nv = fzTexto(f, cam); if(nv !== getv(f, cam)) setv(f, cam, nv); }
   var h = '';
   if(fr.nada && fr.nada.length){
     h += '<div class="fz-atalho" role="group" aria-label="' + esc(c.l) + ': atalhos">';
@@ -3667,6 +3670,7 @@ function fraseHTML(cam, c, lid, fid){
     h += '</div>';
   }
   fr.g.forEach(function(g, gi){
+    if(g.auto) return;                                             // zona: vem do Zoneamento do início da aba
     var sel = e.s[gi] || [], gid = fid + "g" + gi;
     h += '<div class="fz-g"><div class="fz-t" id="' + gid + '">' + esc(g.t) + (g.um ? ' <small>uma opção</small>' : '') + '</div>'
        + '<div class="fz-c"' + (g.um ? ' data-um' : '') + ' role="group" aria-labelledby="' + lid + ' ' + gid + '">';
@@ -3719,7 +3723,7 @@ document.addEventListener("input", function(ev){
    depois de abertos uma vez ficam no celular (service worker) e o km continua sem sinal.
    ========================================================================= */
 var PRJ = { idx:null, dados:{}, sps:null, mapa:null, cam:{}, eu:null, acc:null, watch:null, pos:null, segue:true, rotulos:null,
-            vis:{ faixa:true, eixo:true, est:true, proj:true } };
+            vis:{ faixa:true, eixo:true, est:true, aterro:true, corte:true, proj:true }, rend:null };
 try{ var _pv = JSON.parse(localStorage.getItem("enprol_prj_vis") || "null"); if(_pv) PRJ.vis = Object.assign(PRJ.vis, _pv); }catch(e){}
 var LEAF = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min";
 var ESRI_T = "https://server.arcgisonline.com/ArcGIS/rest/services/";
@@ -3802,34 +3806,104 @@ function prjCarregaSps(s){
 }
 function prjMapa(){
   if(PRJ.mapa && document.getElementById("prjMapa") && PRJ.mapa.getContainer() === document.getElementById("prjMapa")){ PRJ.mapa.invalidateSize(); return; }
-  if(PRJ.mapa){ try{ PRJ.mapa.remove(); }catch(e){} PRJ.mapa = null; PRJ.cam = {}; PRJ.eu = PRJ.acc = PRJ.rotulos = null; }
+  if(PRJ.mapa){ try{ PRJ.mapa.remove(); }catch(e){} PRJ.mapa = null; PRJ.cam = {}; PRJ.rend = null; PRJ.eu = PRJ.acc = PRJ.rotulos = null; }
   var m = L.map("prjMapa", { zoomControl:false, preferCanvas:true, attributionControl:true, maxZoom:20 });
   L.tileLayer(ESRI_T + "World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom:18, maxZoom:20, attribution:"Imagens © Esri, Maxar" }).addTo(m);
   L.tileLayer(ESRI_T + "Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom:18, maxZoom:20, opacity:.8 }).addTo(m);
   m.setView(PRJ.pos ? [PRJ.pos.lat, PRJ.pos.lon] : [-8.47, -36.6], PRJ.pos ? 16 : 9);
   m.on("dragstart", function(){ PRJ.segue = false; var b = document.getElementById("prjEu"); if(b) b.classList.remove("on"); });
-  m.on("zoomend moveend", prjRotulos);
   PRJ.mapa = m;
   prjMsg("");
   prjEu();
 }
+/* 09/12/2026 (Fernando): o projeto revisado desenhado como no Mapa Geral da web (js/108): cada camada com o estilo do
+   manifest do GEOPORTAL — aterro (laranja 50%), corte (rosa 50%), rodovia/ferrovia (cinza/marrom), hachura cruzada da
+   adição de área, linhas finas do projeto — por baixo; faixa de domínio e eixo laranja contínuo por cima; estaqueamento
+   com traços laranja de tamanho fixo na tela e números brancos com halo, girados com o eixo e logo acima do traço. */
+var PRJ_GRUPO = { aterro:"aterro", corte:"corte" };            // o resto do projeto revisado liga/desliga junto ("proj")
+function prjPanes(m){
+  [["pPoli",410],["pLin",420],["pFx",430],["pEst",440]].forEach(function(p){ if(!m.getPane(p[0])){ m.createPane(p[0]).style.zIndex = p[1]; m.getPane(p[0]).style.pointerEvents = "none"; } });
+}
+function prjRendHachura(m){
+  var r = L.svg({ pane:"pPoli", padding:.4 }); m.addLayer(r);
+  var ns = "http://www.w3.org/2000/svg", defs = document.createElementNS(ns, "defs");
+  defs.innerHTML = '<pattern id="prjCruz" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 0L8 8M8 0L0 8" stroke="#ff8c1a" stroke-width="1" fill="none"/></pattern>'
+    + '<pattern id="prjXadrez" width="9" height="9" patternUnits="userSpaceOnUse"><path d="M0 .5H9M.5 0V9" stroke="#ff8c1a" stroke-width="1" fill="none"/></pattern>';
+  r._container.insertBefore(defs, r._container.firstChild);
+  return r;
+}
+// estaqueamento: traços (20 m e 100 m) e números num canvas próprio, redesenhado a cada movimento
+function prjCamadaEstacas(d){
+  var Cls = L.Layer.extend({
+    onAdd: function(m){ this._m = m; var c = this._c = L.DomUtil.create("canvas", "leaflet-zoom-hide"); c.style.pointerEvents = "none"; m.getPane("pEst").appendChild(c); m.on("moveend zoomend resize", this._r, this); this._r(); },
+    onRemove: function(m){ L.DomUtil.remove(this._c); m.off("moveend zoomend resize", this._r, this); },
+    _r: function(){
+      var m = this._m, sz = m.getSize(), c = this._c, z = m.getZoom(), dpr = window.devicePixelRatio || 1;
+      c.width = sz.x * dpr; c.height = sz.y * dpr; c.style.width = sz.x + "px"; c.style.height = sz.y + "px";
+      L.DomUtil.setPosition(c, m.containerPointToLayerPoint([0, 0]));
+      var ctx = c.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      var lim = m.getBounds().pad(.05), mpp = 156543.03392 * Math.cos(m.getCenter().lat * Math.PI / 180) / Math.pow(2, z);
+      var P = function(lon, lat){ return m.latLngToContainerPoint([lat, lon]); };
+      function tracos(lista, meio, peso, intervalo, minPx){
+        if(intervalo / mpp < minPx) return;
+        ctx.strokeStyle = "#ff8c1a"; ctx.lineWidth = peso; ctx.lineCap = "butt"; ctx.beginPath();
+        lista.forEach(function(t){
+          var a = t[0], b = t[1], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; if(!lim.contains([my, mx])) return;
+          var pa = P(a[0], a[1]), pb = P(b[0], b[1]), dx = pb.x - pa.x, dy = pb.y - pa.y, dd = Math.hypot(dx, dy) || 1, pm = P(mx, my);
+          ctx.moveTo(pm.x - dx / dd * meio, pm.y - dy / dd * meio); ctx.lineTo(pm.x + dx / dd * meio, pm.y + dy / dd * meio);
+        });
+        ctx.stroke();
+      }
+      tracos(d.est.b, 4, 1.4, 20, 6);
+      tracos(d.est.a, 7.5, 2, 100, 8);
+      if(z < 12) return;
+      // número: o menor passo (100, 200, 500 m…) que deixe ~90 px entre dois números
+      var cand = [100, 200, 500, 1000, 2000, 5000, 10000, 20000], passo = 20000;
+      for(var i = 0; i < cand.length; i++){ if(cand[i] / mpp >= 90){ passo = cand[i]; break; } }
+      var k = d.est.k, px = z >= 18 ? 13 : 12;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.font = "700 " + px + "px system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif";
+      for(var j = 0; j < k.length; j++){
+        var q = k[j]; if(Math.abs(q[2] - Math.round(q[2] / passo) * passo) > .6 || !lim.contains([q[1], q[0]])) continue;
+        var ant = k[j - 1] && q[2] - k[j - 1][2] <= 150 ? k[j - 1] : q, prox = k[j + 1] && k[j + 1][2] - q[2] <= 150 ? k[j + 1] : q;
+        var s = P(q[0], q[1]), p1 = P(ant[0], ant[1]), p2 = P(prox[0], prox[1]), ex = p2.x - p1.x, ey = p2.y - p1.y, ed = Math.hypot(ex, ey) || 1;
+        var nx = -ey / ed, ny = ex / ed; if(ny > 0){ nx = -nx; ny = -ny; }                 // perpendicular para "cima" na tela
+        var afast = 7.5 + px * 0.85, tx = s.x + nx * afast, ty = s.y + ny * afast;
+        var ang = Math.atan2(ey, ex); if(ang > Math.PI / 2) ang -= Math.PI; if(ang < -Math.PI / 2) ang += Math.PI;   // nunca de cabeça para baixo
+        ctx.save(); ctx.translate(tx, ty); ctx.rotate(ang);
+        var txt = prjFmtKm(q[2]);
+        ctx.strokeStyle = "rgba(0,0,0,.88)"; ctx.lineWidth = 3.6; ctx.strokeText(txt, 0, 0); ctx.fillStyle = "#fff"; ctx.fillText(txt, 0, 0);
+        ctx.restore();
+      }
+    }
+  });
+  return new Cls();
+}
 function prjDesenha(){
   var d = PRJ.dados[PRJ.sps], m = PRJ.mapa; if(!d || !m) return;
-  Object.keys(PRJ.cam).forEach(function(k){ m.removeLayer(PRJ.cam[k]); });
+  Object.keys(PRJ.cam).forEach(function(k){ PRJ.cam[k].forEach(function(l){ m.removeLayer(l); }); });
+  prjPanes(m);
   var ll = function(l){ return l.map(function(p){ return [p[1], p[0]]; }); };
-  var r = L.canvas({ padding:.3 });
-  PRJ.cam = {
-    proj:  L.polyline(d.projeto.map(ll), { renderer:r, color:PRJ_CORES.proj, weight:1, opacity:.75, interactive:false, smoothFactor:1.5 }),
-    faixa: L.polyline(d.faixa.map(ll),   { renderer:r, color:PRJ_CORES.faixa, weight:3, opacity:1, interactive:false }),
-    eixo:  L.polyline(d.eixo.map(ll),    { renderer:r, color:PRJ_CORES.eixo, weight:3.5, opacity:1, dashArray:"12 6", interactive:false }),
-    est:   L.layerGroup([
-      L.polyline(d.est.a.map(ll), { renderer:r, color:"#fff", weight:3, opacity:1, interactive:false }),
-      L.polyline(d.est.b.map(ll), { renderer:r, color:"#fff", weight:1.5, opacity:.85, interactive:false })
-    ])
-  };
-  ["proj","faixa","eixo","est"].forEach(function(k){ if(PRJ.vis[k]) PRJ.cam[k].addTo(m); });
+  if(!PRJ.rend){ PRJ.rend = { poli:L.canvas({ pane:"pPoli", padding:.4 }), lin:L.canvas({ pane:"pLin", padding:.4 }), fx:L.canvas({ pane:"pFx", padding:.4 }), hach:prjRendHachura(m) }; }
+  var R = PRJ.rend, cam = { faixa:[], eixo:[], est:[], aterro:[], corte:[], proj:[] };
+  (d.camadas || []).forEach(function(c){
+    var e = c.estilo || {}, grupo = PRJ_GRUPO[c.id] || "proj", lay;
+    if(c.tipo === "linhas"){
+      lay = L.polyline(c.l.map(ll), { renderer:R.lin, color:e.cor || "#8a8f98", weight:e.peso || .8, opacity:e.opacidade != null ? e.opacidade : .95, interactive:false, smoothFactor:1.2 });
+    } else {
+      var o = { color:e.cor, weight:e.peso, opacity:e.opacidade, fill:true, interactive:false, smoothFactor:1.2 };
+      if(e.preenchimento === "cruzado" || e.preenchimento === "quadriculado"){ o.renderer = R.hach; o.fillColor = e.preenchimento === "cruzado" ? "url(#prjCruz)" : "url(#prjXadrez)"; o.fillOpacity = 1; }
+      else { o.renderer = R.poli; o.fillColor = e.preenchimento; o.fillOpacity = e.opPreench != null ? e.opPreench : .5; }
+      lay = L.polygon(c.p.map(function(pol){ return pol.map(ll); }), o);
+    }
+    cam[grupo].push(lay);
+  });
+  cam.faixa.push(L.polyline(d.faixa.map(ll), { renderer:R.fx, color:PRJ_CORES.faixa, weight:3, opacity:1, interactive:false }));
+  cam.eixo.push(L.polyline(d.eixo.map(ll), { renderer:R.fx, color:PRJ_CORES.eixo, weight:2.2, opacity:.98, lineCap:"butt", interactive:false }));
+  cam.est.push(prjCamadaEstacas(d));
+  PRJ.cam = cam;
+  Object.keys(cam).forEach(function(k){ if(PRJ.vis[k]) cam[k].forEach(function(l){ l.addTo(m); }); });
   if(PRJ.pos && prjNoProjeto()) prjCentrar(); else prjTudo(true);   // sem GPS ainda: mostra o trecho e segue o GPS quando chegar
-  prjRotulos();
+  prjLegenda();
   prjMsg("");
 }
 function prjNoProjeto(){
@@ -3837,32 +3911,27 @@ function prjNoProjeto(){
   var b = p.caixa, f = 0.05;
   return PRJ.pos.lon > b[0] - f && PRJ.pos.lon < b[2] + f && PRJ.pos.lat > b[1] - f && PRJ.pos.lat < b[3] + f;
 }
-// número da estaca (a cada 500 m no zoom 15–16, a cada 100 m do 17 em diante), só no que aparece na tela; fica acima do traço
-function prjRotulos(){
-  var m = PRJ.mapa, d = PRJ.dados[PRJ.sps]; if(!m || !d) return;
-  if(PRJ.rotulos){ m.removeLayer(PRJ.rotulos); PRJ.rotulos = null; }
-  if(!PRJ.vis.est || m.getZoom() < 15) return;
-  var b = m.getBounds().pad(.1), passo = m.getZoom() >= 17 ? 100 : 500, g = [];
-  d.est.k.forEach(function(q){
-    if(q[2] % passo || !b.contains([q[1], q[0]])) return;
-    g.push(L.marker([q[1], q[0]], { interactive:false, keyboard:false,
-      icon:L.divIcon({ className:"prj-est", iconSize:[0,0], html:"<span>" + prjFmtKm(q[2]) + "</span>" }) }));
-  });
-  if(g.length <= 300){ PRJ.rotulos = L.layerGroup(g).addTo(m); }
-}
 function prjLegenda(){
   var el = document.getElementById("prjLeg"); if(!el) return;
-  var itens = [["faixa","Faixa de domínio"],["eixo","Eixo"],["est","Estacas"],["proj","Projeto revisado"]];
+  var d = PRJ.dados[PRJ.sps], est = function(id){ var c = d && (d.camadas || []).filter(function(x){ return x.id === id; })[0]; return (c && c.estilo) || {}; };
+  var itens = [
+    ["faixa","Faixa de domínio",'<i style="background:' + PRJ_CORES.faixa + '"></i>'],
+    ["eixo","Eixo",'<i style="background:' + PRJ_CORES.eixo + '"></i>'],
+    ["est","Estacas",'<i class="tr"></i>'],
+    ["corte","Corte",'<i class="q" style="background:' + (est("corte").preenchimento || "#ff69b4") + '80;border-color:' + (est("corte").cor || "#e0559b") + '"></i>'],
+    ["aterro","Aterro",'<i class="q" style="background:' + (est("aterro").preenchimento || "#ff8c1a") + '80;border-color:' + (est("aterro").cor || "#ff7a00") + '"></i>'],
+    ["proj","Projeto revisado",'<i style="background:#8a8f98"></i>']
+  ];
   el.innerHTML = itens.map(function(it){
     var on = PRJ.vis[it[0]];
-    return '<button type="button" class="' + (on ? "" : "off") + '" aria-pressed="' + on + '" onclick="prjVis(\'' + it[0] + '\')" style="color:' + PRJ_CORES[it[0]] + '"><i></i><span style="color:#fff">' + it[1] + '</span></button>';
+    return '<button type="button" class="' + (on ? "" : "off") + '" aria-pressed="' + on + '" onclick="prjVis(\'' + it[0] + '\')">' + it[2] + '<span>' + it[1] + '</span></button>';
   }).join("");
 }
 function prjVis(k){
   PRJ.vis[k] = !PRJ.vis[k];
   try{ localStorage.setItem("enprol_prj_vis", JSON.stringify(PRJ.vis)); }catch(e){}
-  if(PRJ.mapa && PRJ.cam[k]){ if(PRJ.vis[k]) PRJ.cam[k].addTo(PRJ.mapa); else PRJ.mapa.removeLayer(PRJ.cam[k]); }
-  prjLegenda(); prjRotulos();
+  if(PRJ.mapa && PRJ.cam[k]) PRJ.cam[k].forEach(function(l){ if(PRJ.vis[k]) l.addTo(PRJ.mapa); else PRJ.mapa.removeLayer(l); });
+  prjLegenda();
 }
 function prjTudo(auto){
   var p = PRJ.idx && PRJ.idx.projetos.filter(function(x){ return x.sps === PRJ.sps; })[0];
@@ -3925,7 +3994,7 @@ function prjKm(){
   kmEl.innerHTML = "<small>km</small>" + prjFmtKm(r.m);
   lado.innerHTML = r.d < 1.5 ? "<em>Sobre o eixo</em>" : "<em>" + Math.round(r.d) + " m</em> à " + r.lado + " do eixo (sentido do km)";
 }
-function prjSair(){ document.body.classList.remove("modo-prj"); prjGpsParar(); if(PRJ.mapa){ try{ PRJ.mapa.remove(); }catch(e){} PRJ.mapa = null; PRJ.cam = {}; PRJ.eu = PRJ.acc = PRJ.rotulos = null; } }
+function prjSair(){ document.body.classList.remove("modo-prj"); prjGpsParar(); if(PRJ.mapa){ try{ PRJ.mapa.remove(); }catch(e){} PRJ.mapa = null; PRJ.cam = {}; PRJ.rend = null; PRJ.eu = PRJ.acc = PRJ.rotulos = null; } }
 
 /* atalhos de preenchimento — os mesmos rótulos e textos da página web */
 var Q_TXT = {
