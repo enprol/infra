@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a1622">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mapa ENPROL">
+<title>ENPROL · Mapa de campo</title>
+<!--
+  09/12/2026 (Fernando): mapa de campo em página própria, aberto pelo botão "Mapa" da tela inicial da Ficha Social
+  (campo-social.html) e da Ficha de Campo (campo.html), e embutido na aba "Projeto" da Ficha Social (?embed=1).
+  Mostra, sobre o satélite Esri (o mesmo do Mapa Geral): o projeto revisado, a faixa de domínio, o eixo e as estacas
+  (km pelo GPS) e os PERÍMETROS DOS CADASTROS já feitos — área abrangida pelo projeto (ciano) e perímetro total do
+  imóvel (amarelo pontilhado), com o código do CTD, como no Mapa Geral do Painel Geral.
+  Dados: dados/projeto-campo/ (gerados do GEOPORTAL e da base por ferramentas/projeto-campo/gerar.js). O site é
+  público: os arquivos de cadastros só têm a geometria e o código do CTD.
+  Parâmetros: ?sps=04  ?ctd=006A (enquadra e destaca)  ?embed=1 (sem a barra do topo)  ?de=<página de volta>
+-->
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#0d1620;}
+body{font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#fff;display:flex;flex-direction:column;-webkit-text-size-adjust:100%;}
+.ico{width:22px;height:22px;flex:none;}
+.top{flex:none;display:flex;align-items:center;gap:10px;background:#0a4d7c;color:#fff;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;box-shadow:0 2px 10px rgba(0,0,0,.3);z-index:600;}
+.top a,.top button{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:44px;min-height:44px;border:0;border-radius:12px;background:rgba(255,255,255,.12);color:#fff;text-decoration:none;font:700 14px/1 inherit;padding:0 12px;}
+.top h1{margin:0;font-size:16px;font-weight:700;flex:1;min-width:0;}
+.top h1 small{display:block;font-size:11.5px;font-weight:500;opacity:.8;margin-top:2px;}
+body.embed .top{display:none;}
+
+.prj{position:relative;flex:1;min-height:0;overflow:hidden;background:#0d1620;}
+.prj-mapa{position:absolute;inset:0;background:#0d1620;}
+.prj-mapa canvas,.prj-mapa img{max-width:none!important;}
+.prj-mapa .leaflet-control-attribution{font-size:9px;background:rgba(13,22,32,.55);color:#cfd8e2;}
+.prj-mapa .leaflet-control-attribution a{color:#cfd8e2;}
+.prj-hud{position:absolute;left:10px;right:10px;top:10px;z-index:500;display:flex;gap:10px;align-items:stretch;
+  padding:10px 12px;border-radius:14px;color:#fff;background:rgba(10,22,34,.78);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+  box-shadow:0 6px 24px rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.08);}
+.prj-km{flex:1;min-width:0;}
+.prj-km .r{display:block;font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#f2a900;}
+.prj-km b{display:block;font:800 30px/1.05 ui-monospace,"SF Mono","Cascadia Mono","Roboto Mono",Menlo,Consolas,monospace;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:3px;}
+.prj-km b small{font-size:14px;font-weight:700;color:#9fb0c2;margin-right:4px;letter-spacing:0;}
+.prj-km .l{display:block;font-size:13px;color:#d7e2ee;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.prj-km .l em{font-style:normal;font-weight:800;color:#fff;}
+.prj-km .c{display:none;margin-top:6px;font-size:13px;font-weight:800;color:#0d1620;background:#00e5ff;border-radius:8px;padding:4px 8px;width:max-content;max-width:100%;}
+.prj-km .c.t{background:#ffd400;}
+.prj-km .c.on{display:block;}
+.prj-gps{flex:none;display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;gap:6px;font-size:11px;color:#9fb0c2;text-align:right;}
+.prj-gps .pt{display:inline-flex;align-items:center;gap:6px;font-weight:700;color:#cfe3f7;}
+.prj-gps .pt::before{content:"";width:9px;height:9px;border-radius:50%;background:#7d8a97;box-shadow:0 0 0 3px rgba(125,138,151,.25);}
+.prj-gps .pt.ok::before{background:#36c46b;box-shadow:0 0 0 3px rgba(54,196,107,.28);}
+.prj-gps .pt.ruim::before{background:#f2a900;box-shadow:0 0 0 3px rgba(242,169,0,.28);}
+.prj-sps{display:flex;gap:4px;}
+.prj-sps button{border:1px solid rgba(255,255,255,.25);background:transparent;color:#cfd8e2;border-radius:8px;padding:5px 8px;font:700 11.5px/1 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;min-height:30px;}
+.prj-sps button.on{background:#f2a900;border-color:#f2a900;color:#1b2a3a;}
+.prj-bts{position:absolute;right:10px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:500;display:flex;flex-direction:column;gap:10px;}
+.prj-bts button{width:54px;height:54px;border-radius:16px;border:0;background:rgba(10,22,34,.82);color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;}
+.prj-bts button .ico{width:24px;height:24px;}
+.prj-bts button.on{background:#1F6FC0;}
+.prj-leg{position:absolute;left:10px;bottom:calc(14px + env(safe-area-inset-bottom));right:76px;z-index:500;display:flex;flex-wrap:wrap;gap:6px;}
+.prj-leg.fechada > button:not(.cab){display:none;}
+.prj-leg button{display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:6px 11px;border-radius:19px;border:0;background:rgba(10,22,34,.82);color:#fff;
+  font:700 12.5px/1 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;box-shadow:0 3px 10px rgba(0,0,0,.3);}
+.prj-leg button i{width:16px;height:4px;border-radius:2px;background:currentColor;flex:none;}
+.prj-leg button i.q{height:12px;border:1.5px solid;border-radius:3px;}
+.prj-leg button i.tr{height:12px;background:repeating-linear-gradient(90deg,#ff8c1a 0 2px,transparent 2px 5px);border-radius:0;}
+.prj-leg button i.pt{height:12px;background:transparent;border:2.5px dotted #ffd400;border-radius:3px;}
+.prj-leg button span{color:#fff;}
+.prj-leg button.off{opacity:.45;}
+.prj-leg button.off i{background:#7d8a97!important;border-color:#7d8a97!important;}
+.prj-leg button.cab{background:#1F6FC0;}
+.prj-msg{position:absolute;inset:0;z-index:400;display:flex;align-items:center;justify-content:center;padding:30px;text-align:center;color:#cfd8e2;font-size:14px;line-height:1.5;}
+.prj-msg b{display:block;color:#fff;font-size:16px;margin-bottom:6px;}
+.prj-eu{position:relative;width:20px;height:20px;}
+.prj-eu::before{content:"";position:absolute;inset:0;border-radius:50%;background:#2f8cff;border:3px solid #fff;box-shadow:0 0 8px rgba(0,0,0,.5);box-sizing:border-box;}
+.prj-eu::after{content:"";position:absolute;inset:-10px;border-radius:50%;border:2px solid rgba(47,140,255,.7);animation:prjPulso 2s ease-out infinite;}
+@keyframes prjPulso{0%{transform:scale(.5);opacity:1}100%{transform:scale(1.6);opacity:0}}
+@media (prefers-reduced-motion:reduce){.prj-eu::after{animation:none;opacity:.5;}}
+/* rótulo do CTD (como o tooltip do Mapa Geral, mas fixo e legível sobre o satélite) */
+.leaflet-tooltip.cad-rot{background:rgba(10,22,34,.82);color:#fff;border:1px solid #00e5ff;border-radius:7px;padding:2px 6px;font:800 11.5px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;box-shadow:none;white-space:nowrap;}
+.leaflet-tooltip.cad-rot::before{display:none;}
+.leaflet-tooltip.cad-rot.sel{background:#00e5ff;color:#0d1620;}
+/* lista de CTDs */
+.cad-lista{position:absolute;left:10px;right:10px;bottom:calc(14px + env(safe-area-inset-bottom));max-height:55%;z-index:650;display:none;flex-direction:column;
+  background:rgba(10,22,34,.94);border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.1);}
+.cad-lista.on{display:flex;}
+.cad-lista header{display:flex;align-items:center;gap:8px;padding:12px 14px 8px;font-weight:800;}
+.cad-lista header span{flex:1;}
+.cad-lista header button{min-width:44px;min-height:40px;border:0;border-radius:10px;background:rgba(255,255,255,.12);color:#fff;font:700 14px/1 inherit;}
+.cad-lista .itens{overflow:auto;padding:4px 12px 14px;display:flex;flex-wrap:wrap;gap:8px;-webkit-overflow-scrolling:touch;}
+.cad-lista .itens button{min-height:40px;padding:6px 12px;border-radius:10px;border:1.5px solid #00e5ff;background:transparent;color:#fff;font:700 13px/1 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;}
+.cad-lista .itens button.so-t{border-color:#ffd400;border-style:dashed;}
+.cad-lista .vazio{padding:4px 14px 16px;color:#9fb0c2;font-size:13px;}
+.flash{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#1b2a3a;color:#fff;padding:9px 14px;border-radius:10px;font-size:13.5px;z-index:900;opacity:0;transition:opacity .2s;pointer-events:none;}
+.flash.on{opacity:1;}
+</style>
+</head>
+<body>
+<header class="top">
+  <a id="volta" href="campo-social.html" aria-label="Voltar">‹ Voltar</a>
+  <h1>Mapa de campo<small>Projeto revisado e perímetros dos cadastros</small></h1>
+</header>
+<section class="prj" id="prj">
+  <div class="prj-mapa" id="prjMapa"></div>
+  <div class="prj-msg" id="prjMsg"><div><b>Abrindo o mapa…</b>Precisa de internet para a imagem de satélite.</div></div>
+  <div class="prj-hud" role="status" aria-live="polite">
+    <div class="prj-km"><span class="r">Estaca mais próxima</span><b id="prjKm"><small>km</small>—</b><span class="l" id="prjLado">Aguardando o GPS do celular</span>
+      <span class="c" id="prjDentro"></span></div>
+    <div class="prj-gps"><span class="pt" id="prjGps">GPS</span><div class="prj-sps" id="prjSps"></div></div>
+  </div>
+  <div class="prj-leg" id="prjLeg"></div>
+  <div class="prj-bts">
+    <button type="button" aria-label="Lista de cadastros (CTD)" onclick="cadListaAbrir()"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h4v4H4zM4 15h4v4H4z"/><path d="M11 7h9M11 17h9"/></svg></button>
+    <button type="button" id="prjEu" class="on" aria-label="Centralizar na minha posição" onclick="prjCentrar()"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.1-7-11.4a7 7 0 0 1 14 0C19 14.9 12 21 12 21z"/><circle cx="12" cy="9.6" r="2.4"/></svg></button>
+    <button type="button" aria-label="Ver o trecho todo do projeto" onclick="prjTudo()"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg></button>
+  </div>
+  <div class="cad-lista" id="cadLista" role="dialog" aria-label="Cadastros do SPS">
+    <header><span id="cadListaTit">Cadastros</span><button type="button" onclick="cadListaFechar()" aria-label="Fechar a lista">✕</button></header>
+    <div class="itens" id="cadListaItens"></div>
+  </div>
+</section>
+<div class="flash" id="flash"></div>
+<script>
+"use strict";
+var Q = new URLSearchParams(location.search);
+if(Q.get("embed") === "1") document.body.classList.add("embed");
+(function(){ var de = Q.get("de"); var a = document.getElementById("volta");
+  if(de && /^[a-z0-9_-]+\.html$/i.test(de)) a.href = de;
+  a.addEventListener("click", function(ev){ if(history.length > 1 && document.referrer && new URL(document.referrer).origin === location.origin){ ev.preventDefault(); history.back(); } });
+})();
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]; }); }
+var _fl = null;
+function flash(t){ var e = document.getElementById("flash"); e.textContent = t; e.classList.add("on"); clearTimeout(_fl); _fl = setTimeout(function(){ e.classList.remove("on"); }, 2200); }
+// "006A", "CTD 006A", "CTD-006A", "6a" → "CTD 006A"
+function ctdNorm(s){ var m = /(\d{1,3})\s*([A-Z]?)\s*(-?\s*CP)?/i.exec(String(s || "")); if(!m) return ""; return "CTD " + m[1].padStart(3, "0") + m[2].toUpperCase() + (m[3] ? "-CP" : ""); }
+
+/* ---------- projeto revisado: o mesmo desenho que estava na aba Projeto da Ficha Social (08–09/12/2026) ---------- */
+var PRJ = { idx:null, dados:{}, cad:{}, sps:null, mapa:null, cam:{}, eu:null, acc:null, watch:null, pos:null, segue:true, rend:null, sel:null, primeiroCtd:ctdNorm(Q.get("ctd")),
+            vis:{ faixa:true, eixo:true, est:true, aterro:true, corte:true, proj:true, cadD:true, cadT:true }, legAberta:true };
+try{ var _pv = JSON.parse(localStorage.getItem("enprol_prj_vis") || "null"); if(_pv) PRJ.vis = Object.assign(PRJ.vis, _pv); }catch(e){}
+// legenda: sem escolha guardada, abre fechada em tela estreita (no celular ela cobriria metade do mapa)
+try{ var _lg = localStorage.getItem("enprol_prj_leg"); PRJ.legAberta = _lg == null ? window.innerWidth >= 600 : _lg !== "0"; }catch(e){}
+if(PRJ.primeiroCtd) PRJ.segue = false;
+var LEAF = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min";
+var ESRI_T = "https://server.arcgisonline.com/ArcGIS/rest/services/";
+var PRJ_CORES = { faixa:"#12d84a", eixo:"#ff8c1a", est:"#ffffff" };
+// os dois contornos do cadastro, com as cores do Mapa Geral (js/108: ESTILO_CAD e ESTILO_AREA)
+var CAD_D = { color:"#00e5ff", weight:2.4, opacity:1, fillColor:"#00e5ff", fillOpacity:.14 };
+var CAD_T = { color:"#ffd400", weight:3, opacity:1, dashArray:"0.5 7", lineCap:"round", lineJoin:"round", fill:true, fillOpacity:0 };
+var CAD_ZOOM_ROT = 14;
+function prjLeaflet(){
+  if(window.L) return Promise.resolve();
+  return new Promise(function(ok, falha){
+    var l = document.createElement("link"); l.rel = "stylesheet"; l.href = LEAF + ".css"; document.head.appendChild(l);
+    var s = document.createElement("script"); s.src = LEAF + ".js"; s.onload = ok; s.onerror = function(){ falha(new Error("Leaflet")); };
+    document.head.appendChild(s);
+  });
+}
+function prjJson(u){ return fetch(u, { cache:"no-cache" }).then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); }); }
+function prjMsg(t){ var m = document.getElementById("prjMsg"); if(!m) return; m.style.display = t ? "" : "none"; if(t) m.innerHTML = "<div>" + t + "</div>"; }
+function prjAbrir(){
+  prjLegenda();
+  prjGpsLigar();
+  prjJson("dados/projeto-campo/indice.json").then(function(idx){
+    PRJ.idx = idx;
+    var q = String(Q.get("sps") || "").replace(/\D/g, "").padStart(2, "0");
+    PRJ.sps = (idx.projetos.filter(function(p){ return p.sps === q; })[0] || {}).sps || prjMaisPerto() || (idx.projetos[0] || {}).sps;
+    prjBotoesSps();
+    return prjCarregaSps(PRJ.sps);
+  }).catch(function(){
+    prjMsg("<b>Mapa indisponível</b>Sem internet e sem cópia no celular. Abra o mapa uma vez com sinal: o projeto e os cadastros ficam guardados.");
+  });
+  prjLeaflet().then(function(){
+    prjMapa();
+    if(PRJ.dados[PRJ.sps]) prjDesenha();
+  }).catch(function(){
+    if(!PRJ.dados[PRJ.sps]) return;
+    prjMsg("<b>Sem internet para o satélite</b>O km da estaca e o CTD em que você está continuam funcionando pelo GPS.");
+  });
+}
+function prjMaisPerto(){
+  if(!PRJ.pos || !PRJ.idx) return null;
+  var me = null, md = 1e9;
+  PRJ.idx.projetos.forEach(function(p){
+    var b = p.caixa; if(!b) return;
+    var dx = Math.max(b[0] - PRJ.pos.lon, 0, PRJ.pos.lon - b[2]), dy = Math.max(b[1] - PRJ.pos.lat, 0, PRJ.pos.lat - b[3]), d = dx * dx + dy * dy;
+    if(d < md){ md = d; me = p.sps; }
+  });
+  return me;
+}
+function prjBotoesSps(){
+  var el = document.getElementById("prjSps"); if(!el || !PRJ.idx) return;
+  el.innerHTML = PRJ.idx.projetos.map(function(p){
+    return '<button type="button" class="' + (p.sps === PRJ.sps ? "on" : "") + '" aria-pressed="' + (p.sps === PRJ.sps) + '" onclick="prjTrocaSps(\'' + p.sps + '\')">SPS ' + esc(p.sps) + '</button>';
+  }).join("");
+}
+function prjTrocaSps(s, auto){ PRJ.sps = s; PRJ.sel = null; prjBotoesSps(); cadListaFechar(); prjCarregaSps(s).then(function(){ if(!auto) prjTudo(); }); }
+function prjCarregaSps(s){
+  var p = (PRJ.idx.projetos.filter(function(x){ return x.sps === s; })[0]); if(!p) return Promise.resolve();
+  var ja = PRJ.dados[s] ? Promise.resolve(PRJ.dados[s]) : prjJson("dados/projeto-campo/" + p.arquivo).then(function(d){ PRJ.dados[s] = d; return d; });
+  // perímetros dos cadastros: arquivo à parte; se faltar (sem sinal e sem cópia), o projeto abre do mesmo jeito
+  var jc = PRJ.cad[s] || !p.cadastros ? Promise.resolve() : prjJson("dados/projeto-campo/" + p.cadastros).then(function(c){ PRJ.cad[s] = cadPreparar(c); }, function(){});
+  return Promise.all([ja, jc]).then(function(){ prjDesenha(); prjKm(); });
+}
+function prjMapa(){
+  if(PRJ.mapa){ PRJ.mapa.invalidateSize(); return; }
+  var m = L.map("prjMapa", { zoomControl:false, preferCanvas:true, attributionControl:true, maxZoom:20 });
+  L.tileLayer(ESRI_T + "World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom:18, maxZoom:20, attribution:"Imagens © Esri, Maxar" }).addTo(m);
+  L.tileLayer(ESRI_T + "Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom:18, maxZoom:20, opacity:.8 }).addTo(m);
+  m.setView(PRJ.pos ? [PRJ.pos.lat, PRJ.pos.lon] : [-8.47, -36.6], PRJ.pos ? 16 : 9);
+  m.on("dragstart", function(){ prjNaoSegue(); });
+  m.on("zoomend", cadRotulos);
+  PRJ.mapa = m;
+  prjMsg("");
+  prjEu();
+}
+function prjNaoSegue(){ PRJ.segue = false; var b = document.getElementById("prjEu"); if(b) b.classList.remove("on"); }
+window.addEventListener("resize", function(){ if(PRJ.mapa) PRJ.mapa.invalidateSize(); });
+/* desenho do projeto revisado como no Mapa Geral da web (js/108): estilo de cada camada do manifest do GEOPORTAL */
+var PRJ_GRUPO = { aterro:"aterro", corte:"corte" };            // o resto do projeto revisado liga/desliga junto ("proj")
+function prjPanes(m){
+  [["pPoli",410],["pLin",420],["pCad",425],["pFx",430],["pEst",440]].forEach(function(p){ if(!m.getPane(p[0])){ m.createPane(p[0]).style.zIndex = p[1]; if(p[0] !== "pCad") m.getPane(p[0]).style.pointerEvents = "none"; } });
+}
+function prjRendHachura(m){
+  var r = L.svg({ pane:"pPoli", padding:.4 }); m.addLayer(r);
+  var ns = "http://www.w3.org/2000/svg", defs = document.createElementNS(ns, "defs");
+  defs.innerHTML = '<pattern id="prjCruz" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 0L8 8M8 0L0 8" stroke="#ff8c1a" stroke-width="1" fill="none"/></pattern>'
+    + '<pattern id="prjXadrez" width="9" height="9" patternUnits="userSpaceOnUse"><path d="M0 .5H9M.5 0V9" stroke="#ff8c1a" stroke-width="1" fill="none"/></pattern>';
+  r._container.insertBefore(defs, r._container.firstChild);
+  return r;
+}
+// estaqueamento: traços (20 m e 100 m) e números num canvas próprio, redesenhado a cada movimento
+function prjCamadaEstacas(d){
+  var Cls = L.Layer.extend({
+    onAdd: function(m){ this._m = m; var c = this._c = L.DomUtil.create("canvas", "leaflet-zoom-hide"); c.style.pointerEvents = "none"; m.getPane("pEst").appendChild(c); m.on("moveend zoomend resize", this._r, this); this._r(); },
+    onRemove: function(m){ L.DomUtil.remove(this._c); m.off("moveend zoomend resize", this._r, this); },
+    _r: function(){
+      var m = this._m, sz = m.getSize(), c = this._c, z = m.getZoom(), dpr = window.devicePixelRatio || 1;
+      c.width = sz.x * dpr; c.height = sz.y * dpr; c.style.width = sz.x + "px"; c.style.height = sz.y + "px";
+      L.DomUtil.setPosition(c, m.containerPointToLayerPoint([0, 0]));
+      var ctx = c.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      var lim = m.getBounds().pad(.05), mpp = 156543.03392 * Math.cos(m.getCenter().lat * Math.PI / 180) / Math.pow(2, z);
+      var P = function(lon, lat){ return m.latLngToContainerPoint([lat, lon]); };
+      function tracos(lista, meio, peso, intervalo, minPx){
+        if(intervalo / mpp < minPx) return;
+        ctx.strokeStyle = "#ff8c1a"; ctx.lineWidth = peso; ctx.lineCap = "butt"; ctx.beginPath();
+        lista.forEach(function(t){
+          var a = t[0], b = t[1], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; if(!lim.contains([my, mx])) return;
+          var pa = P(a[0], a[1]), pb = P(b[0], b[1]), dx = pb.x - pa.x, dy = pb.y - pa.y, dd = Math.hypot(dx, dy) || 1, pm = P(mx, my);
+          ctx.moveTo(pm.x - dx / dd * meio, pm.y - dy / dd * meio); ctx.lineTo(pm.x + dx / dd * meio, pm.y + dy / dd * meio);
+        });
+        ctx.stroke();
+      }
+      tracos(d.est.b, 4, 1.4, 20, 6);
+      tracos(d.est.a, 7.5, 2, 100, 8);
+      if(z < 12) return;
+      var cand = [100, 200, 500, 1000, 2000, 5000, 10000, 20000], passo = 20000;
+      for(var i = 0; i < cand.length; i++){ if(cand[i] / mpp >= 90){ passo = cand[i]; break; } }
+      var k = d.est.k, px = z >= 18 ? 13 : 12;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.font = "700 " + px + "px system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif";
+      for(var j = 0; j < k.length; j++){
+        var q = k[j]; if(Math.abs(q[2] - Math.round(q[2] / passo) * passo) > .6 || !lim.contains([q[1], q[0]])) continue;
+        var ant = k[j - 1] && q[2] - k[j - 1][2] <= 150 ? k[j - 1] : q, prox = k[j + 1] && k[j + 1][2] - q[2] <= 150 ? k[j + 1] : q;
+        var s = P(q[0], q[1]), p1 = P(ant[0], ant[1]), p2 = P(prox[0], prox[1]), ex = p2.x - p1.x, ey = p2.y - p1.y, ed = Math.hypot(ex, ey) || 1;
+        var nx = -ey / ed, ny = ex / ed; if(ny > 0){ nx = -nx; ny = -ny; }
+        var afast = 7.5 + px * 0.85, tx = s.x + nx * afast, ty = s.y + ny * afast;
+        var ang = Math.atan2(ey, ex); if(ang > Math.PI / 2) ang -= Math.PI; if(ang < -Math.PI / 2) ang += Math.PI;
+        ctx.save(); ctx.translate(tx, ty); ctx.rotate(ang);
+        var txt = prjFmtKm(q[2]);
+        ctx.strokeStyle = "rgba(0,0,0,.88)"; ctx.lineWidth = 3.6; ctx.strokeText(txt, 0, 0); ctx.fillStyle = "#fff"; ctx.fillText(txt, 0, 0);
+        ctx.restore();
+      }
+    }
+  });
+  return new Cls();
+}
+function prjDesenha(){
+  var d = PRJ.dados[PRJ.sps], m = PRJ.mapa; if(!d || !m) return;
+  Object.keys(PRJ.cam).forEach(function(k){ PRJ.cam[k].forEach(function(l){ m.removeLayer(l); }); });
+  prjPanes(m);
+  var ll = function(l){ return l.map(function(p){ return [p[1], p[0]]; }); };
+  if(!PRJ.rend){ PRJ.rend = { poli:L.canvas({ pane:"pPoli", padding:.4 }), lin:L.canvas({ pane:"pLin", padding:.4 }), fx:L.canvas({ pane:"pFx", padding:.4 }), hach:prjRendHachura(m), cad:L.svg({ pane:"pCad", padding:.4 }) }; }
+  var R = PRJ.rend, cam = { faixa:[], eixo:[], est:[], aterro:[], corte:[], proj:[], cadD:[], cadT:[] };
+  (d.camadas || []).forEach(function(c){
+    var e = c.estilo || {}, grupo = PRJ_GRUPO[c.id] || "proj", lay;
+    if(c.tipo === "linhas"){
+      lay = L.polyline(c.l.map(ll), { renderer:R.lin, color:e.cor || "#8a8f98", weight:e.peso || .8, opacity:e.opacidade != null ? e.opacidade : .95, interactive:false, smoothFactor:1.2 });
+    } else {
+      var o = { color:e.cor, weight:e.peso, opacity:e.opacidade, fill:true, interactive:false, smoothFactor:1.2 };
+      if(e.preenchimento === "cruzado" || e.preenchimento === "quadriculado"){ o.renderer = R.hach; o.fillColor = e.preenchimento === "cruzado" ? "url(#prjCruz)" : "url(#prjXadrez)"; o.fillOpacity = 1; }
+      else { o.renderer = R.poli; o.fillColor = e.preenchimento; o.fillOpacity = e.opPreench != null ? e.opPreench : .5; }
+      lay = L.polygon(c.p.map(function(pol){ return pol.map(ll); }), o);
+    }
+    cam[grupo].push(lay);
+  });
+  cam.faixa.push(L.polyline(d.faixa.map(ll), { renderer:R.fx, color:PRJ_CORES.faixa, weight:3, opacity:1, interactive:false }));
+  cam.eixo.push(L.polyline(d.eixo.map(ll), { renderer:R.fx, color:PRJ_CORES.eixo, weight:2.2, opacity:.98, lineCap:"butt", interactive:false }));
+  cam.est.push(prjCamadaEstacas(d));
+  cadCamadas(cam, R.cad, ll);
+  PRJ.cam = cam;
+  Object.keys(cam).forEach(function(k){ if(PRJ.vis[k]) cam[k].forEach(function(l){ l.addTo(m); }); });
+  cadRotulos();
+  var alvo = PRJ.primeiroCtd && cadAchar(PRJ.primeiroCtd);
+  if(alvo){ PRJ.primeiroCtd = null; cadIr(alvo.ctd); }
+  else if(PRJ.primeiroCtd && PRJ.cad[PRJ.sps]){ flash(PRJ.primeiroCtd + ": sem perímetro no mapa"); PRJ.primeiroCtd = null; prjTudo(true); }
+  else if(PRJ.pos && prjNoProjeto() && PRJ.segue) prjCentrar(); else if(!PRJ.sel) prjTudo(true);
+  prjLegenda();
+  prjMsg("");
+}
+
+/* ---------- perímetros dos cadastros (09/12/2026) ---------- */
+// cada item: { ctd, d:[anéis] área abrangida pelo projeto, t:[anéis] perímetro total do imóvel } → + caixa e ponto do rótulo
+function caixaDe(aneis){
+  var b = null;
+  aneis.forEach(function(a){ a.forEach(function(p){
+    if(!b) b = [p[0], p[1], p[0], p[1]]; else { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); }
+  }); });
+  return b;
+}
+function cadPreparar(c){
+  (c.itens || []).forEach(function(it){
+    var prin = it.d.length ? it.d : it.t;
+    it.caixa = caixaDe(it.d.concat(it.t));   // para saber se o GPS pode estar dentro
+    it.caixaP = caixaDe(prin);               // enquadramento e tamanho do rótulo: a área abrangida (ou o total, se só houver ele)
+    it.rot = cadPontoRotulo(prin);
+  });
+  return c;
+}
+// ponto do rótulo: centróide do maior anel; se cair fora (anel em "L"), o vértice médio do anel
+function cadPontoRotulo(aneis){
+  var maior = null, am = -1;
+  aneis.forEach(function(a){ var s = 0; for(var i = 0, j = a.length - 1; i < a.length; j = i++) s += (a[j][0] + a[i][0]) * (a[j][1] - a[i][1]); s = Math.abs(s); if(s > am){ am = s; maior = a; } });
+  if(!maior) return null;
+  var cx = 0, cy = 0, A = 0;
+  for(var i = 0, j = maior.length - 1; i < maior.length; j = i++){ var f = maior[j][0] * maior[i][1] - maior[i][0] * maior[j][1]; A += f; cx += (maior[j][0] + maior[i][0]) * f; cy += (maior[j][1] + maior[i][1]) * f; }
+  if(Math.abs(A) < 1e-14) return maior[0];
+  var c = [cx / (3 * A), cy / (3 * A)];
+  return dentroAnel(c, maior) ? c : maior[Math.floor(maior.length / 2)];
+}
+function dentroAnel(p, a){
+  var x = p[0], y = p[1], dentro = false;
+  for(var i = 0, j = a.length - 1; i < a.length; j = i++){
+    var xi = a[i][0], yi = a[i][1], xj = a[j][0], yj = a[j][1];
+    if(((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) dentro = !dentro;
+  }
+  return dentro;
+}
+function cadCamadas(cam, rend, ll){
+  var c = PRJ.cad[PRJ.sps]; PRJ.rotulos = [];
+  if(!c) return;
+  c.itens.forEach(function(it){
+    var abrir = function(ev){ L.DomEvent.stopPropagation(ev); cadSelecionar(it.ctd); };
+    if(it.t.length){
+      var lt = L.polygon(it.t.map(ll), L.extend({ renderer:rend, pane:"pCad" }, CAD_T)).on("click", abrir); cam.cadT.push(lt);
+    }
+    if(it.d.length){
+      var ld = L.polygon(it.d.map(ll), L.extend({ renderer:rend, pane:"pCad" }, CAD_D)).on("click", abrir); cam.cadD.push(ld); it._ld = ld;
+    }
+    if(it.rot) PRJ.rotulos.push({ it:it, tt:L.tooltip({ permanent:true, direction:"center", className:"cad-rot", interactive:false, pane:"tooltipPane" }).setLatLng([it.rot[1], it.rot[0]]).setContent(esc(it.ctd)) });
+  });
+}
+// rótulo só quando o contorno tem tamanho na tela para o texto (os lotes 006A…Z são estreitos e se amontoariam);
+// o do CTD selecionado aparece sempre
+function cadRotulos(){
+  var m = PRJ.mapa; if(!m || !PRJ.rotulos) return;
+  var z = m.getZoom(), mostra = z >= CAD_ZOOM_ROT && (PRJ.vis.cadD || PRJ.vis.cadT);
+  var px = function(b){ var a = m.project([b[1], b[0]], z), c = m.project([b[3], b[2]], z); return Math.min(Math.abs(c.x - a.x), Math.abs(c.y - a.y)) + 0.35 * Math.max(Math.abs(c.x - a.x), Math.abs(c.y - a.y)); };
+  PRJ.rotulos.forEach(function(r){
+    var sel = r.it.ctd === PRJ.sel;
+    var on = (r.it.d.length ? PRJ.vis.cadD : PRJ.vis.cadT) && (sel ? z >= 12 : mostra && r.it.caixaP && px(r.it.caixaP) >= 70);
+    if(on && !m.hasLayer(r.tt)) r.tt.addTo(m); else if(!on && m.hasLayer(r.tt)) m.removeLayer(r.tt);
+    var el = r.tt.getElement && r.tt.getElement(); if(el) el.classList.toggle("sel", r.it.ctd === PRJ.sel);
+  });
+}
+// "CTD 001" acha também "CTD 001-CP" (a ficha nem sempre traz o -CP)
+function cadAchar(ctd){
+  var c = PRJ.cad[PRJ.sps]; if(!c || !ctd) return null;
+  var sem = function(s){ return s.replace(/-CP$/, ""); };
+  return c.itens.filter(function(it){ return it.ctd === ctd; })[0] || c.itens.filter(function(it){ return sem(it.ctd) === sem(ctd); })[0] || null;
+}
+function cadSelecionar(ctd){
+  PRJ.sel = ctd; cadRotulos();
+  var it = cadAchar(ctd); if(!it) return;
+  flash(ctd + " · SPS " + PRJ.sps + (it.d.length ? "" : " (só perímetro total)"));
+}
+function cadIr(ctd){
+  var it = cadAchar(ctd); if(!it || !it.caixaP || !PRJ.mapa) return;
+  prjNaoSegue();
+  PRJ.sel = it.ctd;
+  PRJ.mapa.fitBounds([[it.caixaP[1], it.caixaP[0]], [it.caixaP[3], it.caixaP[2]]], { padding:[50, 50], maxZoom:18 });
+  cadSelecionar(it.ctd);
+}
+// em que cadastro o GPS está: área abrangida primeiro, senão o perímetro total. Contornos se sobrepõem (o 006 cobre o
+// 006A…Z): vale o MENOR anel que contém o ponto, o cadastro mais específico.
+function areaAnel(a){ var s = 0; for(var i = 0, j = a.length - 1; i < a.length; j = i++) s += (a[j][0] + a[i][0]) * (a[j][1] - a[i][1]); return Math.abs(s); }
+function cadOnde(lon, lat){
+  var c = PRJ.cad[PRJ.sps]; if(!c) return null;
+  var p = [lon, lat], melhor = { d:null, t:null };
+  c.itens.forEach(function(it){
+    var b = it.caixa; if(!b || lon < b[0] || lon > b[2] || lat < b[1] || lat > b[3]) return;
+    ["d", "t"].forEach(function(tp){
+      it[tp].forEach(function(a){
+        if(!dentroAnel(p, a)) return;
+        var ar = areaAnel(a); if(!melhor[tp] || ar < melhor[tp].ar) melhor[tp] = { ctd:it.ctd, tipo:tp, ar:ar };
+      });
+    });
+  });
+  return melhor.d || melhor.t;
+}
+function cadListaAbrir(){
+  var c = PRJ.cad[PRJ.sps], el = document.getElementById("cadListaItens");
+  document.getElementById("cadListaTit").textContent = "Cadastros do SPS " + (PRJ.sps || "") + (c ? " (" + c.itens.length + ")" : "");
+  el.innerHTML = c && c.itens.length ? c.itens.map(function(it){
+    return '<button type="button" class="' + (it.d.length ? "" : "so-t") + '" onclick="cadListaFechar();cadIr(\'' + esc(it.ctd) + '\')">' + esc(it.ctd.replace(/^CTD /, "")) + '</button>';
+  }).join("") : '<div class="vazio">Nenhum perímetro de cadastro deste SPS no celular. Abra o mapa com internet para baixar.</div>';
+  document.getElementById("cadLista").classList.add("on");
+}
+function cadListaFechar(){ document.getElementById("cadLista").classList.remove("on"); }
+
+function prjNoProjeto(){
+  var p = (PRJ.idx && PRJ.idx.projetos.filter(function(x){ return x.sps === PRJ.sps; })[0]); if(!p || !p.caixa || !PRJ.pos) return false;
+  var b = p.caixa, f = 0.05;
+  return PRJ.pos.lon > b[0] - f && PRJ.pos.lon < b[2] + f && PRJ.pos.lat > b[1] - f && PRJ.pos.lat < b[3] + f;
+}
+function prjLegenda(){
+  var el = document.getElementById("prjLeg"); if(!el) return;
+  var d = PRJ.dados[PRJ.sps], est = function(id){ var c = d && (d.camadas || []).filter(function(x){ return x.id === id; })[0]; return (c && c.estilo) || {}; };
+  var itens = [
+    ["cadD","Área abrangida",'<i class="q" style="background:#00e5ff33;border-color:#00e5ff"></i>'],
+    ["cadT","Perímetro do imóvel",'<i class="pt"></i>'],
+    ["faixa","Faixa de domínio",'<i style="background:' + PRJ_CORES.faixa + '"></i>'],
+    ["eixo","Eixo",'<i style="background:' + PRJ_CORES.eixo + '"></i>'],
+    ["est","Estacas",'<i class="tr"></i>'],
+    ["corte","Corte",'<i class="q" style="background:' + (est("corte").preenchimento || "#ff69b4") + '80;border-color:' + (est("corte").cor || "#e0559b") + '"></i>'],
+    ["aterro","Aterro",'<i class="q" style="background:' + (est("aterro").preenchimento || "#ff8c1a") + '80;border-color:' + (est("aterro").cor || "#ff7a00") + '"></i>'],
+    ["proj","Projeto revisado",'<i style="background:#8a8f98"></i>']
+  ];
+  el.classList.toggle("fechada", !PRJ.legAberta);
+  el.innerHTML = '<button type="button" class="cab" aria-expanded="' + PRJ.legAberta + '" onclick="prjLegAlterna()"><span>' + (PRJ.legAberta ? "Camadas ▾" : "Camadas ▸") + '</span></button>'
+    + itens.map(function(it){
+      var on = PRJ.vis[it[0]];
+      return '<button type="button" class="' + (on ? "" : "off") + '" aria-pressed="' + on + '" onclick="prjVis(\'' + it[0] + '\')">' + it[2] + '<span>' + it[1] + '</span></button>';
+    }).join("");
+}
+function prjLegAlterna(){ PRJ.legAberta = !PRJ.legAberta; try{ localStorage.setItem("enprol_prj_leg", PRJ.legAberta ? "1" : "0"); }catch(e){} prjLegenda(); }
+function prjVis(k){
+  PRJ.vis[k] = !PRJ.vis[k];
+  try{ localStorage.setItem("enprol_prj_vis", JSON.stringify(PRJ.vis)); }catch(e){}
+  if(PRJ.mapa && PRJ.cam[k]) PRJ.cam[k].forEach(function(l){ if(PRJ.vis[k]) l.addTo(PRJ.mapa); else PRJ.mapa.removeLayer(l); });
+  cadRotulos();
+  prjLegenda();
+}
+function prjTudo(auto){
+  var p = PRJ.idx && PRJ.idx.projetos.filter(function(x){ return x.sps === PRJ.sps; })[0];
+  if(!PRJ.mapa || !p || !p.caixa) return;
+  if(!auto) prjNaoSegue();
+  PRJ.mapa.fitBounds([[p.caixa[1], p.caixa[0]], [p.caixa[3], p.caixa[2]]], { padding:[20, 20] });
+}
+function prjCentrar(){
+  PRJ.segue = true; var b = document.getElementById("prjEu"); if(b) b.classList.add("on");
+  if(!PRJ.pos){ flash("aguardando o GPS…"); return; }
+  if(PRJ.mapa) PRJ.mapa.setView([PRJ.pos.lat, PRJ.pos.lon], Math.max(PRJ.mapa.getZoom(), 17));
+}
+function prjGpsLigar(){
+  if(PRJ.watch != null || !navigator.geolocation){ if(!navigator.geolocation) prjGpsTxt("sem GPS", ""); return; }
+  PRJ.watch = navigator.geolocation.watchPosition(function(p){
+    var primeira = !PRJ.pos;
+    PRJ.pos = { lat:p.coords.latitude, lon:p.coords.longitude, acc:p.coords.accuracy };
+    prjGpsTxt("± " + Math.round(PRJ.pos.acc) + " m", PRJ.pos.acc <= 15 ? "ok" : "ruim");
+    if(primeira && PRJ.idx && !Q.get("sps") && !PRJ.primeiroCtd){ var s = prjMaisPerto(); if(s && s !== PRJ.sps) prjTrocaSps(s, true); }
+    prjEu(); prjKm();
+    if(PRJ.segue && PRJ.mapa) PRJ.mapa.setView([PRJ.pos.lat, PRJ.pos.lon], primeira ? 17 : PRJ.mapa.getZoom(), { animate:!primeira });
+  }, function(err){
+    prjGpsTxt(err.code === 1 ? "GPS negado" : "sem sinal de GPS", "");
+    var l = document.getElementById("prjLado"); if(l && !PRJ.pos) l.textContent = err.code === 1 ? "Libere a localização para esta página" : "Procurando satélites…";
+  }, { enableHighAccuracy:true, maximumAge:5000, timeout:30000 });
+}
+function prjGpsTxt(t, cls){ var g = document.getElementById("prjGps"); if(g){ g.textContent = t; g.className = "pt" + (cls ? " " + cls : ""); } }
+function prjEu(){
+  var m = PRJ.mapa; if(!m || !PRJ.pos) return;
+  var ll = [PRJ.pos.lat, PRJ.pos.lon];
+  if(!PRJ.eu){
+    PRJ.acc = L.circle(ll, { radius:PRJ.pos.acc, color:"#2f8cff", weight:1, fillOpacity:.12, interactive:false }).addTo(m);
+    PRJ.eu = L.marker(ll, { interactive:false, keyboard:false, zIndexOffset:1000, icon:L.divIcon({ className:"", iconSize:[20,20], html:'<div class="prj-eu"></div>' }) }).addTo(m);
+  } else { PRJ.eu.setLatLng(ll); PRJ.acc.setLatLng(ll).setRadius(PRJ.pos.acc); }
+}
+function prjFmtKm(m){ var k = Math.floor(m / 1000), r = Math.round(m - k * 1000); if(r === 1000){ k++; r = 0; } return k + "+" + String(r).padStart(3, "0"); }
+// km da estaca pela projeção no eixo formado pelas estacas de 100 m (corda de 100 m: erro de ~1 m nas curvas)
+function prjCalcKm(d, lon, lat){
+  var k = d.est.k, kx = Math.cos(lat * Math.PI / 180) * 111320.7, ky = 110574.3, best = null;
+  for(var i = 0; i + 1 < k.length; i++){
+    var a = k[i], b = k[i + 1], dm = b[2] - a[2]; if(dm <= 0 || dm > 150) continue;
+    var ax = (a[0] - lon) * kx, ay = (a[1] - lat) * ky, bx = (b[0] - lon) * kx, by = (b[1] - lat) * ky;
+    var vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy; if(!L2 || L2 > 250 * 250) continue;
+    var t = Math.max(0, Math.min(1, -(ax * vx + ay * vy) / L2)), px = ax + t * vx, py = ay + t * vy, dist = Math.sqrt(px * px + py * py);
+    if(!best || dist < best.d) best = { d:dist, m:a[2] + t * dm, lado:(vx * (-ay) - vy * (-ax)) > 0 ? "esquerda" : "direita" };
+  }
+  return best;
+}
+function prjKm(){
+  var d = PRJ.dados[PRJ.sps], kmEl = document.getElementById("prjKm"), lado = document.getElementById("prjLado"), dentro = document.getElementById("prjDentro");
+  if(!kmEl || !d || !PRJ.pos) return;
+  var onde = cadOnde(PRJ.pos.lon, PRJ.pos.lat);
+  dentro.className = "c" + (onde ? " on" + (onde.tipo === "t" ? " t" : "") : "");
+  dentro.textContent = onde ? (onde.tipo === "d" ? "Dentro da área abrangida do " : "Dentro do imóvel do ") + onde.ctd : "";
+  var r = prjCalcKm(d, PRJ.pos.lon, PRJ.pos.lat);
+  if(!r){ kmEl.innerHTML = "<small>km</small>—"; lado.textContent = "Sem estacas neste projeto"; return; }
+  if(r.d > 3000){
+    kmEl.innerHTML = "<small>km</small>—";
+    lado.innerHTML = "Você está a <em>" + (r.d / 1000).toFixed(1).replace(".", ",") + " km</em> do eixo do SPS " + esc(PRJ.sps);
+    return;
+  }
+  kmEl.innerHTML = "<small>km</small>" + prjFmtKm(r.m);
+  lado.innerHTML = r.d < 1.5 ? "<em>Sobre o eixo</em>" : "<em>" + Math.round(r.d) + " m</em> à " + r.lado + " do eixo (sentido do km)";
+}
+// embutido na aba Projeto da ficha: o GPS para quando a aba sai de cena (a ficha remove o iframe)
+document.addEventListener("visibilitychange", function(){
+  if(document.hidden){ if(PRJ.watch != null && navigator.geolocation){ navigator.geolocation.clearWatch(PRJ.watch); PRJ.watch = null; } }
+  else prjGpsLigar();
+});
+prjAbrir();
+</script>
+</body>
+</html>
