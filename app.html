@@ -9381,7 +9381,7 @@ A Nota Agronômica (N.A.) varia de 0,00 a 1,00, sendo que valores mais próximos
 <h2 class="vsec acc" onclick="FV_toggleSec(this)"><span>5 — INFORMAÇÕES COMPLEMENTARES (PROPRIEDADE)</span><span class="acc-chevron">▾</span></h2><div class="vcard"><div class="vfield grow"><label>5.1 Obras e Melhorias das Terras</label><input type="text" id="fb_51_obras" placeholder="Ex.: AUSENTES"></div><div class="vfield grow"><label>5.2 Outras Atividades</label><input type="text" id="fb_52_ativ" placeholder="Ex.: NÃO HÁ"></div><div class="vsub">5.3 Fotografias do imóvel</div><label class="img-drop" id="fb_fotos_drop"><span class="ic">📷</span><span class="t">Clique ou arraste as fotografias do imóvel</span><span class="h">Várias imagens • JPG ou PNG</span><input type="file" accept="image/*" multiple id="fb_fotos_file"></label><div class="fb-fotos-prev" id="fb_fotos_prev"></div><input type="checkbox" id="fb_fotos_campo" hidden><div id="fb_fotos_fontes" data-sem-doc></div><!-- 17/11/2026 (Fernando): bloco da assinatura sem utilidade na tela; nome, cargo, registro, local/data e rubrica vêm do Nome do Aplicador(a) (js/119) -->
 <div id="fb_ass_bloco" hidden style="display:none"><div class="vsub">Assinatura do(a) vistoriador(a)</div><div id="fb_ass_auto" hidden style="display:none"><input type="text" id="fb_ass_nome"><input type="text" id="fb_ass_cargo"><input type="text" id="fb_ass_reg"><input type="text" id="fb_ass_local"></div><p class="hint-auto" style="margin:0 0 8px;">Nome, cargo, registro e a assinatura digitalizada vêm do <b>Nome do Aplicador(a)</b>; local e data, do município do imóvel e da <b>Data</b> da vistoria.</p></div><!-- 17/11/2026 (Fernando): a assinatura vem da profissional selecionada (FB_APLICADORES); o envio de imagem fica oculto -->
 <div id="fb_ass_img_bloco" hidden style="display:none"><div class="vsub">Assinatura digitalizada (imagem)</div><label class="img-drop" id="fb_ass_img_drop"><span class="ic">✍️</span><span class="t">Clique para enviar a imagem da assinatura</span><span class="h">Imagem única • JPG ou PNG</span><input type="file" accept="image/*" id="fb_ass_img_file"></label><div id="fb_ass_img_prev" style="margin-top:8px;"></div></div></div>
-<div class="vactions"><span style="font-size:12.5px;color:#7a8797;">Os downloads (PDF / backup) ficam no botão <b>⬇️ Download</b> na barra do topo.</span></div>
+<div class="vactions"><span style="font-size:12.5px;color:#7a8797;">Os PDFs ficam em <b>Baixar material técnico</b>, na barra do topo.</span></div>
 </div>
 </section>
 
@@ -11461,7 +11461,7 @@ A Nota Agronômica (N.A.) varia de 0,00 a 1,00, sendo que valores mais próximos
     </div>
 
     <div class="vactions" style="margin-top:16px;">
-      <span style="font-size:12.5px;color:#7a8797;">O PDF do Parecer fica no botão <b>⬇️ Download</b> na barra do topo. Para regerar os textos automáticos, use <b>↧ Puxar dados</b> lá em cima.</span>
+      <span style="font-size:12.5px;color:#7a8797;">O PDF do Parecer fica em <b>Baixar material técnico</b>, na barra do topo. Para regerar os textos automáticos, use <b>↧ Puxar dados</b> lá em cima.</span>
     </div>
     </div>
   </div>
@@ -22332,7 +22332,9 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
   // fotos da aba Campo desses tópicos (o arquivo morto nunca entra); Campo sem nenhuma foto: as da Ficha de Vistoria (5.3)
   function fotosCampoAnexo(){
     let todas = []; try{ todas = ((window.CAMPO_getFotos ? window.CAMPO_getFotos() : []) || []).filter(function(f){ return f && f.src; }); }catch(e){}
-    if(todas.length) return todas.filter(function(f){ return !f.gid || GID_LAUDO.test(f.gid); });
+    // 12/12/2026: a foto ligada a uma benfeitoria calculada (Técnica › 📷 Fotos, js/220) entra mesmo estando em outro tópico do Campo
+    const daBenf = function(f){ try{ return !!(window.BNF_fotoVinculo && window.BNF_fotoVinculo(f.src)); }catch(e){ return false; } };
+    if(todas.length) return todas.filter(function(f){ return !f.gid || GID_LAUDO.test(f.gid) || daBenf(f); });
     let l = []; try{ l = ((window.FB_getFotos ? window.FB_getFotos() : []) || []).filter(function(f){ return f && f.src; }); }catch(e){}
     return l;
   }
@@ -22353,9 +22355,9 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     try{ if(window.CAMPO_organizarFotos){ const o = await window.CAMPO_organizarFotos(lista); if(o && o.itens && o.itens.length) org = o; } }catch(e){ console.warn("organizar fotos:", e); }
     // só área abrangida pelo projeto + Benfeitorias (GID_LAUDO); a mesma imagem que também está em outro tópico pode ter caído nele: refiltra.
     // Sem tópicos (fotos só da Ficha), vai tudo.
-    const subBenf = function(f){ return !!(f.ref && f.ref.gid !== "fotosAreaDesap"); };
+    const subBenf = function(f){ return !!(f.benf || (f.ref && f.ref.gid !== "fotosAreaDesap")); };
     if(org.temTopicos){
-      org.itens = org.itens.filter(function(f){ return f && f.ref && GID_LAUDO.test(f.ref.gid); });
+      org.itens = org.itens.filter(function(f){ return f && (f.benf || (f.ref && GID_LAUDO.test(f.ref.gid))); });
       if(!org.itens.some(function(f){ return f.src; })) throw new Error("sem fotografias da área abrangida pelo projeto nem de benfeitorias na aba Campo");
       org.itens.forEach(function(f){ if(subBenf(f)) f.topico = "Benfeitorias"; });   // as galerias antigas de benfeitorias juntas no subtópico
     }
@@ -23246,7 +23248,7 @@ function AV_gerarDescSituacao(){
     const tr=document.createElement("tr");
     tr.className="bnf-lin";
     tr.innerHTML =
-      '<td><textarea class="bnf-disc" placeholder="Discriminação da benfeitoria"></textarea><div class="bnf-fonte"></div><button type="button" class="bnf-sg-tg">▸ SGPD</button></td>'+
+      '<td><textarea class="bnf-disc" placeholder="Discriminação da benfeitoria"></textarea><div class="bnf-fonte"></div><button type="button" class="bnf-sg-tg">▸ SGPD</button><button type="button" class="bnf-fot-tg" title="Fotografias desta benfeitoria, escolhidas entre as da aba Campo. Saem no Relatório Fotográfico, em Benfeitorias, com a discriminação como legenda.">📷 Fotos</button><input type="hidden" class="bnf-fotos"><div class="bnf-fot-th"></div></td>'+
       '<td class="bnf-col-dep"><input type="text" class="bnf-dep" placeholder="ex: 0,60 ou PRODUTIVA"></td>'+
       '<td><input type="text" class="bnf-estado" placeholder="ex: BOM"></td>'+
       '<td class="bnf-col-un"><input type="text" class="bnf-unid" placeholder="und."></td>'+
@@ -23262,7 +23264,7 @@ function AV_gerarDescSituacao(){
     tr.className="bnf-lin";
     tr.innerHTML =
       // 13/11/2026 (Fernando): observação opcional da benfeitoria não reprodutiva — sai no quadro OBSERVAÇÃO da prancha, junto da descrição
-      '<td><textarea class="bnf-disc" placeholder="Discriminação + memória de cálculo"></textarea><div class="bnf-fonte"></div><button type="button" class="bnf-sg-tg">▸ SGPD</button>'+
+      '<td><textarea class="bnf-disc" placeholder="Discriminação + memória de cálculo"></textarea><div class="bnf-fonte"></div><button type="button" class="bnf-sg-tg">▸ SGPD</button><button type="button" class="bnf-fot-tg" title="Fotografias desta benfeitoria, escolhidas entre as da aba Campo. Saem no Relatório Fotográfico, em Benfeitorias, com a discriminação como legenda.">📷 Fotos</button><input type="hidden" class="bnf-fotos"><div class="bnf-fot-th"></div>'+
         '<button type="button" class="bnf-obs-tg" aria-expanded="false" title="Observação desta benfeitoria (ex.: cerca de uso compartilhado). Sai na prancha de situação, no quadro Observação, junto da descrição.">+ Observação</button>'+
         '<label class="bnf-obs-box" hidden><span>Observação (vai para a prancha, em Observação)</span><input type="text" class="bnf-obs" maxlength="160" placeholder="ex.: Cerca de uso compartilhado com o confrontante"></label></td>'+
       '<td class="bnf-col-un"><input type="text" class="bnf-unid" placeholder="m"></td>'+
@@ -24277,7 +24279,7 @@ function AV_gerarDescSituacao(){
     }
     tr.querySelectorAll("input,textarea").forEach(el=> el.addEventListener("input", function(){
       BNF_recalc();
-      if(/bnf-obs/.test(el.className)) return;                                // qtd/dep/V.U. mudam os automáticos do SGPD
+      if(/bnf-obs|bnf-fotos/.test(el.className)) return;                                // qtd/dep/V.U. mudam os automáticos do SGPD
       montarSg(tr, grupoDe(tr));
     }));
     if(dados){
@@ -24285,6 +24287,7 @@ function AV_gerarDescSituacao(){
       set(".bnf-disc",dados.disc); set(".bnf-dep",dados.dep); set(".bnf-estado",dados.estado);
       set(".bnf-unid",dados.unid); set(".bnf-qtd",dados.qtd); set(".bnf-vu",dados.vu);
       set(".bnf-obs",dados.obs); obsSync();
+      if(Array.isArray(dados.fotos)) set(".bnf-fotos", dados.fotos.join("|"));   // 12/12/2026: fotos da benfeitoria (js/220)
       if(dados.tabela){ tr.dataset.tabela = dados.tabela; }
       if(dados.img){ tr.dataset.img = dados.img; }
       if(dados.sg && typeof dados.sg === "object"){ tr.dataset.sg = JSON.stringify(dados.sg); }
@@ -24497,6 +24500,7 @@ function AV_gerarDescSituacao(){
       tabela: tr.dataset.tabela||"",
       img: tr.dataset.img||"",
       obs: (tr.querySelector(".bnf-obs")?.value||"").trim() || undefined,
+      fotos: (function(v){ v = String(v || "").split("|").filter(Boolean); return v.length ? v : undefined; })(tr.querySelector(".bnf-fotos")?.value),
       sg: Object.keys(sg).length ? sg : undefined
     };
   }
@@ -55588,7 +55592,7 @@ window.DRL_gerarPDF=async function(opts){
   window.CAMPO_render = CAMPO_render;
   window.CAMPO_getFotos = function(){
     if(!CAMPO) return [];
-    return todasFotos(CAMPO).map(function(o){ return {src:o.p.src, legenda:legenda(o), gid:o.gid}; });   // gid: tópico do Campo (o laudo filtra por ele)
+    return todasFotos(CAMPO).map(function(o){ return {src:o.p.src, legenda:legenda(o), gid:o.gid, grupo:String(o.grupo).split(" (")[0]}; });   // grupo: título do tópico (seletor de fotos das benfeitorias, js/220)   // gid: tópico do Campo (o laudo filtra por ele)
   };
 
   /* ---------------- envio para a Ficha de Vistoria ---------------- */
@@ -55686,6 +55690,7 @@ window.DRL_gerarPDF=async function(opts){
     }
     itens.sort(function(a, b){ return (a.rank - b.rank) || (a.i - b.i); });
     if(tem) itens.forEach(function(o){ if(!o.topico) o.topico = "Demais fotografias"; });
+    if(tem && window.BNF_fotosNoRelatorio){ try{ window.BNF_fotosNoRelatorio(itens, chaveFoto); }catch(e){ console.warn("fotos das benfeitorias:", e); } }   // 12/12/2026: foto da benfeitoria → tópico Benfeitorias (js/220)
     return { itens:itens, temTopicos:tem };
   };
   var MAPAS_REL = {}, MAPAS_REL_N = [];
@@ -56596,6 +56601,7 @@ window.DRL_gerarPDF=async function(opts){
   }
   var COR_GAL = { fotosImovel:"#2f9e6a", fotosAcesso:"#1f6fc0", fotosAreaDesap:"#d8372c", fotosBenf:"#e0962b", fotosBenfTotal:"#e0962b", fotosBenfFaixa:"#8e5bd0" };
   function corGaleria(gid){ return COR_GAL[gid] || "#5b6b7b"; }
+  window.CAMPO_corGaleria = corGaleria;   // 12/12/2026: mesma cor do alfinete nas galerias (js/219) e no seletor de fotos das benfeitorias (js/220)
   function legendaGalerias(f){
     var vis = {}, out = [];
     pontosFotos(f).forEach(function(q){ if(!vis[q.gid]){ vis[q.gid] = 1; out.push({ gid:q.gid, t:String(q.grupo).split(" (")[0], cor:corGaleria(q.gid) }); } });
@@ -56666,6 +56672,7 @@ window.DRL_gerarPDF=async function(opts){
 
   /* ---------- mapa na tela (Leaflet, satélite Esri) ---------- */
   var LMAP = null, _lfl = null;
+  window.CM_mapaAtual = function(){ return LMAP; };   // 12/12/2026: js/219 liga a foto da galeria ao alfinete (só leitura)
   function carregarLeaflet(){
     if(window.L && window.L.map) return Promise.resolve();
     if(_lfl) return _lfl;
@@ -56691,6 +56698,55 @@ window.DRL_gerarPDF=async function(opts){
     if(g.pts.length > 4) h += '<div class="cm-pop-m">+ ' + (g.pts.length - 4) + ' foto(s) no mesmo ponto</div>';
     return h + '</div>';
   }
+  /* 12/12/2026 (Fernando): camadas do mapa das fotos na gaveta "☰ Camadas", com o visual do Mapa Geral do Painel Geral.
+     Aqui só o que interessa: cada tópico de fotos, a área abrangida pelo projeto e o perímetro do imóvel (fundo: satélite).
+     O que fica ligado é lembrado nesta máquina. */
+  var CM_VIS_K = "cm_camadas_vis", CM_DOCK_K = "cm_camadas_dock";
+  function cmVis(){ try{ return JSON.parse(localStorage.getItem(CM_VIS_K) || "{}") || {}; }catch(e){ return {}; } }
+  function cmVisSet(k, on){ var v = cmVis(); if(on) delete v[k]; else v[k] = 0; try{ localStorage.setItem(CM_VIS_K, JSON.stringify(v)); }catch(e){} }
+  function cmLigada(k){ return cmVis()[k] !== 0; }
+  function cmMostrar(M, lista, on){ (lista || []).forEach(function(l){ if(on){ if(!M.hasLayer(l)) l.addTo(M); } else if(M.hasLayer(l)) M.removeLayer(l); }); }
+  function cmDock(M, REF){
+    var L = window.L;
+    var Ctl = L.Control.extend({ options:{ position:"topright" }, onAdd:function(){
+      var box = L.DomUtil.create("div", "cm-dock-wrap");
+      L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box);
+      return box;
+    } });
+    var ctl = new Ctl(); ctl.addTo(M);
+    var box = ctl.getContainer(), aberto = false;
+    try{ aberto = localStorage.getItem(CM_DOCK_K) === "1"; }catch(e){}
+    function linha(k, sw, txt, n){
+      return '<label' + (REF[k] && REF[k].length ? "" : ' hidden') + ' data-cm-lin="' + k + '"><input type="checkbox" data-cm="' + k + '"' + (cmLigada(k) ? " checked" : "") + '>' + sw + '<span>' + esc(txt) + (n != null ? ' <em class="cm-n">' + n + '</em>' : "") + '</span></label>';
+    }
+    var gal = Object.keys(REF.gal).map(function(gid){ var g = REF.gal[gid];
+      return '<label data-cm-lin="g:' + gid + '"><input type="checkbox" data-cm="g:' + gid + '"' + (cmLigada("g:" + gid) ? " checked" : "") + '><i class="cm-sw-pin" style="--c:' + g.cor + '"></i><span>' + esc(g.t) + ' <em class="cm-n">' + g.n + '</em></span></label>'; }).join("");
+    box.innerHTML = '<button type="button" class="cm-cam-bt" aria-pressed="' + aberto + '" title="Fotografias, área abrangida e perímetro do imóvel">☰ Camadas</button>'
+      + '<div class="cm-dock"' + (aberto ? "" : " hidden") + '>'
+      + '<div class="pgm-camadas"><div class="pgm-t">Camadas</div>'
+      +   (gal ? '<div class="cm-cam-sub">Fotografias</div>' + gal : '<div class="pgm-int">Nenhuma foto com coordenada.</div>')
+      +   '<div class="cm-cam-sub">Imóvel</div>'
+      +   linha("desap", '<span class="pgm-sw cm-sw-desap"></span>', "Área abrangida pelo projeto (KML)")
+      +   linha("total", '<span class="pgm-sw cm-sw-total"></span>', "Perímetro do imóvel")
+      + '</div></div>';
+    var dk = box.querySelector(".cm-dock"), bt = box.querySelector(".cm-cam-bt");
+    bt.onclick = function(){ aberto = dk.hidden; dk.hidden = !aberto; bt.setAttribute("aria-pressed", aberto ? "true" : "false"); try{ localStorage.setItem(CM_DOCK_K, aberto ? "1" : "0"); }catch(e){} };
+    // camadas
+    function chave(k){ return k.indexOf("g:") === 0 ? REF.gal[k.slice(2)].layers : REF[k]; }
+    Array.prototype.forEach.call(box.querySelectorAll("input[data-cm]"), function(cb){
+      var k = cb.getAttribute("data-cm");
+      cmMostrar(M, chave(k), cb.checked);
+      cb.onchange = function(){ cmVisSet(k, cb.checked); cmMostrar(M, chave(k), cb.checked); };
+    });
+    return {
+      // camada que chegue depois do desenho
+      chegou: function(k){
+        var lb = box.querySelector('[data-cm-lin="' + k + '"]'); if(!lb) return;
+        lb.hidden = !(REF[k] && REF[k].length);
+        cmMostrar(M, REF[k], lb.querySelector("input").checked);
+      }
+    };
+  }
   async function relMapaDesenhar(){
     var el = _("cm_mapa"); if(!el || !CAMPO) return;
     var f = CAMPO, R = relEstado(f);
@@ -56700,12 +56756,11 @@ window.DRL_gerarPDF=async function(opts){
     var L = window.L;
     var sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
       { maxNativeZoom:18, maxZoom:21, attribution:"Imagens © Esri, Maxar, Earthstar Geographics" });
-    var osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom:19, attribution:"© OpenStreetMap" });
     el.innerHTML = "";                         // 15/10/2026: tira o "Carregando o mapa…" antes de o Leaflet medir o contêiner (o texto ficava por cima e o mapa nascia com tamanho errado)
     LMAP = L.map(el, { layers:[sat], scrollWheelZoom:false });
     LMAP.invalidateSize(false);
     try{ if(window.ResizeObserver){ var _ro = new ResizeObserver(function(){ if(LMAP && LMAP.getContainer() === el) LMAP.invalidateSize(false); }); _ro.observe(el); LMAP.on("unload", function(){ _ro.disconnect(); }); } }catch(e){}
-    L.control.layers({ "Satélite":sat, "Mapa de ruas":osm }, null, { collapsed:true }).addTo(LMAP);
+    var REF = { gal:{}, ficha:[], desap:[], total:[] };   // 12/12/2026: camadas da gaveta (cmDock)
     L.control.scale({ imperial:false }).addTo(LMAP);
     LMAP.on("focus click", function(){ LMAP.scrollWheelZoom.enable(); });
     LMAP.on("blur", function(){ LMAP.scrollWheelZoom.disable(); });
@@ -56715,18 +56770,20 @@ window.DRL_gerarPDF=async function(opts){
       var n0 = Math.min.apply(null, g.pts.map(function(q){ return q.n; }));
       var mk = L.marker([g.lat, g.lon], { icon:L.divIcon({ className:"cm-pinwrap", html:pinHtml(n0, corGaleria(g.gid), g.st), iconSize:[28, 28], iconAnchor:[14, 34], popupAnchor:[0, -30] }),
         title:"Foto " + g.pts.map(function(q){ return q.n; }).join(", ") }).addTo(LMAP);
+      var rg = REF.gal[g.gid] || (REF.gal[g.gid] = { t:String(g.pts[0].grupo).split(" (")[0], cor:corGaleria(g.gid), n:0, layers:[] });
+      rg.layers.push(mk); rg.n += g.pts.length;
       mk.bindPopup(popupHtml(g), { maxWidth:300 });
       lim.push([g.lat, g.lon]);
     });
     if(R.mapa.ficha && f.gps && isFinite(f.gps.lat)){
-      L.marker([f.gps.lat, f.gps.lon], { icon:L.divIcon({ className:"cm-pinwrap", html:'<div class="cm-pin ficha"><span>★</span></div>', iconSize:[28, 28], iconAnchor:[14, 34] }),
-        title:"Ponto da ficha (GPS do aplicativo)" }).addTo(LMAP).bindPopup("Ponto registrado pelo aplicativo de campo ao preencher a ficha" + (f.gps.precisao ? " (±" + Math.round(f.gps.precisao) + " m)" : ""));
+      REF.ficha.push(L.marker([f.gps.lat, f.gps.lon], { icon:L.divIcon({ className:"cm-pinwrap", html:'<div class="cm-pin ficha"><span>★</span></div>', iconSize:[28, 28], iconAnchor:[14, 34] }),
+        title:"Ponto da ficha (GPS do aplicativo)" }).addTo(LMAP).bindPopup("Ponto registrado pelo aplicativo de campo ao preencher a ficha" + (f.gps.precisao ? " (±" + Math.round(f.gps.precisao) + " m)" : "")));
       lim.push([f.gps.lat, f.gps.lon]);
     }
     var dpl = desapPolys();                                                   // área abrangida pelo projeto (KML), quando houver
     dpl.forEach(function(r){
       var pl = L.polygon(r.map(function(q){ return [q[1], q[0]]; }), { color:"#ffe600", weight:2.6, fillColor:"#ffe600", fillOpacity:.22 }).addTo(LMAP);
-      pl.bindTooltip("Área abrangida pelo projeto (KML)", { sticky:true });
+      pl.bindTooltip("Área abrangida pelo projeto (KML)", { sticky:true }); REF.desap.push(pl);
       r.forEach(function(q){ lim.push([q[1], q[0]]); });
     });
     /* 10/11/2026 (Fernando): o mapa da aba Campo mostra também o perímetro do imóvel (KML da área total), a faixa de domínio e o eixo
@@ -56734,27 +56791,12 @@ window.DRL_gerarPDF=async function(opts){
     var tpl = totalPolys();
     tpl.forEach(function(r){
       var pl = L.polygon(r.map(function(q){ return [q[1], q[0]]; }), { color:"#ff3b3b", weight:2.4, fill:false }).addTo(LMAP);
-      pl.bindTooltip("Perímetro do imóvel (área total)", { sticky:true });
+      pl.bindTooltip("Perímetro do imóvel (área total)", { sticky:true }); REF.total.push(pl);
       r.forEach(function(q){ lim.push([q[1], q[0]]); });
     });
-    var _lm = LMAP;
-    if(lim.length && window.D2_fetchFixo){
-      var la = lim.map(function(q){ return q[0]; }), lo = lim.map(function(q){ return q[1]; }), mg = .004;
-      var bbF = { s:Math.min.apply(null, la) - mg, n:Math.max.apply(null, la) + mg, w:Math.min.apply(null, lo) - mg, e:Math.max.apply(null, lo) + mg };
-      window.D2_fetchFixo(bbF).then(function(fx){
-        if(LMAP !== _lm || !fx) return;
-        (fx.limites || []).forEach(function(l){
-          L.polyline(l.map(function(q){ return [q[1], q[0]]; }), { color:"#ff9800", weight:2.4, dashArray:"7 5" }).addTo(_lm).bindTooltip("Faixa de domínio", { sticky:true });
-        });
-        (fx.eixos || []).forEach(function(l){
-          L.polyline(l.map(function(q){ return [q[1], q[0]]; }), { color:"#00e5ff", weight:3 }).addTo(_lm).bindTooltip("Eixo ferroviário", { sticky:true });
-        });
-        var lg2 = _("cm_legenda");
-        if(lg2 && ((fx.limites || []).length || (fx.eixos || []).length)) lg2.insertAdjacentHTML("beforeend",
-          ((fx.limites || []).length ? '<span><i style="background:#ff9800"></i>Faixa de domínio</span>' : "")
-          + ((fx.eixos || []).length ? '<span><i style="background:#00e5ff"></i>Eixo ferroviário</span>' : ""));
-      }).catch(function(){});
-    }
+    var DOCK = null;
+    // 12/12/2026 (Fernando): faixa de domínio e eixo saíram deste mapa — aqui interessam só as fotos, o perímetro e a área abrangida
+    try{ DOCK = cmDock(LMAP, REF); }catch(e){ console.warn("camadas do mapa das fotos:", e); }
     if(lim.length) LMAP.fitBounds(lim, { padding:[40, 40], maxZoom:18 });
     else if(f.gps && isFinite(f.gps.lat)) LMAP.setView([f.gps.lat, f.gps.lon], 14);
     else LMAP.setView([-8.5, -36.5], 7);
@@ -57073,7 +57115,8 @@ window.DRL_gerarPDF=async function(opts){
     });
     return out;
   }
-  function relModo(){ try{ return localStorage.getItem("campo_modo") === "form" ? "form" : "doc"; }catch(e){ return "doc"; } }
+  // 12/12/2026 (Fernando): Formulário e Conteúdo do relatório eram a mesma coisa para o uso do sistema — fica só o Conteúdo (edita no próprio lugar)
+  function relModo(){ return "doc"; }
   window.CAMPO_modo = function(m){
     try{ localStorage.setItem("campo_modo", m === "form" ? "form" : "doc"); }catch(e){}
     CAMPO_render();
@@ -57448,7 +57491,7 @@ window.DRL_gerarPDF=async function(opts){
     garantirEstrutura(CAMPO);
     if(vazio) vazio.style.display = "none";
     var m = relModo();
-    if(sw){ sw.style.display = ""; Array.prototype.forEach.call(sw.querySelectorAll("button"), function(b){ b.classList.toggle("on", b.getAttribute("data-m") === m); }); }
+    if(sw) sw.style.display = "none";
     if(pn) pn.classList.toggle("campodoc-on", m === "doc");
     if(m === "doc"){ box.innerHTML = ""; box.style.display = "none"; renderDoc(); }
     else { fechaDoc(); renderForm(); }
@@ -81880,7 +81923,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.12-9';
+window.APP_VERSAO = '2026.12.12-10';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.12-1';
@@ -82477,6 +82520,929 @@ window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
     window.addEventListener('focus', function(){ verificar(); });
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
+})();
+</script><style>/* ==== Barra lateral "tecido" (12/12/2026) ====
+   O fundo da barra lateral e um tecido azul-marinho e gelo em movimento lento (js/218 injeta .sb-tecido
+   e marca #appSidebar[data-desp] e --fase). Ao trocar de DESP as dobras se rearranjam; ao trocar de aba,
+   giram um pouco. Por cima, a navegacao em vidro fosco gelo, na mesma linguagem da DESP 3 / Ficha (css/217).
+   A estrutura (colunas, cartao do cadastro) e identica em todas as DESPs.
+   Paleta: marinho #0B2F55 · tinta #1B5A96 · gelo #DCEBF8 · nevoa #F4F9FE · fio #B9D1E8 · texto #1C3A57 · apoio #4E6D8C
+   body.sb-leve (maquina fraca, js/218): sem desfoque de fundo, vidro mais opaco. */
+
+#appSidebar{
+  --sbt-marinho:#0B2F55; --sbt-tinta:#1B5A96; --sbt-gelo:#DCEBF8; --sbt-nevoa:#F4F9FE;
+  --sbt-fio:rgba(27,90,150,.16); --sbt-texto:#1C3A57; --sbt-apoio:#4E6D8C;
+  --sbt-vidro:rgba(244,249,254,.70); --sbt-vidro-2:rgba(255,255,255,.68);
+  --sbt-desf:blur(22px) saturate(160%);
+  --sbt-num:Bahnschrift,"Segoe UI Variable Display","Segoe UI",sans-serif;
+  --fase:0;
+  position:sticky; isolation:isolate; overflow:hidden;
+  grid-template-columns:108px 252px !important;
+  background:linear-gradient(165deg, #EEF6FE 0%, #D3E5F6 48%, #B9D2EC 100%) !important;
+  border-right:1px solid rgba(27,90,150,.18);
+}
+#appSidebar > :not(.sb-tecido){ position:relative; z-index:1; }
+#appSidebar > :is(.sb-main, .sb-sub, .cad-card-caixa){ width:auto !important; min-width:0 !important; max-width:none !important; box-sizing:border-box; }
+
+/* ---------- o tecido ---------- */
+#appSidebar .sb-tecido{ position:absolute; inset:0; z-index:0; overflow:hidden; pointer-events:none; contain:strict; }
+#appSidebar .sb-tecido i{
+  position:absolute; left:50%; top:var(--y,50%); width:var(--w,150%); height:var(--h,26%);
+  translate:calc(-50% + var(--x,0%)) -50%; rotate:calc(var(--r,0deg) + var(--fase) * var(--g,5deg));
+  transition:top 1.9s cubic-bezier(.65,0,.25,1), translate 1.9s cubic-bezier(.65,0,.25,1), rotate 1.9s cubic-bezier(.65,0,.25,1);
+}
+#appSidebar .sb-tecido b{ position:absolute; inset:0; border-radius:50%; animation:sbtRespira var(--t,46s) ease-in-out infinite alternate; animation-delay:var(--d,0s); will-change:transform; }
+#appSidebar .sb-tecido i:nth-child(1){ --w:190%; --h:38%; --t:52s; --g:6deg; }
+#appSidebar .sb-tecido i:nth-child(2){ --w:145%; --h:24%; --t:41s; --d:-9s; --g:-5deg; }
+#appSidebar .sb-tecido i:nth-child(3){ --w:180%; --h:36%; --t:58s; --d:-21s; --g:4deg; }
+#appSidebar .sb-tecido i:nth-child(4){ --w:135%; --h:15%; --t:37s; --d:-5s; --g:-7deg; }
+#appSidebar .sb-tecido i:nth-child(5){ --w:120%; --h:13%; --t:44s; --d:-30s; --g:6deg; }
+#appSidebar .sb-tecido i:nth-child(6){ --w:150%; --h:28%; --t:49s; --d:-14s; --g:-4deg; }
+/* dobras escuras (marinho), dobra media (tinta) e brilhos (gelo) */
+#appSidebar .sb-tecido i:nth-child(1) b, #appSidebar .sb-tecido i:nth-child(3) b{
+  background:radial-gradient(closest-side at 46% 50%, rgba(5,30,60,1) 0%, rgba(10,50,96,.92) 30%, rgba(27,84,148,.52) 60%, rgba(60,120,185,0) 100%); }
+#appSidebar .sb-tecido i:nth-child(6) b{
+  background:radial-gradient(closest-side at 54% 50%, rgba(9,42,82,.92) 0%, rgba(27,90,150,.55) 45%, rgba(60,120,185,0) 100%); }
+#appSidebar .sb-tecido i:nth-child(2) b{
+  background:radial-gradient(closest-side, rgba(26,88,156,.85) 0%, rgba(70,135,200,.40) 55%, rgba(90,150,210,0) 100%); }
+#appSidebar .sb-tecido i:nth-child(4) b, #appSidebar .sb-tecido i:nth-child(5) b{
+  background:radial-gradient(closest-side, rgba(255,255,255,.96) 0%, rgba(240,247,255,.55) 48%, rgba(240,247,255,0) 100%); }
+/* trama da malha (furinhos do tecido), parada */
+#appSidebar .sb-tecido::after{
+  content:""; position:absolute; inset:0;
+  background-image:radial-gradient(circle, rgba(255,255,255,.75) 0 .8px, transparent 1.25px), radial-gradient(circle, rgba(255,255,255,.75) 0 .8px, transparent 1.25px);
+  background-size:6px 6px; background-position:0 0, 3px 3px; mix-blend-mode:soft-light; opacity:.85;
+}
+@keyframes sbtRespira{
+  0%{ transform:translate(-6%, -5%) rotate(-4deg) scale(1); }
+  50%{ transform:translate(5%, 4%) rotate(3deg) scale(1.07); }
+  100%{ transform:translate(-3%, 7%) rotate(6deg) scale(.96); }
+}
+/* arranjo das dobras por DESP (y = altura na barra, x = deslocamento, r = inclinacao) */
+/* em toda DESP uma dobra escura (1) atravessa a parte livre da coluna das DESPs (y 30-45%, deslocada para a esquerda) */
+#appSidebar[data-desp="desp1"] .sb-tecido i:nth-child(1){ --y:38%; --x:-16%; --r:-28deg; }
+#appSidebar[data-desp="desp1"] .sb-tecido i:nth-child(2){ --y:62%; --x:12%;  --r:20deg; }
+#appSidebar[data-desp="desp1"] .sb-tecido i:nth-child(3){ --y:92%; --x:-4%;  --r:-20deg; }
+#appSidebar[data-desp="desp1"] .sb-tecido i:nth-child(4){ --y:21%; --x:8%;   --r:-32deg; }
+#appSidebar[data-desp="desp1"] .sb-tecido i:nth-child(5){ --y:55%; --x:-12%; --r:-26deg; }
+#appSidebar[data-desp="desp1"] .sb-tecido i:nth-child(6){ --y:4%;  --x:6%;   --r:14deg; }
+#appSidebar[data-desp="desp2"] .sb-tecido i:nth-child(1){ --y:33%; --x:-12%; --r:24deg; }
+#appSidebar[data-desp="desp2"] .sb-tecido i:nth-child(2){ --y:68%; --x:-8%;  --r:-22deg; }
+#appSidebar[data-desp="desp2"] .sb-tecido i:nth-child(3){ --y:96%; --x:10%;  --r:26deg; }
+#appSidebar[data-desp="desp2"] .sb-tecido i:nth-child(4){ --y:52%; --x:-14%; --r:22deg; }
+#appSidebar[data-desp="desp2"] .sb-tecido i:nth-child(5){ --y:16%; --x:10%;  --r:-24deg; }
+#appSidebar[data-desp="desp2"] .sb-tecido i:nth-child(6){ --y:0%;  --x:-6%;  --r:-16deg; }
+#appSidebar[data-desp="laudo"] .sb-tecido i:nth-child(1){ --y:44%; --x:-18%; --r:-14deg; }
+#appSidebar[data-desp="laudo"] .sb-tecido i:nth-child(2){ --y:20%; --x:8%;   --r:32deg; }
+#appSidebar[data-desp="laudo"] .sb-tecido i:nth-child(3){ --y:88%; --x:12%;  --r:-34deg; }
+#appSidebar[data-desp="laudo"] .sb-tecido i:nth-child(4){ --y:30%; --x:-6%;  --r:-18deg; }
+#appSidebar[data-desp="laudo"] .sb-tecido i:nth-child(5){ --y:66%; --x:-10%; --r:26deg; }
+#appSidebar[data-desp="laudo"] .sb-tecido i:nth-child(6){ --y:2%;  --x:14%;  --r:-20deg; }
+#appSidebar[data-desp="utilitarios"] .sb-tecido i:nth-child(1){ --y:36%; --x:-14%; --r:30deg; }
+#appSidebar[data-desp="utilitarios"] .sb-tecido i:nth-child(2){ --y:64%; --x:-10%; --r:-22deg; }
+#appSidebar[data-desp="utilitarios"] .sb-tecido i:nth-child(3){ --y:94%; --x:6%;   --r:22deg; }
+#appSidebar[data-desp="utilitarios"] .sb-tecido i:nth-child(4){ --y:18%; --x:-10%; --r:32deg; }
+#appSidebar[data-desp="utilitarios"] .sb-tecido i:nth-child(5){ --y:52%; --x:14%;  --r:-18deg; }
+#appSidebar[data-desp="utilitarios"] .sb-tecido i:nth-child(6){ --y:3%;  --x:-4%;  --r:12deg; }
+
+/* ---------- coluna das DESPs: pilulas de vidro sobre o tecido ---------- */
+#appSidebar .sb-main{ background:transparent !important; padding:12px 0 12px 10px !important; gap:6px !important; border:0 !important; box-shadow:none !important; }
+#appSidebar .sb-grp-btn{
+  position:relative; display:flex; align-items:center; justify-content:space-between;
+  height:44px !important; margin:0 10px 0 0 !important; padding:0 10px 0 12px !important; white-space:nowrap; overflow:hidden;
+  background:var(--sbt-vidro-2) !important; color:var(--sbt-texto) !important;
+  border:1px solid rgba(255,255,255,.7) !important; border-radius:12px !important;
+  box-shadow:0 1px 2px rgba(11,47,85,.08), 0 6px 16px -10px rgba(11,47,85,.35) !important;
+  -webkit-backdrop-filter:blur(10px) saturate(140%); backdrop-filter:blur(10px) saturate(140%);
+  font:600 14.5px/1 var(--sbt-num) !important; letter-spacing:.01em; text-align:left;
+  transition:background .25s, color .25s, margin .35s cubic-bezier(.65,0,.25,1), border-radius .35s;
+}
+#appSidebar .sb-grp-btn:is([data-grupo="utilitarios"], [data-grupo="saneagua"]){ font-size:11.5px !important; letter-spacing:0; padding:0 6px 0 9px !important; }
+#appSidebar .sb-grp-btn:hover{ background:rgba(255,255,255,.9) !important; color:var(--sbt-marinho) !important; }
+/* a DESP ativa e uma aba que encosta no painel de documentos: e dela que a lista ao lado depende */
+#appSidebar .sb-grp-btn.ativa{
+  margin-right:0 !important; border-radius:12px 0 0 12px !important;
+  background:var(--sbt-marinho) !important; color:#fff !important; border-color:var(--sbt-marinho) !important;
+  box-shadow:0 8px 20px -10px rgba(11,47,85,.7) !important;
+}
+body.ctx-on #appSidebar .sb-grp-btn.ctx-tem::after{ flex:0 0 7px; width:7px !important; height:7px !important; margin-left:6px !important; border-radius:50% !important; background:var(--pend, #D99A1E) !important; vertical-align:0 !important; }
+body.ctx-on #appSidebar .sb-grp-btn.ativa.ctx-tem::after{ background:var(--pend-luz, #F2C14E) !important; }
+
+/* ---------- painel de documentos: lamina de vidro gelo ---------- */
+#appSidebar .sb-sub{
+  margin:12px 10px 10px 0; padding:8px 8px 18px !important;
+  background:var(--sbt-vidro) !important; border:1px solid rgba(255,255,255,.75) !important;
+  border-radius:0 16px 16px 16px; box-shadow:0 18px 40px -26px rgba(11,47,85,.55) !important;
+  -webkit-backdrop-filter:var(--sbt-desf); backdrop-filter:var(--sbt-desf);
+  scrollbar-width:thin; scrollbar-color:rgba(27,90,150,.3) transparent;
+}
+#appSidebar .sb-grp{
+  margin:12px 10px 6px !important; padding:0 !important; color:var(--sbt-apoio) !important;
+  font-size:12px !important; font-weight:600 !important; text-transform:none !important; letter-spacing:0 !important;
+}
+#appSidebar .sb-sub-grupo > .sb-grp:first-child{ margin-top:6px !important; }
+#appSidebar .sb-link{
+  display:block; width:100%; margin:1px 0 !important; padding:9px 12px !important;
+  color:var(--sbt-texto) !important; background:transparent !important; border:0 !important; border-radius:10px !important;
+  font-size:13.5px !important; line-height:1.35 !important; font-weight:500 !important; text-align:left; box-shadow:none !important;
+  transition:background .18s, color .18s;
+}
+#appSidebar .sb-link:hover{ background:rgba(255,255,255,.75) !important; color:var(--sbt-marinho) !important; }
+#appSidebar .sb-link.ativa{
+  background:#fff !important; color:var(--sbt-marinho) !important; font-weight:650 !important;
+  box-shadow:inset 3px 0 0 var(--sbt-marinho), 0 1px 2px rgba(11,47,85,.10), 0 4px 12px -8px rgba(11,47,85,.4) !important;
+}
+#appSidebar .sb-vazio{ color:var(--sbt-apoio) !important; padding:6px 12px; font-size:13px; }
+/* setores da DESP 1: chips em grade 2x2 */
+#appSidebar .sb-setores{ display:grid !important; grid-template-columns:1fr 1fr; gap:6px !important; padding:0 4px !important; margin:0 !important; }
+#appSidebar .sb-setor{
+  display:flex; align-items:center; justify-content:space-between; gap:4px; min-height:34px; margin:0 !important; padding:5px 9px !important;
+  background:rgba(255,255,255,.7) !important; color:var(--sbt-texto) !important;
+  border:1px solid var(--sbt-fio) !important; border-radius:9px !important; box-shadow:none !important;
+  font-size:12.5px !important; font-weight:600 !important; line-height:1.15 !important; text-align:left;
+}
+#appSidebar .sb-setor:hover{ background:#fff !important; border-color:rgba(27,90,150,.35) !important; }
+#appSidebar .sb-setor.ativo{ background:var(--sbt-tinta) !important; border-color:var(--sbt-tinta) !important; color:#fff !important; box-shadow:0 4px 12px -6px rgba(27,90,150,.7) !important; }
+/* contadores de pendencia (ambar sobre claro) */
+body.ctx-on #appSidebar :is(.sb-setor, .sb-link)[data-ctx-n]::after{
+  height:18px !important; min-width:18px !important; padding:0 5px !important; border-radius:9px !important; line-height:18px !important;
+  background:var(--pend-claro, #FFF6DB) !important; color:var(--pend-texto, #6B4100) !important;
+  box-shadow:inset 0 0 0 1px var(--pend-fio, #EDC86E) !important; font-size:11px !important; font-weight:700 !important; text-align:center;
+}
+body.ctx-on #appSidebar .sb-setor.ctx-ok[data-ctx-n]::after{ background:transparent !important; box-shadow:none !important; color:#1F7A55 !important; }
+body.ctx-on #appSidebar .sb-setor.ativo[data-ctx-n]::after{ background:rgba(255,255,255,.18) !important; color:#fff !important; box-shadow:inset 0 0 0 1px rgba(255,255,255,.45) !important; }
+
+/* ---------- cartao do cadastro: vidro mais claro, numero do CTD como protagonista ---------- */
+#appSidebar .cad-card-caixa{
+  margin:0 10px 28px; padding:4px 4px 6px !important;
+  background:var(--sbt-vidro-2) !important; border:1px solid rgba(255,255,255,.8) !important; border-radius:18px;
+  box-shadow:0 20px 44px -28px rgba(11,47,85,.6) !important;
+  -webkit-backdrop-filter:var(--sbt-desf); backdrop-filter:var(--sbt-desf);
+}
+#appSidebar .cad-card{
+  background:transparent !important; border:0 !important; border-radius:14px !important; padding:10px 12px 8px !important;
+  color:var(--sbt-texto) !important; box-shadow:none !important;
+}
+#appSidebar .cad-card:hover{ background:rgba(255,255,255,.55) !important; }
+#appSidebar .cad-card-eyebrow{ color:var(--sbt-apoio) !important; font-size:11.5px !important; font-weight:600 !important; text-transform:none !important; letter-spacing:0 !important; }
+#appSidebar .cad-card-eyebrow svg, #appSidebar .cad-card > svg{ color:var(--sbt-tinta) !important; stroke:currentColor; }
+#appSidebar .cad-card-l1{ align-items:baseline; gap:8px; }
+#appSidebar .cad-card-ctd{
+  font-family:var(--sbt-num) !important; font-size:27px !important; font-weight:600 !important; line-height:1.1 !important;
+  letter-spacing:-.005em; color:var(--sbt-marinho) !important; font-variant-numeric:tabular-nums;
+}
+#appSidebar .cad-selo-sps{
+  background:transparent !important; color:var(--sbt-tinta) !important; border:1px solid rgba(27,90,150,.45) !important;
+  border-radius:6px !important; font:600 11.5px/1 var(--sbt-num) !important; padding:3px 6px !important; letter-spacing:.02em;
+}
+#appSidebar .cad-card-prop{ color:var(--sbt-texto) !important; font-size:13px !important; font-weight:600 !important; }
+#appSidebar .cad-card-imv{ color:var(--sbt-apoio) !important; font-size:12px !important; }
+
+#appSidebar .ctx-pend{ background:transparent !important; border:0 !important; border-top:1px solid var(--sbt-fio) !important; margin:0 8px; padding:8px 4px 8px !important; }
+#appSidebar .ctx-pend-tit{ color:var(--sbt-apoio) !important; font-size:12px !important; font-weight:600 !important; text-transform:none !important; letter-spacing:0 !important; }
+#appSidebar .ctx-pend .org-leg-btn{ background:rgba(255,255,255,.7) !important; border:1px solid var(--sbt-fio) !important; color:var(--sbt-tinta) !important; }
+#appSidebar .ctx-pend .org-leg-btn:hover{ background:#fff !important; border-color:rgba(27,90,150,.4) !important; }
+#appSidebar .ctx-etapas{ gap:4px !important; }
+#appSidebar .ctx-et{ padding:0 6px !important; gap:4px !important; background:rgba(255,255,255,.75) !important; border:1px solid var(--sbt-fio) !important; color:var(--sbt-texto) !important; border-radius:8px !important; font-size:12px !important; }
+#appSidebar .ctx-et:hover{ background:#fff !important; border-color:rgba(27,90,150,.4) !important; }
+#appSidebar .ctx-et.ok, #appSidebar .ctx-et.ok b{ color:#1F7A55 !important; }
+#appSidebar .ctx-et.falta{ background:var(--pend-claro, #FFF6DB) !important; border-color:var(--pend-fio, #EDC86E) !important; }
+#appSidebar .ctx-et.falta b{ color:var(--pend-texto, #6B4100) !important; }
+#appSidebar .ctx-et.falta:hover{ border-color:var(--pend, #D99A1E) !important; }
+#appSidebar .ctx-pend :is(.ctx-et, .org-leg-btn):focus-visible{ outline:2px solid var(--sbt-tinta) !important; }
+#appSidebar .ctx-salvo{ color:var(--sbt-apoio) !important; font-weight:500 !important; }
+#appSidebar .ctx-salvo i{ background:#3E9A72 !important; border-radius:50% !important; }
+#appSidebar .ctx-salvo.novo i{ background:transparent !important; box-shadow:inset 0 0 0 1.5px var(--sbt-apoio) !important; }
+#appSidebar .ctx-salvo.sujo{ color:var(--pend-texto, #6B4100) !important; font-weight:600 !important; }
+#appSidebar .ctx-salvo.sujo i{ background:var(--pend, #D99A1E) !important; }
+
+/* mapinha e troca de cadastro: linhas de acao dentro do mesmo cartao */
+#appSidebar .cad-mapa-host{ margin:0 8px; border-top:1px solid var(--sbt-fio); background:transparent !important; border-radius:0 !important; }
+#appSidebar .cad-mapa-mostrar, #appSidebar .cad-troca-btn{
+  min-height:38px !important; padding:0 6px 0 4px !important; background:transparent !important; border:0 !important;
+  color:var(--sbt-texto) !important; font-size:12.5px !important; font-weight:600 !important; border-radius:8px !important;
+}
+#appSidebar .cad-mapa-mostrar:hover, #appSidebar .cad-troca-btn:hover{ background:rgba(255,255,255,.6) !important; color:var(--sbt-marinho) !important; }
+#appSidebar .cad-mapa-mostrar svg, #appSidebar .cad-troca-btn svg{ color:var(--sbt-tinta) !important; stroke:currentColor; }
+#appSidebar .cad-troca-btn{ display:flex; align-items:center; justify-content:space-between; width:calc(100% - 16px) !important; margin:0 8px !important; border-top:1px solid var(--sbt-fio) !important; border-radius:0 0 8px 8px !important; }
+#appSidebar .cad-mapa-quadro{ border-radius:10px; overflow:hidden; margin-top:8px; box-shadow:0 0 0 1px rgba(11,47,85,.15); }
+#appSidebar .cad-mapa-leg{ color:var(--sbt-apoio) !important; padding:6px 2px 8px !important; }
+#appSidebar .cad-mapa-leg .des{ color:var(--sbt-marinho) !important; }
+#appSidebar .cad-mapa-leg .des i{ background:rgba(0,180,210,.18) !important; border-color:#0097B2 !important; }
+#appSidebar .cad-mapa-leg :is(.vil, .prj, .tot){ color:var(--sbt-apoio) !important; }
+
+/* alca de recolher: fio gelo com a seta em marinho */
+@media(min-width:721px){
+  #btnRecolherSidebar.sb-collapse-btn{ background:linear-gradient(180deg, #EAF3FC, #D3E4F4) !important; color:var(--sbt-tinta, #1B5A96) !important; border-right:1px solid rgba(27,90,150,.18) !important; }
+  #btnRecolherSidebar.sb-collapse-btn:hover{ background:#fff !important; color:#0B2F55 !important; }
+}
+
+/* maquina fraca: sem desfoque, vidro opaco; movimento so na troca */
+body.sb-leve #appSidebar :is(.sb-sub, .cad-card-caixa, .sb-grp-btn){ -webkit-backdrop-filter:none !important; backdrop-filter:none !important; }
+body.sb-leve #appSidebar .sb-sub{ background:rgba(244,249,254,.94) !important; }
+body.sb-leve #appSidebar .cad-card-caixa{ background:rgba(250,252,255,.92) !important; }
+body.sb-leve #appSidebar .sb-tecido b{ animation:none; }
+.app-shell.recolhida #appSidebar .sb-tecido b{ animation-play-state:paused; }
+@media (prefers-reduced-motion: reduce){
+  #appSidebar .sb-tecido b{ animation:none; }
+  #appSidebar .sb-tecido i{ transition:none; }
+}
+@media print{ #appSidebar .sb-tecido{ display:none; } }
+
+/* ---------- topo: so o que tem funcao dentro do cadastro ----------
+   Abrir: os cadastros se abrem pelo Painel Geral e por "Outro cadastro do SPS" (cartao ao lado).
+   Novo Cadastro: fica no Painel Geral (aqui, ao lado de Salvar, apagava tudo por engano).
+   Download: os PDFs estao em "Baixar material tecnico". Os elementos continuam no DOM (outros modulos os consultam). */
+body.ativ-cadastro .app-header #btnAbrirCad,
+body.ativ-cadastro .app-header #btnNovoCad,
+body.ativ-cadastro .app-header #topDlDrop{ display:none !important; }
+body.ativ-cadastro .app-header #topDlDrop + .hdr-grupo-sep,
+body.ativ-cadastro .app-header .hdr-grupo-sep:has(+ #topDlDrop){ display:none !important; }
+
+/* ---------- topo (12/12/2026): o tecido da barra lateral sobe por tras do topo (um L) ----------
+   A marca fica numa placa de vidro alinhada a coluna lateral; a navegacao comeca depois dela.
+   O nome "INFRA" (abas INFRA/UTILITARIOS) sai do topo dentro do Sistema de Cadastro. */
+body.ativ-cadastro .app-header #topTabs,
+body.ativ-cadastro .app-header .marca > .sep{ display:none !important; }
+@media(min-width:721px){
+  body.ativ-cadastro:has(.app-shell:not(.recolhida) #appSidebar .sb-tecido) #appSidebar .sb-tecido{ position:fixed; top:0; left:0; width:361px; height:100vh; }
+  body.ativ-cadastro:not(.modo-painel):has(.app-shell:not(.recolhida) #appSidebar .sb-tecido) .app-header{
+    background:linear-gradient(90deg, rgba(244,249,254,.18) 0, rgba(244,249,254,.30) 340px, rgba(250,252,255,.93) 361px, rgba(250,252,255,.93) 100%) !important;
+    -webkit-backdrop-filter:blur(14px) saturate(150%); backdrop-filter:blur(14px) saturate(150%);
+    border-bottom:1px solid rgba(27,90,150,.16) !important; box-shadow:0 10px 30px -24px rgba(11,47,85,.5) !important;
+  }
+  body.ativ-cadastro:not(.modo-painel) .app-header .marca > img[alt="ENPROL"]{
+    box-sizing:content-box; padding:7px 14px; margin:0 calc(361px - 28px - 184px + 18px) 0 0 !important;
+    background:#fff; border-radius:12px; border:1px solid rgba(255,255,255,.9);
+    box-shadow:0 1px 2px rgba(11,47,85,.10), 0 10px 24px -14px rgba(11,47,85,.55);
+  }
+}
+/* botoes do topo: discretos, texto marinho; a acao principal (Baixar material tecnico) segue cheia */
+body.ativ-cadastro:not(.modo-painel) .app-header .marca :is(.btn-cad, .btn-ativ){
+  background:transparent !important; border:1px solid transparent !important; box-shadow:none !important;
+  color:#1C3A57 !important; border-radius:10px !important; font-weight:600 !important;
+}
+body.ativ-cadastro:not(.modo-painel) .app-header .marca :is(.btn-cad, .btn-ativ):hover{ background:#fff !important; border-color:rgba(27,90,150,.18) !important; box-shadow:0 4px 12px -8px rgba(11,47,85,.45) !important; color:#0B2F55 !important; }
+body.ativ-cadastro:not(.modo-painel) .app-header .marca .hdr-grupo-sep{ background:rgba(27,90,150,.18) !important; }
+body.ativ-cadastro:not(.modo-painel) .app-header .btn-unir{ background:#0B2F55 !important; border-radius:12px !important; box-shadow:0 8px 20px -10px rgba(11,47,85,.7) !important; }
+body.ativ-cadastro:not(.modo-painel) .app-header .btn-unir:hover{ background:#1B5A96 !important; }
+/* tela estreita: a marca deixa de se alinhar a coluna lateral para os botoes caberem numa linha */
+@media(min-width:721px) and (max-width:1240px){
+  body.ativ-cadastro:not(.modo-painel) .app-header .marca > img[alt="ENPROL"]{ margin-right:10px !important; }
+}
+</style><script>/* ==== Barra lateral "tecido" (12/12/2026) — par do css/218 ====
+   Injeta o fundo animado (.sb-tecido) na #appSidebar e mantem dois sinais para o CSS:
+     data-desp = grupo ativo (desp1, desp2, laudo, utilitarios): as dobras se rearranjam ao trocar de DESP;
+     --fase    = conta as trocas de aba (0..3): as dobras giram um pouco a cada documento aberto.
+   Maquina com ate 4 nucleos: body.sb-leve (sem desfoque nem respiracao, so o movimento da troca). */
+(function(){
+  function iniciar(){
+    var sb = document.getElementById("appSidebar");
+    if (!sb || sb.querySelector(".sb-tecido")) return;
+    var t = document.createElement("div");
+    t.className = "sb-tecido";
+    t.setAttribute("aria-hidden", "true");
+    t.innerHTML = new Array(7).join("<i><b></b></i>");
+    sb.insertBefore(t, sb.firstChild);
+
+    if ((navigator.hardwareConcurrency || 8) <= 4) document.body.classList.add("sb-leve");
+
+    var abaAnt = null, fase = 0;
+    function sync(){
+      var g = sb.querySelector(".sb-grp-btn.ativa");
+      var grupo = (g && g.dataset.grupo) || "desp1";
+      if (sb.dataset.desp !== grupo) sb.dataset.desp = grupo;
+      var l = sb.querySelector(".sb-link.ativa");
+      var aba = l ? (l.dataset.alvo || "") : "";
+      if (aba !== abaAnt){
+        if (abaAnt !== null){ fase = (fase + 1) % 4; sb.style.setProperty("--fase", fase); }
+        abaAnt = aba;
+      }
+    }
+    var pend = false;
+    new MutationObserver(function(){
+      if (pend) return; pend = true;
+      requestAnimationFrame(function(){ pend = false; sync(); });
+    }).observe(sb, { subtree:true, attributes:true, attributeFilter:["class"] });
+    sync();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar);
+  else iniciar();
+})();
+</script><style>/* DESP 1 › Relatório Socioeconômico e Campo: mesma comunicação visual da Ficha/Técnica (css/217) — 12/12/2026, js/219 */
+
+/* ---------- faixas do topo (estrutura igual à da Ficha) ---------- */
+#panel-desp1-rel .fv-hero, #panel-desp1-campo .fv-hero{display:flex; flex-wrap:wrap; align-items:stretch; justify-content:space-between; gap:14px 22px; margin:12px 0 16px; padding:16px 18px;
+  border-radius:14px; color:#fff; box-shadow:0 6px 18px rgba(14,58,102,.22);}
+#panel-desp1-rel .fv-hero{background:radial-gradient(120% 140% at 0% 0%, #4a6fc4 0%, #0e3a66 62%, #0a2a4a 100%);}
+#panel-desp1-campo .fv-hero{background:radial-gradient(120% 140% at 0% 0%, #2f8a6a 0%, #0e3a66 60%, #0a2a4a 100%);}
+:is(#panel-desp1-rel, #panel-desp1-campo) .fv-kpi > b small{font-size:12px; font-weight:600; opacity:.7;}
+:is(#panel-desp1-rel, #panel-desp1-campo) .fv-kpi.tot{flex-direction:column; align-items:flex-start; gap:1px;}
+:is(#panel-desp1-rel, #panel-desp1-campo) .fv-kpi.tot > b{color:#0e3a66;}
+:is(#panel-desp1-rel, #panel-desp1-campo) .fv-kpi.tot > span{color:#5d6b7a;}
+:is(#panel-desp1-rel, #panel-desp1-campo) .fv-kpi.pend{background:rgba(255,210,122,.18); border-color:rgba(255,210,122,.55);}
+:is(#panel-desp1-rel, #panel-desp1-campo) .fv-kpi.pend > b{color:#ffd27a;}
+
+/* ---------- modo Conteúdo (relatório e campo): seções como cartões numerados, como na Ficha ---------- */
+:is(#reldoc, #campodoc) .dd-top.lv1{margin:0 0 18px; padding:14px 18px 16px; border:1px solid #dde6f0; border-radius:14px; background:#fff; box-shadow:0 1px 3px rgba(14,58,102,.06);}
+:is(#reldoc, #campodoc) .dd-top.lv1 > .dd-head{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:-2px 0 12px; padding-bottom:10px; border-bottom:2px solid #e3eaf2;}
+:is(#reldoc, #campodoc) .dd-top.lv1 > .dd-head .dd-num:not(:empty){display:grid; place-items:center; flex:none; width:30px; height:30px; border-radius:50%; background:#0e3a66; color:#fff;
+  font-size:14px; font-weight:800; box-shadow:0 0 0 4px #e3eefa;}
+:is(#reldoc, #campodoc) .dd-top.lv1 > .dd-head .dd-tit{font-size:15px; font-weight:800; color:#0e3a66; letter-spacing:.3px; text-transform:uppercase;}
+
+/* ======================= Relatório Socioeconômico (Formulário) ======================= */
+#panel-desp1-rel #rel_form > .vcard{padding:16px 18px 18px; border:1px solid #dde6f0 !important; border-radius:14px !important; box-shadow:0 1px 3px rgba(14,58,102,.06) !important; margin-bottom:16px;}
+#panel-desp1-rel #rel_form .vsub{display:flex; align-items:center; gap:8px; margin:4px 0 12px; padding:0 0 9px; border:0; border-bottom:2px solid #e3eaf2; background:none;
+  font-size:14px; font-weight:800; color:#0e3a66; letter-spacing:.2px;}
+#panel-desp1-rel #rel_form .vsub + .vsub{margin-top:-2px; border-bottom:0; font-size:12.5px; font-weight:700; color:#175a9f;}
+#panel-desp1-rel #rel_form .vsub + .vsub::before, #panel-desp1-rel #rel_form .vcard > .vsub:not(:first-child)::before{content:""; width:4px; height:16px; border-radius:2px; background:linear-gradient(180deg,#1f6fc0,#14a3a0);}
+#panel-desp1-rel #rel_form .vcard > .vsub:not(:first-child){margin-top:22px; border-bottom:0; font-size:12.5px; color:#175a9f;}
+
+/* tabelas de critérios: planilha limpa, marca Sim/Não/N/A como botão redondo */
+#panel-desp1-rel .rel-tabela{border:1px solid #dde6f0; border-radius:12px; overflow:hidden; background:#fff; box-shadow:0 1px 2px rgba(14,58,102,.04);}
+#panel-desp1-rel table.rel-grid{width:100%; border-collapse:separate !important; border-spacing:0; font-size:12.5px;}
+#panel-desp1-rel table.rel-grid th{background:#f3f7fc !important; color:#4b5d72 !important; border:0 !important; border-bottom:1px solid #dde6f0 !important; padding:9px 8px !important;
+  font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:.5px; white-space:nowrap;}
+#panel-desp1-rel table.rel-grid th.c-crit{text-align:left; padding-left:14px !important;}
+#panel-desp1-rel table.rel-grid td{border:0 !important; border-bottom:1px solid #eef2f7 !important; padding:8px !important; vertical-align:middle; background:transparent !important;}
+#panel-desp1-rel table.rel-grid td.c-crit{padding-left:14px !important;}
+#panel-desp1-rel table.rel-grid tbody tr{transition:background .15s;}
+#panel-desp1-rel table.rel-grid tbody tr:hover{background:#f8fbff;}
+#panel-desp1-rel table.rel-grid tbody tr.rel-sem-resp td.c-crit{box-shadow:inset 3px 0 0 var(--pend, #D99A1E);}
+#panel-desp1-rel table.rel-grid textarea{width:100%; box-sizing:border-box; min-height:40px; padding:6px 8px; border:1px solid transparent !important; border-radius:8px; background:transparent !important;
+  font:inherit; font-size:12.5px; line-height:1.4; resize:vertical; box-shadow:none !important;}
+#panel-desp1-rel table.rel-grid textarea.crit{color:#1e2935; font-weight:500;}
+#panel-desp1-rel table.rel-grid tr:hover textarea, #panel-desp1-rel table.rel-grid textarea:focus{border-color:#cfdced !important; background:#fff !important;}
+#panel-desp1-rel table.rel-grid textarea.obs{background:#fbfcfe !important; border-color:#e3e9f1 !important;}
+#panel-desp1-rel table.rel-grid th.c-resp, #panel-desp1-rel table.rel-grid td.c-resp{width:54px; text-align:center;}
+#panel-desp1-rel .rel-mk{display:inline-grid !important; place-items:center; width:26px !important; height:26px !important; border-radius:50% !important; border:1.5px solid #c5d3e2 !important;
+  background:#fff !important; color:transparent !important; font-size:0 !important; cursor:pointer; transition:background .15s, border-color .15s, transform .12s;}
+#panel-desp1-rel .rel-mk:hover{border-color:#1f6fc0 !important; background:#eef5fd !important;}
+#panel-desp1-rel .rel-mk.on{background:#0e3a66 !important; border-color:#0e3a66 !important; transform:scale(1.05);}
+#panel-desp1-rel .rel-mk.on::after{content:""; width:10px; height:6px; margin-top:-3px; border-left:2.5px solid #fff; border-bottom:2.5px solid #fff; transform:rotate(-45deg);}
+#panel-desp1-rel table.rel-grid td.c-rm{width:40px; text-align:center;}
+#panel-desp1-rel table.rel-grid td.c-rm .rm{opacity:.4; transition:opacity .15s;}
+#panel-desp1-rel table.rel-grid tr:hover td.c-rm .rm{opacity:1;}
+#panel-desp1-rel #rel_form .vactions{margin:8px 0 4px; padding:0; border:0; background:none;}
+#panel-desp1-rel #rel_form .vactions .vbtn-ghost{border:1px dashed #9fbcdc; background:#fff; color:#175a9f;}
+#panel-desp1-rel #rel_form .vactions .vbtn-ghost:hover{background:#eef5fd; border-style:solid;}
+
+/* classificação do IVS: régua de 4 degraus, o degrau marcado acende */
+#panel-desp1-rel .rel-ivs{margin-top:12px; padding:12px 14px; border-radius:12px; background:#f5f8fc; border:1px solid #e3eaf2;}
+#panel-desp1-rel .rel-ivs-tit{font-size:12.5px; font-weight:800; color:#0e3a66; margin-bottom:8px;}
+#panel-desp1-rel .rel-ivs-cont{font-weight:600; color:#5b6f86;}
+#panel-desp1-rel table.rel-ivs-tab{width:100%; border-collapse:separate; border-spacing:6px 0;}
+#panel-desp1-rel table.rel-ivs-tab tbody{display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:6px;}
+#panel-desp1-rel table.rel-ivs-tab tr{display:flex; align-items:center; gap:6px; padding:8px 10px; border-radius:10px; background:#fff; border:1px solid #e3eaf2; color:#5b6f86;}
+#panel-desp1-rel table.rel-ivs-tab td{border:0 !important; padding:0 !important; background:none !important; font-size:11.5px; line-height:1.3;}
+#panel-desp1-rel table.rel-ivs-tab td.x{display:none;}
+#panel-desp1-rel table.rel-ivs-tab tr.mk{background:#0e3a66; border-color:#0e3a66; color:#cfe2f5; box-shadow:0 6px 14px -8px rgba(14,58,102,.8);}
+#panel-desp1-rel table.rel-ivs-tab tr.mk b{color:#fff;}
+
+/* comentários e conclusão lado a lado */
+#panel-desp1-rel #rel_form .rel-tab-coment{margin-top:12px;}
+#panel-desp1-rel #rel_bloco_conclusao{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); column-gap:18px; align-items:start;}
+#panel-desp1-rel #rel_bloco_conclusao > .vsub{grid-column:1 / -1;}
+#panel-desp1-rel #rel_bloco_conclusao > .rel-grau-conf{display:contents;}
+#panel-desp1-rel #rel_bloco_conclusao > .rel-grau-conf > .vfield, #panel-desp1-rel #rel_bloco_conclusao > .vrow{grid-row:2; margin:0; width:auto !important;}
+#panel-desp1-rel #rel_bloco_conclusao > .rel-grau-conf > .vfield{grid-column:1;}
+#panel-desp1-rel #rel_bloco_conclusao > .vrow{grid-column:2;}
+#panel-desp1-rel #rel_bloco_conclusao > .rel-grau-conf > .vfield select, #panel-desp1-rel #rel_bloco_conclusao > .vrow select{width:100% !important;}
+#panel-desp1-rel #rel_bloco_conclusao > .rel-grau-conf > p{grid-column:1 / -1; grid-row:3; margin:10px 0 0;}
+
+/* origens das fotos: dois interruptores grandes */
+#panel-desp1-rel .rel-fotos-orig{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; margin:2px 0 10px;}
+#panel-desp1-rel .rel-fotos-orig label{display:flex; align-items:center; gap:10px; padding:12px 14px; border:1px solid #dde6f0; border-radius:12px; background:#fbfdff; cursor:pointer; transition:border-color .15s, background .15s;}
+#panel-desp1-rel .rel-fotos-orig label:hover{border-color:#b9cde3;}
+#panel-desp1-rel .rel-fotos-orig label:has(input:checked){border-color:#1f6fc0; background:#eef5fd; box-shadow:inset 3px 0 0 #1f6fc0;}
+#panel-desp1-rel .rel-fotos-orig label b{color:#0e3a66;}
+#panel-desp1-rel .rel-fotos-orig label small{color:#5b6f86; margin-left:auto; text-align:right;}
+
+/* ======================= Campo ======================= */
+/* sem sumário: o documento ocupa a largura toda (como a Ficha) */
+#panel-desp1-campo #campodoc .dd-navwrap{display:none !important;}
+#panel-desp1-campo #campodoc .dd-layout{display:block !important;}
+#panel-desp1-campo #campodoc .dd-col{width:auto !important; max-width:none !important;}
+/* seções do Formulário como cartões (mesmo desenho da Técnica) */
+#panel-desp1-campo .wrap h2.vsec.acc{display:flex !important; align-items:center; gap:10px; margin:18px 0 0 !important; padding:12px 16px !important; border:1px solid #dde6f0 !important; border-radius:12px !important;
+  background:#fff !important; box-shadow:0 1px 2px rgba(14,58,102,.05); color:#0e3a66 !important; font-weight:800; letter-spacing:.3px; cursor:pointer;}
+#panel-desp1-campo .wrap h2.vsec.acc *{color:inherit;}
+#panel-desp1-campo .wrap h2.vsec.acc:not(.fechado){border-radius:12px 12px 0 0 !important; background:#f3f8fe !important;}
+#panel-desp1-campo .wrap h2.vsec.acc + .vcard{border-top-left-radius:0; border-top-right-radius:0; margin-top:0;}
+
+/* campos: grade que aproveita a largura (curtos lado a lado; textos longos na linha inteira) */
+#panel-desp1-campo .cf-grid{grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)) !important; gap:12px 18px !important;}
+#panel-desp1-campo .cf-grid > .cf-largo{grid-column:1 / -1;}
+#panel-desp1-campo .cf-grid > .cf-f:has(input[data-cf$="fb_nome"]){grid-column:span 2;}
+#panel-desp1-campo .cf-grid > .cf-f > label{display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+#panel-desp1-campo .cf-grid > .cf-f > label:hover{white-space:normal; overflow:visible;}
+#panel-desp1-campo .cf-grid > .cf-f :is(input:not([type=checkbox]):not([type=radio]), select){width:100%; box-sizing:border-box;}
+#panel-desp1-campo .cf-grid > .cf-largo textarea{min-height:56px;}
+
+/* fotos ao lado do mapa: as galerias à esquerda, o mapa dos alfinetes fica parado à direita enquanto você rola */
+@media (min-width:1100px){
+  #panel-desp1-campo.cv-on #campodoc_main{display:grid; grid-template-columns:minmax(0, 1fr) minmax(340px, 40%); grid-auto-flow:row dense; column-gap:18px; align-items:start;}
+  #panel-desp1-campo.cv-on #campodoc_main > *{grid-column:1 / -1;}
+  #panel-desp1-campo.cv-on #campodoc_main > #cdd_fotos{grid-column:1;}
+  #panel-desp1-campo.cv-on #campodoc_main > #cdd_mapa{grid-column:2; position:sticky; top:80px; z-index:2; margin-bottom:0;}
+  #panel-desp1-campo.cv-on #cdd_mapa #cm_mapa{height:calc(100vh - 330px) !important; min-height:340px; border-radius:12px; overflow:hidden;}
+  #panel-desp1-campo.cv-on #cdd_mapa .dd-nota{display:none;}
+  #panel-desp1-campo.cv-on #cdd_mapa .cm-bar{flex-wrap:wrap; gap:6px;}
+}
+#panel-desp1-campo .cm-legenda{display:flex; flex-wrap:wrap; gap:4px 12px; font-size:11.5px; color:#4b5d72;}
+
+/* galerias: cada tópico com a cor do seu alfinete */
+#panel-desp1-campo .cf-gal{--cg:#1f6fc0; margin-top:14px; padding:10px 10px 6px; border:1px solid #e3eaf2; border-radius:12px; background:#fbfdff; box-shadow:inset 3px 0 0 var(--cg);}
+#panel-desp1-campo .cf-gal.cf-morto{--cg:#93a1b1; background:#f6f7f9;}
+#panel-desp1-campo .cf-gal-h{padding:0 2px 8px !important; border-bottom:1px solid #e3eaf2 !important; color:#0e3a66 !important;}
+#panel-desp1-campo .cf-gal-h > b{font-size:13.5px;}
+#panel-desp1-campo .cf-gal-h > b::before{content:""; display:inline-block; width:10px; height:10px; margin-right:7px; border-radius:50% 50% 50% 0; transform:rotate(-45deg); background:var(--cg); vertical-align:0;}
+#panel-desp1-campo .cf-morto .cf-gal-h > b::before{display:none;}
+#panel-desp1-campo .cf-gal-h > span{margin-right:auto;}
+#panel-desp1-campo .cf-fotos{grid-template-columns:repeat(auto-fill, minmax(168px, 1fr)) !important; gap:10px !important; padding:4px 2px !important;}
+/* cartão da foto: número e controles sobre a imagem, legenda e tópico embaixo */
+#panel-desp1-campo .cf-fotos figure{position:relative; border:1px solid #dde6f0 !important; border-radius:10px !important; box-shadow:0 1px 2px rgba(14,58,102,.05); transition:box-shadow .15s, border-color .15s;}
+#panel-desp1-campo .cf-fotos figure:hover{border-color:var(--cg) !important; box-shadow:0 0 0 2px color-mix(in srgb, var(--cg) 35%, transparent), 0 6px 16px -8px rgba(14,58,102,.45);}
+#panel-desp1-campo .cf-fotos img{background:#e9eff6 !important;}
+#panel-desp1-campo .cf-fotos figcaption{position:static; padding:4px 8px 3px !important; min-height:22px;}
+#panel-desp1-campo .cf-fotos figcaption > b{position:absolute; top:7px; left:7px; z-index:1; padding:3px 8px; border-radius:999px; background:var(--cg); color:#fff; font-size:11px; font-weight:800;
+  box-shadow:0 1px 4px rgba(0,0,0,.35); cursor:pointer; white-space:nowrap;}
+#panel-desp1-campo .cf-morto .cf-fotos figcaption > b{cursor:default;}
+#panel-desp1-campo .cf-fotos figcaption > .cf-ctl{position:absolute; top:6px; right:6px; z-index:1; opacity:0; transition:opacity .15s;}
+#panel-desp1-campo .cf-fotos figure:hover figcaption > .cf-ctl, #panel-desp1-campo .cf-fotos figcaption > .cf-ctl:focus-within{opacity:1;}
+#panel-desp1-campo .cf-fotos figcaption > .cf-ctl button{background:rgba(255,255,255,.94) !important; box-shadow:0 1px 3px rgba(0,0,0,.25);}
+#panel-desp1-campo .cf-fotos .cf-xy{margin-left:0 !important; color:#5b6f86 !important; font-weight:600;}
+#panel-desp1-campo .cf-fotos .cf-leg{font-size:12px; padding:6px 8px !important;}
+#panel-desp1-campo .cf-fotos .cf-mv{font-size:11px; color:#4b5d72 !important;}
+/* alfinete aceso quando a foto está sob o mouse */
+#panel-desp1-campo .cm-pinwrap.cv-pin-on{z-index:9999 !important;}
+#panel-desp1-campo .cm-pinwrap.cv-pin-on .cm-pin{transform:rotate(-45deg) scale(1.45); box-shadow:0 0 0 4px rgba(255,255,255,.85), 0 4px 12px rgba(0,0,0,.55); transition:transform .15s;}
+@media (prefers-reduced-motion: reduce){ #panel-desp1-campo .cm-pinwrap.cv-pin-on .cm-pin{transition:none;} }
+@media print{ #rel_hero, #campo_hero{display:none !important;} }
+
+/* critérios: o texto aparece inteiro (a caixa cresce com ele) e a coluna de observações não rouba a largura */
+#panel-desp1-rel table.rel-grid{table-layout:auto !important;}
+#panel-desp1-rel table.rel-grid .c-crit{width:auto !important; min-width:0 !important;}
+#panel-desp1-rel table.rel-grid .c-obs{width:30% !important;}
+#panel-desp1-rel table.rel-grid textarea{field-sizing:content; min-height:40px; max-height:180px; overflow:auto; resize:none;}
+/* topo: rótulos dos botões numa linha só */
+body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-space:nowrap;}
+#panel-desp1-rel #rel_form .vsub{background:none !important; box-shadow:none !important; border-radius:0 !important; padding-left:0 !important; padding-right:0 !important;}
+#panel-desp1-rel .rel-fotos-orig label, #panel-desp1-rel .rel-fotos-orig label :is(b, small){text-transform:none !important; letter-spacing:0 !important; font-size:13px;}
+#panel-desp1-rel .rel-fotos-orig label small{font-size:12px !important; font-weight:400;}
+/* Campo: sem a "folha" em volta (48 px de margem), os cartões das seções ficam direto na página e a largura vai para fotos e mapa */
+#panel-desp1-campo #campodoc_main.dd-doc{background:transparent !important; border:0 !important; box-shadow:none !important; padding:0 !important;}
+
+/* ===== Campo: só o modo Conteúdo (12/12/2026) — o seletor Formulário/Conteúdo sai ===== */
+#panel-desp1-campo #campo_modo_sw{display:none !important;}
+
+/* ===== mapa das fotos: gaveta "☰ Camadas" igual à do Mapa Geral (classes pgm-* de css/035) ===== */
+#panel-desp1-campo #cm_legenda{display:none;}            /* a gaveta é a legenda */
+.cm-dock-wrap{display:flex; flex-direction:column; align-items:flex-end; gap:8px; max-height:calc(100% - 20px);}
+.leaflet-top.leaflet-right:has(.cm-dock-wrap){bottom:0;}
+.cm-cam-bt{font:700 12px/1 inherit; color:#e8f1f3; background:rgba(7,22,30,.86); border:1px solid rgba(0,229,255,.25); border-radius:10px; padding:8px 11px; cursor:pointer; -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px); box-shadow:0 6px 18px rgba(0,0,0,.28);}
+.cm-cam-bt:hover{border-color:rgba(0,229,255,.55);}
+.cm-cam-bt[aria-pressed="true"]{background:#0e3a4a; border-color:#00e5ff;}
+.cm-cam-bt:focus-visible{outline:2px solid #00e5ff; outline-offset:2px;}
+.cm-dock{width:min(272px, calc(100vw - 80px)); display:flex; flex-direction:column; gap:8px; overflow:auto; scrollbar-width:thin; max-height:calc(100vh - 360px); min-height:120px; animation:pgm2In .28s cubic-bezier(.2,.8,.2,1);}
+.cm-dock[hidden]{display:none;}
+.cm-dock .pgm-dem-box, .cm-dock .pgm-camadas{position:static; width:auto; max-height:none; flex:0 0 auto; overflow:visible; background:rgba(7,22,30,.86); border-color:rgba(0,229,255,.2); border-radius:14px; -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px);}
+.cm-dock label{font-weight:500;}
+.cm-dock label[hidden]{display:none !important;}
+.cm-dock .cm-cam-sub{font-size:11px; color:#9cb7bd; margin:7px 0 2px; padding-top:6px; border-top:1px solid #23444d;}
+.cm-dock .pgm-t + .cm-cam-sub{margin-top:0; padding-top:0; border-top:0;}
+.cm-dock em.cm-n{font-style:normal; font-size:10.5px; color:#00e5ff; margin-left:3px;}
+.cm-dock .cm-sw-pin{flex:0 0 26px; height:14px; display:flex; justify-content:center;}
+.cm-dock .cm-sw-pin::before{content:""; width:12px; height:12px; border-radius:50% 50% 50% 0; transform:rotate(-45deg); background:var(--c, #5b6b7b); border:1.5px solid #fff; box-sizing:border-box;}
+.cm-dock .cm-sw-pin.ficha::before{background:#ffd400; border-radius:50%; transform:none;}
+.cm-dock .cm-sw-desap{border-top:0 !important; height:10px !important; background:rgba(255,230,0,.30); outline:2px solid #ffe600; outline-offset:-2px; border-radius:2px;}
+.cm-dock .cm-sw-total{border-top-color:#ff3b3b !important; border-top-width:2.4px !important;}
+.cm-dock .cm-sw-faixa{border-top-color:#ff9800 !important; border-top-style:dashed !important; border-top-width:2.4px !important;}
+.cm-dock .cm-sw-eixo{border-top-color:#00e5ff !important;}
+.cm-dock details.pgm-pub-box{margin-top:8px; padding-top:7px; border-top:1px solid #23444d; color:#e8f1f3;}
+.cm-dock details.pgm-pub-box > summary{font-size:11.5px; font-weight:700; color:#cfe6ea;}
+.cm-dock input[type=checkbox]{accent-color:#00e5ff;}
+@media (prefers-reduced-motion:reduce){ .cm-dock{animation:none;} }
+.cm-dock{max-height:none; flex:1 1 auto; min-height:0;}
+.cm-dock-wrap{height:calc(100% - 20px); pointer-events:none;}
+.cm-dock-wrap > *{pointer-events:auto;}
+</style><script>/* DESP 1 › Relatório Técnico de Caracterização Socioeconômica e Campo: mesma comunicação visual da Ficha/Técnica (js/217) — 12/12/2026.
+   Relatório: faixa no topo (vulnerabilidade pelo IVS, tabelas respondidas, grau confirmado, fotos, pendências).
+   Campo: faixa no topo (fotos no relatório, localizadas no mapa, área abrangida, benfeitorias, arquivo morto, visita);
+          cada foto ganha a cor do seu tópico (a mesma do alfinete) e, ao passar o mouse, acende o alfinete no mapa;
+          clicar no número da foto leva o mapa até ela.
+   Só lê e desenha: não grava nada no cadastro, não mexe em ids nem no "não salvo". */
+(function(){
+  "use strict";
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]; }); }
+  function val(id){ var e = $(id); return e ? String(e.value == null ? "" : e.value).trim() : ""; }
+  function txt(el){ return el ? String(el.textContent || "").trim() : ""; }
+
+  /* faixa genérica: cria uma vez, depois só troca textos */
+  function faixa(P, id, ic, titulo, kpis, depois){
+    var w = P.querySelector(".wrap") || P, H = $(id);
+    if(!H){
+      H = document.createElement("div"); H.id = id; H.className = "fv-hero";
+      H.innerHTML = '<div class="fv-hero-t"><span class="fv-hero-ic" aria-hidden="true">' + ic + '</span><div><h3>' + titulo + '</h3><p data-k="quem"></p></div></div>'
+        + '<div class="fv-kpis">' + kpis.map(function(k){
+            return '<div class="fv-kpi' + (k.c ? " " + k.c : "") + '" data-kk="' + k.k + '"><small>' + k.t + '</small><b data-k="' + k.k + '">—</b><span data-k="' + k.k + 'sub"></span></div>';
+          }).join("") + '</div>';
+    }
+    var ref = depois && $(depois);
+    if(ref){ if(ref.nextElementSibling !== H) ref.after(H); }
+    else if(!H.parentNode) w.insertBefore(H, w.firstChild);
+    return H;
+  }
+  function pk(H, k, v, sub){
+    var e = H.querySelector('[data-k="' + k + '"]'); if(e && e.innerHTML !== v) e.innerHTML = v;
+    var s = H.querySelector('[data-k="' + k + 'sub"]'); if(s && s.innerHTML !== (sub || "")) s.innerHTML = sub || "";
+  }
+  function estado(H, k, cls, on){ var e = H.querySelector('[data-kk="' + k + '"]'); if(e) e.classList.toggle(cls, !!on); }
+  function quem(){
+    var nome = val("fb_nome"), ctd = val("fb_proc_ctd");
+    return (nome ? "<b>" + esc(nome) + "</b>" : "proprietário não preenchido") + (ctd ? " · CTD " + esc(ctd) : "");
+  }
+  function pendLink(alvo){
+    var l = document.querySelector('.sb-link[data-alvo="' + alvo + '"]');
+    return l ? (parseInt(String(l.getAttribute("data-ctx-n") || "").replace(/\D+/g, ""), 10) || 0) : 0;
+  }
+
+  /* ===================== Relatório Socioeconômico ===================== */
+  function respondidas(tab){
+    var t = $(tab); if(!t) return { n:0, ok:0, sim:0 };
+    var linhas = t.querySelectorAll("tbody tr"), ok = 0, sim = 0;
+    Array.prototype.forEach.call(linhas, function(tr){
+      var on = tr.querySelector(".rel-mk.on"); if(on) ok++;
+      var c = tr.querySelectorAll(".rel-mk"); if(c[0] && c[0].classList.contains("on")) sim++;
+      tr.classList.toggle("rel-sem-resp", !on);
+    });
+    return { n:linhas.length, ok:ok, sim:sim };
+  }
+  function relatorio(){
+    var P = $("panel-desp1-rel"); if(!P || !P.classList.contains("ativa")) return;
+    var H = faixa(P, "rel_hero", "📋", "Relatório Técnico de Caracterização Socioeconômica", [
+      { k:"vul", t:"Vulnerabilidade (IVS)", c:"tot" }, { k:"t1", t:"Tabela 1" }, { k:"t2", t:"Tabela 2" },
+      { k:"grau", t:"Grau confirmado" }, { k:"fot", t:"Fotografias" }, { k:"falta", t:"Em falta", c:"falta" }
+    ], "rel_modo_sw");
+    pk(H, "quem", quem());
+    var mk = P.querySelector("#rel_ivs tr.mk b"), cont = txt(P.querySelector("#rel_ivs .rel-ivs-cont")).replace(/[()]/g, "");
+    pk(H, "vul", mk ? esc(txt(mk).replace(/^Vulnerabilidade\s+/i, "").replace(/^\w/, function(c){ return c.toUpperCase(); })) : "—", esc(cont || "marque a Tabela 1"));
+    var a = respondidas("rel_tabela1"), b = respondidas("rel_tabela2");
+    pk(H, "t1", a.ok + "<small>/" + a.n + "</small>", a.ok === a.n && a.n ? "todos respondidos" : (a.n - a.ok) + " sem resposta");
+    pk(H, "t2", b.ok + "<small>/" + b.n + "</small>", b.ok === b.n && b.n ? "todos respondidos" : (b.n - b.ok) + " sem resposta");
+    var sel = $("rel_grau_conf"), g = sel && sel.value ? txt(sel.options[sel.selectedIndex]) : "";
+    pk(H, "grau", g ? esc(g.length > 22 ? g.slice(0, 21) + "…" : g) : "A confirmar", g ? "confirmado no item Conclusão" : "escolha em Conclusão");
+    estado(H, "grau", "pend", !g);
+    var fr = P.querySelector("#rel_fotos_resumo b");
+    pk(H, "fot", fr ? esc(txt(fr)) : "0", "no item 6");
+    var f = pendLink("panel-desp1-rel");
+    pk(H, "falta", String(f), f ? "na última gravação" : "nada pendente");
+    estado(H, "falta", "zero", !f);
+  }
+
+  /* ===================== Campo ===================== */
+  var COR = {};
+  function coresGalerias(P){
+    COR = {};
+    Array.prototype.forEach.call(P.querySelectorAll("#cm_legenda span"), function(s){
+      var i = s.querySelector("i"); if(i && i.style.background) COR[txt(s).toLowerCase()] = i.style.background;
+    });
+  }
+  function galerias(P){
+    return Array.prototype.map.call(P.querySelectorAll("#campo_fotos_box .cf-gal"), function(g){
+      var nome = txt(g.querySelector(".cf-gal-h b")).replace(/^🗄\s*/, "");
+      return { el:g, nome:nome, morto:g.classList.contains("cf-morto"), n:g.querySelectorAll(".cf-fotos figure").length };
+    });
+  }
+  function campo(){
+    var P = $("panel-desp1-campo"); if(!P || !P.classList.contains("ativa")) return;
+    P.classList.add("cv-on");
+    coresGalerias(P);
+    var gs = galerias(P), noRel = 0, morto = 0, abr = 0, benf = 0;
+    gs.forEach(function(g){
+      if(g.morto){ morto += g.n; return; }
+      noRel += g.n;
+      if(/abrangida/i.test(g.nome)) abr += g.n;
+      if(/benfeitoria/i.test(g.nome)) benf += g.n;
+      var cor = COR[g.nome.toLowerCase()] || "";
+      if(cor && g.el.style.getPropertyValue("--cg") !== cor) g.el.style.setProperty("--cg", cor);
+    });
+    var H = faixa(P, "campo_hero", "📷", "Fotografias e localização", [
+      { k:"fot", t:"Fotos no relatório", c:"tot" }, { k:"loc", t:"No mapa" }, { k:"abr", t:"Área abrangida" },
+      { k:"benf", t:"Benfeitorias" }, { k:"morto", t:"Arquivo morto" }, { k:"vis", t:"Visita" }
+    ], "campo_modo_sw");
+    pk(H, "quem", quem());
+    pk(H, "fot", String(noRel), gs.filter(function(g){ return !g.morto && g.n; }).length + " tópicos com fotos");
+    var st = P.querySelector("#cm_stat b"), stt = txt(P.querySelector("#cm_stat")), m = stt.match(/de\s+(\d+)/);
+    pk(H, "loc", st ? esc(txt(st)) + (m ? "<small>/" + m[1] + "</small>" : "") : "—", st ? "fotos localizadas" : "abra o mapa (item 5)");
+    pk(H, "abr", String(abr), abr === 1 ? "foto na área" : "fotos na área");
+    pk(H, "benf", String(benf), benf ? (benf === 1 ? "foto de benfeitoria" : "fotos de benfeitorias") : "nenhuma foto");
+    estado(H, "benf", "pend", !benf);
+    pk(H, "morto", String(morto), "fora do relatório");
+    var dv = P.querySelector('[data-cf="geral.dataVistoria"]'), d = dv ? String(dv.value || "").trim() : "";
+    pk(H, "vis", d ? esc(d) : "—", d ? "data da visita" : "sem data");
+    estado(H, "vis", "pend", !d);
+  }
+
+  /* foto ↔ alfinete */
+  function marcadores(n){
+    var M = window.CM_mapaAtual && window.CM_mapaAtual(), out = [];
+    if(!M || !window.L) return out;
+    M.eachLayer(function(l){
+      var t = l.options && l.options.title; if(!t || !l.getElement) return;
+      var ns = String(t).replace(/^Foto\s*/i, "").split(/\s*,\s*/);
+      if(ns.indexOf(String(n)) >= 0) out.push(l);
+    });
+    return out;
+  }
+  function numFoto(fig){ var m = txt(fig.querySelector("figcaption b")).match(/^Foto\s+(\d+)/i); return m ? m[1] : null; }
+  var acesos = [];
+  function apaga(){ acesos.forEach(function(e){ e.classList.remove("cv-pin-on"); }); acesos = []; }
+  document.addEventListener("mouseover", function(ev){
+    var fig = ev.target && ev.target.closest && ev.target.closest("#panel-desp1-campo .cf-gal:not(.cf-morto) .cf-fotos figure");
+    if(!fig){ if(acesos.length && !(ev.target.closest && ev.target.closest("#panel-desp1-campo .cf-fotos"))) apaga(); return; }
+    var n = numFoto(fig); if(!n) return;
+    apaga();
+    marcadores(n).forEach(function(l){ var e = l.getElement(); if(e){ e.classList.add("cv-pin-on"); acesos.push(e); } });
+  }, true);
+  document.addEventListener("click", function(ev){
+    var b = ev.target && ev.target.closest && ev.target.closest("#panel-desp1-campo .cf-gal:not(.cf-morto) .cf-fotos figcaption > b");
+    if(!b) return;
+    var n = numFoto(b.closest("figure")), ls = n ? marcadores(n) : [];
+    if(!ls.length) return;
+    var M = window.CM_mapaAtual();
+    try{ M.flyTo(ls[0].getLatLng(), Math.max(M.getZoom(), 18), { duration:.6 }); setTimeout(function(){ ls[0].openPopup(); }, 650); }catch(e){}
+  }, true);
+
+  function tique(){ try{ relatorio(); }catch(e){} try{ campo(); }catch(e){} }
+  setInterval(tique, 1000);
+  document.addEventListener("input", function(ev){ if(ev.target && ev.target.closest && ev.target.closest("#panel-desp1-rel, #panel-desp1-campo")) setTimeout(tique, 0); }, true);
+  document.addEventListener("click", function(ev){ if(ev.target && ev.target.closest && ev.target.closest("#panel-desp1-rel .rel-mk")) setTimeout(tique, 0); }, true);
+})();
+</script><style>/* ===== Fotos de cada benfeitoria (js/220) — 12/12/2026 ===== */
+/* na linha: botão ao lado de "▸ SGPD" / "+ Observação" e as miniaturas logo abaixo */
+.bnf-tab .bnf-fot-tg{font:600 11.5px/1 inherit; color:#1B5A96; background:transparent; border:1px dashed rgba(27,90,150,.45); border-radius:8px; padding:4px 8px; margin:4px 4px 0 0; cursor:pointer;}
+.bnf-tab .bnf-fot-tg:hover{background:#eef5fc; border-style:solid;}
+.bnf-tab .bnf-fot-tg.tem{color:#fff; background:#0B2F55; border:1px solid #0B2F55;}
+.bnf-tab .bnf-fot-tg:focus-visible, .bnf-fot-mini:focus-visible{outline:2px solid #1B5A96; outline-offset:2px;}
+.bnf-fot-th{display:flex; flex-wrap:wrap; gap:5px; margin-top:5px;}
+.bnf-fot-th:empty{display:none;}
+.bnf-fot-mini{position:relative; width:52px; height:39px; padding:0; border:0; border-radius:6px; overflow:hidden; cursor:pointer; box-shadow:0 0 0 1.5px var(--c, #5b6b7b), 0 2px 6px rgba(11,47,85,.18);}
+.bnf-fot-mini img{width:100%; height:100%; object-fit:cover; display:block;}
+.bnf-fot-mini b{position:absolute; left:0; bottom:0; font:700 10px/1 Bahnschrift, "Segoe UI", sans-serif; color:#fff; background:var(--c, #5b6b7b); padding:2px 4px; border-top-right-radius:5px;}
+.bnf-fot-fora{align-self:center; font-size:11px; color:#8a5a00; background:#fff4dc; border:1px solid #f0d49a; border-radius:6px; padding:3px 6px;}
+
+/* seletor */
+.bnf-fot-ov{position:fixed; inset:0; z-index:10050; display:flex; align-items:center; justify-content:center; padding:24px; background:rgba(8,26,46,.46); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); animation:bnfFotIn .18s ease-out;}
+.bnf-fot-dlg{width:min(1080px, 100%); max-height:min(860px, 100%); display:flex; flex-direction:column; background:#f6f9fd; border-radius:18px; box-shadow:0 30px 80px rgba(6,24,44,.38); overflow:hidden; color:#1C3A57;}
+.bnf-fot-dlg header{display:flex; align-items:flex-start; justify-content:space-between; gap:16px; padding:18px 22px 12px; background:#fff; border-bottom:1px solid #e3eaf2;}
+.bnf-fot-dlg h2{margin:0; font:700 19px/1.2 Bahnschrift, "Segoe UI", sans-serif; color:#0B2F55; letter-spacing:0;}
+.bnf-fot-dlg header p{margin:5px 0 0; font-size:13.5px; color:#3d5672; max-width:70ch;}
+.bnf-fot-dlg header p .it{display:inline-block; font:700 12px/1 Bahnschrift, "Segoe UI", sans-serif; color:#fff; background:#1B5A96; border-radius:6px; padding:3px 6px; margin-right:7px; vertical-align:1px;}
+.bnf-fot-dlg .x{border:0; background:transparent; font-size:18px; color:#5d7590; cursor:pointer; border-radius:8px; width:34px; height:34px;}
+.bnf-fot-dlg .x:hover{background:#eef3f8;}
+.bnf-fot-dlg .fil{display:flex; flex-wrap:wrap; gap:6px; padding:10px 22px; background:#fff; border-bottom:1px solid #e3eaf2;}
+.bnf-fot-dlg .fil button{display:inline-flex; align-items:center; gap:6px; font:600 12.5px/1 inherit; color:#1C3A57; background:#f1f5fa; border:1px solid #dbe4ee; border-radius:999px; padding:6px 11px; cursor:pointer;}
+.bnf-fot-dlg .fil button i{width:9px; height:9px; border-radius:50% 50% 50% 0; transform:rotate(-45deg); background:var(--c);}
+.bnf-fot-dlg .fil button b{font:700 11px/1 Bahnschrift, "Segoe UI", sans-serif; color:#5d7590;}
+.bnf-fot-dlg .fil button[aria-pressed="true"]{background:#0B2F55; border-color:#0B2F55; color:#fff;}
+.bnf-fot-dlg .fil button[aria-pressed="true"] b{color:#bcd3ea;}
+.bnf-fot-dlg .grade{flex:1 1 auto; overflow:auto; padding:16px 22px 20px; display:grid; grid-template-columns:repeat(auto-fill, minmax(178px, 1fr)); gap:14px; align-content:start;}
+.bnf-fot-dlg .vazio{grid-column:1 / -1; padding:40px 10px; text-align:center; color:#4a6582; line-height:1.6;}
+.bnf-fot-dlg .ft{position:relative; display:flex; flex-direction:column; padding:0; text-align:left; background:#fff; border:0; border-radius:12px; overflow:hidden; cursor:pointer; box-shadow:0 0 0 1px #dfe7f0, 0 3px 10px rgba(11,47,85,.06); transition:box-shadow .15s, transform .15s;}
+.bnf-fot-dlg .ft:hover{box-shadow:0 0 0 1.5px var(--c), 0 8px 20px rgba(11,47,85,.14);}
+.bnf-fot-dlg .ft:focus-visible{outline:3px solid #1B5A96; outline-offset:2px;}
+.bnf-fot-dlg .ft .im{display:block; aspect-ratio:4 / 3; background:#e8eef5;}
+.bnf-fot-dlg .ft img{width:100%; height:100%; object-fit:cover; display:block;}
+.bnf-fot-dlg .ft .n{position:absolute; left:8px; top:8px; font:700 11.5px/1 Bahnschrift, "Segoe UI", sans-serif; color:#fff; background:var(--c); border-radius:6px; padding:4px 7px; box-shadow:0 2px 6px rgba(0,0,0,.25);}
+.bnf-fot-dlg .ft .ok{position:absolute; right:8px; top:8px; width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font:700 13px/1 Bahnschrift, "Segoe UI", sans-serif; color:#fff; background:#0B2F55; box-shadow:0 0 0 2px #fff, 0 3px 8px rgba(0,0,0,.3);}
+.bnf-fot-dlg .ft .ok.vz{background:rgba(255,255,255,.55); box-shadow:0 0 0 2px #fff inset, 0 2px 6px rgba(0,0,0,.25);}
+.bnf-fot-dlg .ft .lg{display:block; padding:8px 10px 10px; font-size:12px; line-height:1.35; color:#3d5672; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; min-height:2.7em;}
+.bnf-fot-dlg .ft.on{box-shadow:0 0 0 3px #0B2F55, 0 8px 22px rgba(11,47,85,.22);}
+.bnf-fot-dlg .ft.ocup{cursor:not-allowed;}
+.bnf-fot-dlg .ft.ocup .im{filter:grayscale(.85) brightness(.9); opacity:.55;}
+.bnf-fot-dlg .ft.ocup .lg{color:#8a5a00; background:#fff7e6;}
+.bnf-fot-dlg .ft.ocup .ok{display:none;}
+.bnf-fot-dlg footer{display:flex; align-items:center; gap:10px; padding:12px 22px; background:#fff; border-top:1px solid #e3eaf2;}
+.bnf-fot-dlg footer .cont{font:700 14px/1.2 Bahnschrift, "Segoe UI", sans-serif; color:#0B2F55;}
+.bnf-fot-dlg footer .dica{flex:1; font-size:12px; color:#6a8099;}
+.bnf-fot-dlg footer button{font:600 13.5px/1 inherit; border-radius:10px; padding:10px 16px; cursor:pointer;}
+.bnf-fot-dlg footer .sec{background:#fff; color:#1C3A57; border:1px solid #cfdbe7;}
+.bnf-fot-dlg footer .sec:hover{background:#f1f5fa;}
+.bnf-fot-dlg footer .pri{background:#0B2F55; color:#fff; border:1px solid #0B2F55;}
+.bnf-fot-dlg footer .pri:hover{background:#1B5A96;}
+.bnf-fot-dlg footer button:focus-visible{outline:2px solid #1B5A96; outline-offset:2px;}
+@keyframes bnfFotIn{from{opacity:0;} to{opacity:1;}}
+@media (max-width:640px){ .bnf-fot-ov{padding:0;} .bnf-fot-dlg{max-height:100%; height:100%; border-radius:0;} .bnf-fot-dlg footer .dica{display:none;} }
+@media (prefers-reduced-motion:reduce){ .bnf-fot-ov{animation:none;} .bnf-fot-dlg .ft{transition:none;} }
+@media print{ .bnf-fot-tg, .bnf-fot-th{display:none !important;} }
+/* botões do app têm altura fixa: o cartão da foto cresce com a legenda */
+.bnf-fot-dlg .ft{height:auto !important; min-height:0 !important; max-height:none !important; align-items:stretch;}
+.bnf-fot-dlg .ft .im{flex:0 0 auto;}
+.bnf-fot-dlg .ft .lg{display:-webkit-box !important;}
+.bnf-fot-dlg .grade{grid-auto-rows:max-content;}
+
+/* DESP 3 › Benfeitorias: fotos no cartão da benfeitoria */
+.bnf-card-fot{margin-top:12px; padding:10px 12px 12px; background:#f4f8fc; border:1px solid #e0e9f2; border-radius:12px;}
+.bnf-card-fot .h{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;}
+.bnf-card-fot .h b{font:700 13px/1.2 Bahnschrift, "Segoe UI", sans-serif; color:#0B2F55;}
+.bnf-card-fot .h span{flex:1; font-size:12px; color:#5d7590;}
+.bnf-card-fot.vazia{background:transparent; border-style:dashed;}
+.bnf-card-fot-esc{font:600 12px/1 inherit; color:#1B5A96; background:#fff; border:1px solid #cfdbe7; border-radius:8px; padding:6px 10px; cursor:pointer; height:auto !important;}
+.bnf-card-fot-esc:hover{background:#eef5fc; border-color:#1B5A96;}
+.bnf-card-fot .tira{display:flex; gap:10px; overflow-x:auto; padding:10px 2px 2px; scrollbar-width:thin;}
+.bnf-card-fot-ft{position:relative; flex:0 0 auto; width:150px; height:112px !important; padding:0; border:0; border-radius:10px; overflow:hidden; cursor:zoom-in; box-shadow:0 0 0 2px var(--c, #5b6b7b), 0 4px 12px rgba(11,47,85,.16);}
+.bnf-card-fot-ft img{width:100%; height:100%; object-fit:cover; display:block; transition:transform .25s;}
+.bnf-card-fot-ft:hover img{transform:scale(1.05);}
+.bnf-card-fot-ft b{position:absolute; left:6px; top:6px; font:700 11px/1 Bahnschrift, "Segoe UI", sans-serif; color:#fff; background:var(--c, #5b6b7b); border-radius:5px; padding:3px 6px;}
+.bnf-card-fot-ft:focus-visible, .bnf-card-fot-esc:focus-visible{outline:2px solid #1B5A96; outline-offset:2px;}
+@media (prefers-reduced-motion:reduce){ .bnf-card-fot-ft img{transition:none;} }
+@media print{ .bnf-card-fot-esc{display:none !important;} }
+</style><script>/* ===== Fotos de cada benfeitoria calculada (DESP 1 › Técnica e DESP 3 › Benfeitorias, itens 12 e 13) — 12/12/2026 (Fernando) =====
+   Cada linha de benfeitoria ganha "📷 Fotos": um seletor com as fotos da aba Campo (o arquivo morto não entra).
+   Uma foto pertence a uma benfeitoria só: a que já está em outra aparece apagada, com o nome dela.
+   Gravado na linha (lerTr → "fotos": chaves FOTO_chave das imagens do Campo), junto com o resto da benfeitoria.
+   Relatórios fotográficos: a foto ligada a uma benfeitoria sai no tópico "Benfeitorias", na ordem das benfeitorias,
+   com a discriminação da benfeitoria como legenda (gancho BNF_fotosNoRelatorio, chamado por CAMPO_organizarFotos). */
+(function(){
+  "use strict";
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]; }); }
+  var GRUPOS = ["121", "122", "123", "124", "131", "132"];
+  var ROT_ITEM = { "121":"12.1", "122":"12.2", "123":"12.3", "124":"12.4", "131":"13.1", "132":"13.2" };
+
+  /* ---------- chaves das fotos (com cache: a foto é um data URL grande) ---------- */
+  var CK = {};
+  function chave(src){
+    src = String(src || ""); if(!src) return "";
+    var kc = src.length + ":" + src.slice(-48);
+    return CK[kc] || (CK[kc] = window.FOTO_chave ? window.FOTO_chave(src) : kc);
+  }
+  // fotos do Campo, numeradas como no mapa e nas galerias (Foto 1, 2…)
+  function fotosCampo(){
+    var l = []; try{ l = (window.CAMPO_getFotos ? window.CAMPO_getFotos() : []) || []; }catch(e){}
+    return l.map(function(f, i){
+      return { n:i + 1, src:f.src, k:chave(f.src), leg:f.legenda || "", gid:f.gid || "", grupo:f.grupo || "",
+        cor:window.CAMPO_corGaleria ? window.CAMPO_corGaleria(f.gid) : "#5b6b7b" };
+    }).filter(function(f){ return f.src; });
+  }
+
+  /* ---------- linhas de benfeitoria ---------- */
+  function linhas(){
+    var out = [];
+    GRUPOS.forEach(function(g){
+      var tab = document.querySelector('.bnf-tab[data-grupo="' + g + '"]'); if(!tab) return;
+      Array.prototype.forEach.call(tab.querySelectorAll("tbody tr.bnf-lin"), function(tr){ out.push({ tr:tr, grupo:g }); });
+    });
+    return out;
+  }
+  function lerChaves(tr){ var e = tr.querySelector(".bnf-fotos"); return e ? String(e.value || "").split("|").filter(Boolean) : []; }
+  function gravarChaves(tr, ks){
+    var e = tr.querySelector(".bnf-fotos"); if(!e) return;
+    e.value = ks.join("|");
+    e.dispatchEvent(new Event("input", { bubbles:true }));       // marca o cadastro como alterado (mesmo caminho dos outros campos)
+    e.dispatchEvent(new Event("change", { bubbles:true }));
+  }
+  function nomeBenf(tr){
+    var t = String((tr.querySelector(".bnf-disc") || {}).value || "").split(/\r?\n/)[0].trim().replace(/\s+/g, " ");
+    return t.length > 110 ? t.slice(0, 107).trim() + "…" : t;
+  }
+  // chave da foto → benfeitoria (para o relatório fotográfico e para o seletor)
+  function vinculos(){
+    var m = {}, ordem = 0;
+    linhas().forEach(function(L){
+      var nome = nomeBenf(L.tr) || ("Benfeitoria do item " + ROT_ITEM[L.grupo]);
+      lerChaves(L.tr).forEach(function(k, j){ if(!m[k]) m[k] = { tr:L.tr, item:ROT_ITEM[L.grupo], nome:nome, ordem:ordem, j:j }; });
+      ordem++;
+    });
+    return m;
+  }
+  window.BNF_fotoVinculo = function(src){ var v = vinculos()[chave(src)]; return v ? { item:v.item, nome:v.nome, ordem:v.ordem } : null; };
+
+  /* ---------- miniaturas na linha ---------- */
+  function pintar(tr, fotos){
+    var th = tr.querySelector(".bnf-fot-th"), bt = tr.querySelector(".bnf-fot-tg"); if(!th || !bt) return;
+    var ks = lerChaves(tr), sig = ks.join("|") + "#" + fotos.length;
+    if(tr._fotSig === sig) return; tr._fotSig = sig;
+    var por = {}; fotos.forEach(function(f){ por[f.k] = f; });
+    var achadas = ks.map(function(k){ return por[k]; }).filter(Boolean), fora = ks.length - achadas.length;
+    bt.textContent = achadas.length ? "📷 Fotos (" + achadas.length + ")" : "📷 Fotos";
+    bt.classList.toggle("tem", achadas.length > 0);
+    th.innerHTML = achadas.map(function(f){
+      return '<button type="button" class="bnf-fot-mini" style="--c:' + f.cor + '" title="Foto ' + f.n + (f.leg ? " · " + esc(f.leg) : "") + '"><img src="' + f.src + '" alt="Foto ' + f.n + '"><b>' + f.n + '</b></button>';
+    }).join("") + (fora ? '<span class="bnf-fot-fora" title="Essas fotos saíram da aba Campo (removidas ou no arquivo morto) e não vão para o relatório.">' + fora + ' fora do Campo</span>' : "");
+  }
+  function pintarTodas(){
+    // as mesmas tabelas vivem na Técnica (DESP 1) ou na Avaliação (DESP 3 › Benfeitorias), conforme a aba aberta
+    var vis = Array.prototype.some.call(document.querySelectorAll(".bnf-tab"), function(t){ return !!t.offsetParent; }); if(!vis) return;
+    var fotos = null;
+    linhas().forEach(function(L){ if(!L.tr.querySelector(".bnf-fot-tg")) return; fotos = fotos || fotosCampo(); pintar(L.tr, fotos); });
+  }
+  /* ---------- DESP 3 › Avaliação FTN › Benfeitorias: cada cartão mostra as fotos da sua benfeitoria ---------- */
+  function cartoes(){
+    var cs = Array.prototype.filter.call(document.querySelectorAll(".bnf-esp-lista > *"), function(c){ return c._tr && c.offsetParent; });
+    if(!cs.length) return;
+    var fotos = fotosCampo(), por = {}; fotos.forEach(function(f){ por[f.k] = f; });
+    cs.forEach(function(c){
+      var ks = lerChaves(c._tr), sig = ks.join("|") + "#" + fotos.length;
+      var box = c.querySelector(".bnf-card-fot");
+      if(!box){
+        box = document.createElement("div"); box.className = "bnf-card-fot";
+        var fx = c.querySelector(".bnf-fluxo"); if(fx) fx.after(box); else c.appendChild(box);
+      }
+      if(box._sig === sig) return; box._sig = sig;
+      var ach = ks.map(function(k){ return por[k]; }).filter(Boolean);
+      box.classList.toggle("vazia", !ach.length);
+      box.innerHTML = '<div class="h"><b>Fotografias</b><span>' + (ach.length ? ach.length + (ach.length === 1 ? " foto vai" : " fotos vão") + " para o relatório fotográfico, em Benfeitorias" : "Nenhuma foto ligada a esta benfeitoria") + '</span>'
+        + '<button type="button" class="bnf-card-fot-esc">📷 ' + (ach.length ? "Trocar fotos" : "Escolher fotos") + '</button></div>'
+        + (ach.length ? '<div class="tira">' + ach.map(function(f){
+            return '<button type="button" class="bnf-card-fot-ft" data-n="' + f.n + '" style="--c:' + f.cor + '" title="Ampliar a foto ' + f.n + '"><img src="' + f.src + '" alt="Foto ' + f.n + '" loading="lazy"><b>Foto ' + f.n + '</b></button>';
+          }).join("") + '</div>' : "");
+    });
+  }
+  document.addEventListener("click", function(ev){
+    var t = ev.target && ev.target.closest && ev.target.closest(".bnf-card-fot-esc, .bnf-card-fot-ft"); if(!t) return;
+    var c = t.closest(".bnf-esp-lista > *"); if(!c || !c._tr) return;
+    ev.preventDefault(); ev.stopPropagation();
+    if(t.classList.contains("bnf-card-fot-esc")) abrir(c._tr, t);
+    else if(window.CAMPO_ampliar) window.CAMPO_ampliar(+t.dataset.n - 1);   // mesmo visualizador da aba Campo (Foto N = posição N)
+  }, true);
+  setInterval(function(){ pintarTodas(); cartoes(); }, 1500);
+
+  /* ---------- seletor ---------- */
+  var OV = null, voltar = null;
+  function fechar(){
+    if(!OV) return;
+    OV.remove(); OV = null; document.removeEventListener("keydown", tecla, true);
+    if(voltar && document.contains(voltar)) voltar.focus();
+  }
+  function tecla(ev){ if(ev.key === "Escape"){ ev.stopPropagation(); fechar(); } }
+  function abrir(tr, origem){
+    fechar(); voltar = origem || null;
+    var fotos = fotosCampo(), vinc = vinculos(), grupo = (tr.closest(".bnf-tab") || {}).dataset ? tr.closest(".bnf-tab").dataset.grupo : "";
+    var sel = lerChaves(tr).filter(function(k){ return fotos.some(function(f){ return f.k === k; }); });
+    var nome = nomeBenf(tr), filtro = "";
+    var topicos = []; fotos.forEach(function(f){ if(!topicos.some(function(t){ return t.gid === f.gid; })) topicos.push({ gid:f.gid, t:f.grupo || "Fotos", cor:f.cor, n:0 }); topicos.filter(function(t){ return t.gid === f.gid; })[0].n++; });
+    OV = document.createElement("div"); OV.className = "bnf-fot-ov";
+    OV.innerHTML = '<section class="bnf-fot-dlg" role="dialog" aria-modal="true" aria-labelledby="bnfFotTit">'
+      + '<header><div><h2 id="bnfFotTit">Fotos da benfeitoria</h2><p><span class="it">' + esc(ROT_ITEM[grupo] || "") + '</span>' + (nome ? esc(nome) : '<i>sem discriminação</i>') + '</p></div>'
+      + '<button type="button" class="x" data-a="fechar" aria-label="Fechar">✕</button></header>'
+      + (fotos.length ? '<nav class="fil" aria-label="Filtrar por tópico do Campo"><button type="button" data-f="" aria-pressed="true">Todas <b>' + fotos.length + '</b></button>'
+        + topicos.map(function(t){ return '<button type="button" data-f="' + esc(t.gid) + '" aria-pressed="false" style="--c:' + t.cor + '"><i></i>' + esc(t.t) + ' <b>' + t.n + '</b></button>'; }).join("") + '</nav>' : "")
+      + '<div class="grade" role="group" aria-label="Fotos da aba Campo"></div>'
+      + '<footer><span class="cont" aria-live="polite"></span><span class="dica">A ordem em que você marca é a ordem no relatório.</span>'
+      + '<button type="button" class="sec" data-a="fechar">Cancelar</button><button type="button" class="pri" data-a="usar">Usar estas fotos</button></footer></section>';
+    var grade = OV.querySelector(".grade"), cont = OV.querySelector(".cont");
+    function desenhar(){
+      if(!fotos.length){ grade.innerHTML = '<div class="vazio"><b>Nenhuma foto na aba Campo.</b><br>Importe a ficha do campo ou adicione fotos lá; depois volte aqui para escolher as desta benfeitoria.</div>'; cont.textContent = ""; return; }
+      grade.innerHTML = fotos.filter(function(f){ return !filtro || f.gid === filtro; }).map(function(f){
+        var dono = vinc[f.k] && vinc[f.k].tr !== tr ? vinc[f.k] : null, i = sel.indexOf(f.k);
+        return '<button type="button" class="ft' + (i >= 0 ? " on" : "") + (dono ? " ocup" : "") + '" data-k="' + esc(f.k) + '" style="--c:' + f.cor + '"'
+          + (dono ? ' aria-disabled="true" title="Já está em: ' + esc(dono.item + " · " + dono.nome) + '"' : ' aria-pressed="' + (i >= 0) + '"') + '>'
+          + '<span class="im"><img src="' + f.src + '" alt="" loading="lazy"></span>'
+          + '<span class="n">Foto ' + f.n + '</span>'
+          + (i >= 0 ? '<span class="ok">' + (i + 1) + '</span>' : '<span class="ok vz"></span>')
+          + '<span class="lg">' + (dono ? 'Já em ' + esc(dono.item) + ' · ' + esc(dono.nome) : esc(f.leg || f.grupo)) + '</span></button>';
+      }).join("") || '<div class="vazio">Nenhuma foto neste tópico.</div>';
+      cont.textContent = sel.length ? sel.length + (sel.length === 1 ? " foto selecionada" : " fotos selecionadas") : "Nenhuma foto selecionada";
+    }
+    OV.addEventListener("click", function(ev){
+      if(ev.target === OV) return fechar();
+      var a = ev.target.closest("[data-a]"), fb = ev.target.closest("[data-f]"), ft = ev.target.closest(".ft");
+      if(a && a.dataset.a === "fechar") return fechar();
+      if(a && a.dataset.a === "usar"){ gravarChaves(tr, sel); tr._fotSig = null; pintar(tr, fotos); fechar(); cartoes(); return; }
+      if(fb){ filtro = fb.dataset.f; Array.prototype.forEach.call(OV.querySelectorAll("[data-f]"), function(b){ b.setAttribute("aria-pressed", b === fb ? "true" : "false"); }); desenhar(); return; }
+      if(ft && !ft.classList.contains("ocup")){
+        var k = ft.dataset.k, i = sel.indexOf(k);
+        if(i >= 0) sel.splice(i, 1); else sel.push(k);
+        desenhar();
+        var nb = grade.querySelector('.ft[data-k="' + (window.CSS && CSS.escape ? CSS.escape(k) : k) + '"]'); if(nb) nb.focus();
+      }
+    });
+    document.body.appendChild(OV); document.addEventListener("keydown", tecla, true);
+    desenhar();
+    var p = OV.querySelector(".ft:not(.ocup)") || OV.querySelector(".pri"); if(p) p.focus();
+  }
+  document.addEventListener("click", function(ev){
+    var b = ev.target && ev.target.closest && ev.target.closest(".bnf-fot-tg, .bnf-fot-mini"); if(!b) return;
+    var tr = b.closest("tr.bnf-lin"); if(!tr) return;
+    ev.preventDefault(); abrir(tr, b);
+  });
+
+  /* ---------- relatórios fotográficos: foto da benfeitoria vai para "Benfeitorias", com a legenda da benfeitoria ---------- */
+  // chamado por CAMPO_organizarFotos (js/130) com os itens já casados com as fotos do Campo (o.ref.p = foto do Campo)
+  window.BNF_fotosNoRelatorio = function(itens){
+    var v = vinculos(), mexeu = false;
+    itens.forEach(function(o){
+      var x = (o.ref && o.ref.p && v[chave(o.ref.p.src)]) || v[chave(o.src)];
+      if(!x) return;
+      o.topico = "Benfeitorias"; o.legenda = x.nome; o.benf = { item:x.item, nome:x.nome };
+      o.rank = 2.5 + x.ordem * 1e-3 + x.j * 1e-6;                           // depois da área abrangida (2), antes das fotos soltas de Benfeitorias (3)
+      mexeu = true;
+    });
+    if(mexeu) itens.sort(function(a, b){ return (a.rank - b.rank) || (a.i - b.i); });
+  };
 })();
 </script>
 <!--APPVER:FIM-->
