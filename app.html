@@ -55425,19 +55425,6 @@ window.DRL_gerarPDF=async function(opts){
     legenda: function(gid, i, v){ var c = ctxFoto(gid, i); if(c){ c.p.leg = v; marcarSujo(); } },
     coord: function(gid, i, z, E, N){ var c = ctxFoto(gid, i); return c ? editarCoordFoto(c.p, z, E, N) : { ok:false, erro:"foto não encontrada" }; },
     lerCoordenadas: function(forcar){ return lerCoordenadas(!!forcar); },
-    // tópicos 5 (mapa) e 6 (fotos) do relatório de campo: saem ou não no PDF
-    pdf: function(id, incluir){
-      if(!CAMPO) return true;
-      var R = relEstado(CAMPO);
-      if(incluir !== undefined){ if(incluir) delete R.hide[id]; else R.hide[id] = 1; marcarSujo(); }
-      return !R.hide[id];
-    },
-    // legendas já usadas neste cadastro, por tópico (para sugerir)
-    usadas: function(){
-      var m = {}; if(!CAMPO) return m;
-      galerias(CAMPO).forEach(function(g){ g.arr.forEach(function(p){ var l = p && String(p.leg || "").trim(); if(l){ (m[g.id] = m[g.id] || []); if(m[g.id].indexOf(l) < 0) m[g.id].push(l); } }); });
-      return m;
-    }
   };
   window.CAMPO_fotoRemover = function(gid, i){
     var c = ctxFoto(gid, i); if(!c) return;
@@ -57165,7 +57152,7 @@ window.DRL_gerarPDF=async function(opts){
     var n = 0;
     out.forEach(function(s){
       if(R.heads[s.id]) s.head = R.heads[s.id];
-      s.oculto = !!R.hide[s.id];
+      s.oculto = !!R.hide[s.id] && s.tipo !== "mapa" && s.tipo !== "fotos";   // 12/12/2026: mapa e fotos sempre saem no PDF (não há mais tela para reincluir)
       if(s.oculto){ s.num = ""; } else { n++; s.num = String(n); }
     });
     return out;
@@ -81976,7 +81963,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.12-11';
+window.APP_VERSAO = '2026.12.12-12';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.12-1';
@@ -83440,12 +83427,18 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
 
   /* ---------- relatórios fotográficos: foto da benfeitoria vai para "Benfeitorias", com a legenda da benfeitoria ---------- */
   // chamado por CAMPO_organizarFotos (js/130) com os itens já casados com as fotos do Campo (o.ref.p = foto do Campo)
+  // 12/12/2026 (Fernando): legenda da foto ligada a uma benfeitoria do cálculo = frase do tipo (12 = reprodutiva, 13 = não
+  // reprodutiva; dentro da faixa, salvo se escolhida "fora" na Mesa de fotos) + a discriminação da benfeitoria
+  window.BNF_legendaFoto = function(v, leg){
+    var base = "Benfeitoria " + (String(v.item).indexOf("12") === 0 ? "reprodutiva" : "não reprodutiva") + (/fora da faixa/i.test(leg || "") ? " fora" : " dentro") + " da faixa de domínio";
+    return base + " – " + v.nome;
+  };
   window.BNF_fotosNoRelatorio = function(itens){
     var v = vinculos(), mexeu = false;
     itens.forEach(function(o){
       var x = (o.ref && o.ref.p && v[chave(o.ref.p.src)]) || v[chave(o.src)];
       if(!x) return;
-      o.topico = "Benfeitorias"; o.legenda = x.nome; o.benf = { item:x.item, nome:x.nome };
+      o.topico = "Benfeitorias"; o.legenda = window.BNF_legendaFoto(x, o.legenda); o.benf = { item:x.item, nome:x.nome };
       o.rank = 2.5 + x.ordem * 1e-3 + x.j * 1e-6;                           // depois da área abrangida (2), antes das fotos soltas de Benfeitorias (3)
       mexeu = true;
     });
@@ -83536,25 +83529,22 @@ body.mf-aberta{overflow:hidden}
 .mf-i-bf{margin-top:7px; font-size:12px; line-height:1.4; color:#ffe7a3}
 .mf-i-lg{display:block; margin-top:9px}
 .mf-i-lg span{display:block; font-size:12px; color:#9db3c9; margin-bottom:3px}
-.mf-i-lg input{width:100%; box-sizing:border-box; border:1px solid rgba(255,255,255,.18); border-radius:9px; background:rgba(255,255,255,.07); color:#fff; padding:8px 10px; font:14px "Segoe UI",sans-serif}
-.mf-i-lg input:focus{outline:none; border-color:#f2c230; background:rgba(255,255,255,.1)}
-.mf-chips{display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; max-height:62px; overflow:auto}
-.mf-chips button{border:1px solid rgba(255,255,255,.16); background:transparent; color:#cfe0f0; border-radius:20px; padding:3px 10px; font:12px "Segoe UI",sans-serif; cursor:pointer}
-.mf-chips button:hover{background:rgba(242,194,48,.14); border-color:#f2c230; color:#fff}
+.mf-i-lg select,.mf-i-outro{width:100%; box-sizing:border-box; border:1px solid rgba(255,255,255,.18); border-radius:9px; background:rgba(255,255,255,.07); color:#fff; padding:8px 10px; font:14px "Segoe UI",sans-serif}
+.mf-i-lg select:focus,.mf-i-outro:focus{outline:none; border-color:#f2c230; background:rgba(255,255,255,.1)}
 .mf-mv{display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-top:9px; font-size:12px; color:#9db3c9}
 .mf-mv button{display:inline-flex; align-items:center; gap:5px; border:0; border-radius:7px; background:rgba(255,255,255,.07); color:#dce7f2; padding:4px 9px; font:12px "Segoe UI",sans-serif; cursor:pointer}
 .mf-mv button:hover{background:rgba(255,255,255,.15)}
 .mf-mv button i{width:9px; height:9px; border-radius:50%; background:var(--c)}
 .mf-ov button:focus-visible,.mf-ov input:focus-visible{outline:2px solid #f2c230; outline-offset:2px}
 
+.mf-i-outro{margin-top:6px}
+.mf-i-lg select option{background:#0f2b4a; color:#fff}
+
 /* ---- abas Fotos | Coordenadas ---- */
 .mf-abas{display:flex; align-items:center; gap:4px; padding:0 14px 10px}
 .mf-abas [data-mf-aba]{border:0; border-radius:9px; padding:7px 12px; background:transparent; color:#9db3c9; font:600 13px "Segoe UI",sans-serif; cursor:pointer}
 .mf-abas [data-mf-aba]:hover{color:#fff; background:rgba(255,255,255,.06)}
 .mf-abas [data-mf-aba].on{background:rgba(255,255,255,.12); color:#fff; box-shadow:inset 0 -2px 0 #f2c230}
-.mf-pdf{margin-left:auto; display:flex; align-items:center; gap:9px; font-size:12px; color:#8fa6bd}
-.mf-pdf label{display:inline-flex; align-items:center; gap:4px; color:#cfe0f0; cursor:pointer}
-.mf-pdf input{accent-color:#f2c230; margin:0}
 
 /* ---- aba Coordenadas ---- */
 .mf-coords{flex:1; overflow:auto; padding:4px 12px 14px; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.2) transparent}
@@ -83679,14 +83669,12 @@ body.mf-aberta{overflow:hidden}
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]; }); }
 
-  /* legendas prontas por tópico (as já usadas neste cadastro entram antes) */
-  var PRONTAS = {
-    fotosAcesso:["Imagem panorâmica de acesso - BR ", "Imagem panorâmica de acesso - Estrada vicinal", "Imagem panorâmica de acesso - Rodovia estadual", "Porteira de acesso ao imóvel"],
-    fotosImovel:["Imagem panorâmica da área - Faixa de Domínio", "Imagem panorâmica do imóvel", "Vegetação nativa (caatinga)", "Área de pastagem", "Área de cultivo", "Sede do imóvel"],
-    fotosAreaDesap:["Imagem panorâmica da área desapropriada", "Imagem panorâmica da área abrangida pelo projeto", "Limite da área abrangida pelo projeto", "Estaca / marco do projeto"],
-    fotosBenf:["Casa sede", "Cerca de arame farpado", "Curral", "Cisterna", "Poço", "Barreiro", "Galpão", "Chiqueiro"]
-  };
-
+  /* legendas em lista (Fernando, 12/12/2026); "Outros, especificar" abre o campo de texto */
+  var OUTROS = "Outros, especificar";
+  var LEGENDAS = ["Acesso ao imóvel", "Casa sede",
+    "Benfeitoria reprodutiva dentro da faixa de domínio", "Benfeitoria reprodutiva fora da faixa de domínio",
+    "Benfeitoria não reprodutiva dentro da faixa de domínio", "Benfeitoria não reprodutiva fora da faixa de domínio",
+    "Imagem panorâmica da propriedade", "Porteira de acesso", "Galinheiro", "Criação de gado", "Curral", "Curso d'água", "Rio", "Poço"];
   var M = { ov:null, mapa:null, pins:{}, cam:{}, sel:null, D:null, arr:null, vis:{ desap:true, total:true }, voltar:null, aba:"fotos", tela:-1 };
   var SIT = { ok:"lida", corr:"corrigida", dist:"distante, confira", man:"digitada", nao:"sem leitura" };
 
@@ -83696,6 +83684,8 @@ body.mf-aberta{overflow:hidden}
   function achar(k){ return todas().filter(function(f){ return chaveSel(f) === k; })[0] || null; }
   function gal(id){ return (M.D ? M.D.galerias : []).filter(function(g){ return g.id === id; })[0]; }
   function vinculo(src){ try{ return window.BNF_fotoVinculo ? window.BNF_fotoVinculo(src) : null; }catch(e){ return null; } }
+
+  function legendaSai(f){ var v = vinculo(f.src); return v && window.BNF_legendaFoto ? window.BNF_legendaFoto(v, f.leg) : f.leg; }   // a que sai no relatório
 
   /* ---------------- abrir / fechar ---------------- */
   function carregarLeaflet(){
@@ -83717,7 +83707,7 @@ body.mf-aberta{overflow:hidden}
       +   '<header class="mf-top"><div class="mf-tit"><h2>Mesa de fotos</h2><p>' + esc(ctd ? (/^CTD/i.test(ctd) ? ctd : "CTD " + ctd) : "Fotografias de campo") + ' <span data-mf="resumo"></span></p></div>'
       +   '<button type="button" class="mf-fim" data-mf-a="fechar">Concluir</button></header>'
       +   '<div class="mf-abas" role="tablist"><button type="button" role="tab" data-mf-aba="fotos">Fotos e legendas</button><button type="button" role="tab" data-mf-aba="coord">Coordenadas</button>'
-      +   '<span class="mf-pdf" title="O que sai no PDF do relatório de campo">No PDF: <label><input type="checkbox" data-mf-pdf="mapa"> mapa</label><label><input type="checkbox" data-mf-pdf="fotos"> fotos</label></span></div>'
+      +   '</div>'
       +   '<div class="mf-dica" data-mf="dica"></div>'
       +   '<div class="mf-bandejas" data-mf="bandejas"></div>'
       +   '<div class="mf-coords" data-mf="coords" hidden></div>'
@@ -83783,7 +83773,6 @@ body.mf-aberta{overflow:hidden}
     M.ov.querySelector("[data-mf=dica]").textContent = M.aba === "fotos"
       ? "Arraste as fotos entre os tópicos, na ordem do Relatório Fotográfico. Clique numa foto para vê-la no mapa e legendar; ⤢ abre em tela cheia."
       : "Corrija o fuso, o Leste (6 dígitos) e o Norte (7 dígitos) quando a leitura do carimbo errar. Grava ao sair do campo ou com Enter; apagar os três tira a foto do mapa.";
-    Array.prototype.forEach.call(M.ov.querySelectorAll("[data-mf-pdf]"), function(c){ c.checked = window.CAMPO_mesa.pdf(c.dataset.mfPdf); });
   }
   function linhaCoord(f, g){
     var k = chaveSel(f), st = f.st || "";
@@ -83841,7 +83830,7 @@ body.mf-aberta{overflow:hidden}
     var l = telaLista(), f = l[M.tela]; if(!f){ return telaFechar(); }
     var g = gal(f.gid);
     v.innerHTML = '<img src="' + f.src + '" alt="' + esc(f.n ? "Foto " + f.n : "Foto do arquivo morto") + '">'
-      + '<div class="mf-t-leg" style="--c:' + g.cor + '"><b>' + (f.n ? "Foto " + f.n : "Arquivo morto") + '</b>' + (f.leg ? '<span>' + esc(f.leg) + '</span>' : '<span class="vaz">sem legenda</span>')
+      + '<div class="mf-t-leg" style="--c:' + g.cor + '"><b>' + (f.n ? "Foto " + f.n : "Arquivo morto") + '</b>' + (legendaSai(f) ? '<span>' + esc(legendaSai(f)) + '</span>' : '<span class="vaz">sem legenda</span>')
       + '<small>' + esc(g.t) + ' · ' + (M.tela + 1) + ' de ' + l.length + '</small>'
       + '<span class="mf-t-xy" data-k="' + esc(chaveSel(f)) + '" title="Confira com o carimbo da foto; grava com Enter ou ao sair do campo">'
       +   '<label>Fuso<input type="text" data-c="z" value="' + esc(f.z) + '" inputmode="numeric" maxlength="2"></label>'
@@ -83879,7 +83868,7 @@ body.mf-aberta{overflow:hidden}
       + (f.n ? '<b class="n">' + f.n + '</b>' : '')
       + (f.lat == null ? '<i class="xy" title="Sem coordenada: não aparece no mapa">sem alfinete</i>' : '')
       + (v ? '<i class="bf" title="Benfeitoria ' + esc(v.item + " · " + v.nome) + '">' + esc(v.item) + '</i>' : '')
-      + '<span class="lg">' + (f.leg ? esc(f.leg) : '<em>sem legenda</em>') + '</span></button>';
+      + '<span class="lg">' + (legendaSai(f) ? esc(legendaSai(f)) : '<em>sem legenda</em>') + '</span></button>';
   }
   function desenharBandejas(){
     var box = M.ov.querySelector("[data-mf=bandejas]"), st = box.scrollTop, nRel = 0, nMorto = 0;
@@ -83899,16 +83888,20 @@ body.mf-aberta{overflow:hidden}
   function desenharInsp(){
     var box = M.ov.querySelector("[data-mf=insp]"), f = achar(M.sel);
     if(!f){ box.hidden = true; box.innerHTML = ""; return; }
-    var g = gal(f.gid), usadas = (window.CAMPO_mesa.usadas() || {})[f.gid] || [], prontas = PRONTAS[f.gid] || PRONTAS.fotosImovel;
-    var sug = usadas.concat(prontas.filter(function(p){ return usadas.indexOf(p) < 0; })).filter(function(p){ return p !== f.leg; }).slice(0, 9);
-    var v = vinculo(f.src);
+    var g = gal(f.gid), v = vinculo(f.src), pronta = LEGENDAS.indexOf(f.leg) >= 0;
+    var outro = !pronta && (!!f.leg || M.outro === M.sel);
+    // foto de benfeitoria: a lista mostra o tipo que vai sair (a discriminação é acrescentada sozinha)
+    var escolhida = v ? window.BNF_legendaFoto(v, f.leg).split(" – ")[0] : (pronta ? f.leg : (outro ? OUTROS : ""));
+    var opcoes = v ? LEGENDAS.filter(function(s){ return s.indexOf("Benfeitoria " + (String(v.item).indexOf("12") === 0 ? "reprodutiva" : "não reprodutiva")) === 0; }) : LEGENDAS.concat(OUTROS);
     box.hidden = false;
     box.innerHTML = '<button type="button" class="mf-i-tela" data-mf-tela="' + esc(M.sel) + '" title="Ver em tela cheia (duplo clique na foto também abre)"><img class="mf-i-im" src="' + f.src + '" alt="Foto ' + (f.n || "") + ' em tamanho maior"><span>⤢</span></button>'
       + '<div class="mf-i-c"><div class="mf-i-h"><b style="--c:' + g.cor + '">' + (f.n ? "Foto " + f.n : "Arquivo morto") + '</b><span>' + esc(g.t) + (f.xy ? " · " + esc(f.xy) : " · sem coordenada") + '</span>'
       + (f.n ? '<span class="mf-ord"><button type="button" data-mf-a="antes" title="Uma posição antes">◀</button><button type="button" data-mf-a="depois" title="Uma posição depois">▶</button></span>' : '') + '</div>'
-      + (v ? '<div class="mf-i-bf">Foto da benfeitoria <b>' + esc(v.item) + ' · ' + esc(v.nome) + '</b>: no relatório sai em Benfeitorias com essa legenda.</div>' : '')
-      + '<label class="mf-i-lg"><span>Legenda</span><input type="text" data-mf-leg value="' + esc(f.leg) + '" placeholder="Escreva ou escolha abaixo" maxlength="160"></label>'
-      + (sug.length ? '<div class="mf-chips" aria-label="Legendas prontas">' + sug.map(function(s){ return '<button type="button" data-mf-sug="' + esc(s) + '">' + esc(s) + '</button>'; }).join("") + '</div>' : '')
+      + '<label class="mf-i-lg"><span>Legenda</span><select data-mf-sel>' + (escolhida ? "" : '<option value="">Escolha a legenda…</option>')
+      + opcoes.map(function(s){ return '<option' + (s === escolhida ? " selected" : "") + '>' + esc(s) + '</option>'; }).join("") + '</select></label>'
+      + (!v && outro ? '<input class="mf-i-outro" type="text" data-mf-leg value="' + esc(f.leg) + '" placeholder="Escreva a legenda" maxlength="160" aria-label="Legenda">' : '')
+      + (v ? '<div class="mf-i-bf">No relatório (item ' + esc(v.item) + '): <b>' + esc(window.BNF_legendaFoto(v, f.leg)) + '</b></div>'
+           : (/^Benfeitoria .*dentro da faixa/.test(f.leg) ? '<div class="mf-i-bf">Para o nome da benfeitoria entrar sozinho, ligue esta foto a ela em DESP 1 › Técnica (botão 📷 Fotos da linha).</div>' : ''))
       + '<div class="mf-mv"><span>Levar para</span>' + M.D.galerias.filter(function(x){ return x.id !== f.gid; }).map(function(x){
           return '<button type="button" data-mf-mv="' + esc(x.id) + '" style="--c:' + x.cor + '"><i></i>' + esc(x.t) + '</button>'; }).join("") + '</div></div>'
       + '<button type="button" class="mf-i-x" data-mf-a="desmarcar" aria-label="Fechar a foto">✕</button>';
@@ -83961,12 +83954,16 @@ body.mf-aberta{overflow:hidden}
     if(!M.mapa) return;
     M.mapa.closePopup();
     var f = achar(M.sel); if(!f || f.lat == null || !f.n) return;
-    var g = gal(f.gid), L = window.L;
-    var h = '<figure class="mf-pola-f" style="--c:' + g.cor + '"><img src="' + f.src + '" alt="Foto ' + f.n + '" data-mf-tela="' + esc(chaveSel(f)) + '" title="Ver em tela cheia"><figcaption><b>Foto ' + f.n + '</b>' + (f.leg ? " – " + esc(f.leg) : "") + '</figcaption></figure>';
-    var abrir = function(){ if(!M.mapa) return; L.popup({ className:"mf-pola", closeButton:false, autoPan:false, offset:[0, -30], maxWidth:300, minWidth:240 }).setLatLng([f.lat, f.lon]).setContent(h).openOn(M.mapa); };
+    var L = window.L;
+    // o texto é montado na hora de abrir: a legenda pode mudar enquanto o mapa ainda voa
+    var abrir = function(){ if(!M.mapa) return; var f = achar(M.sel); if(!f || f.lat == null || !f.n) return;
+      var g = gal(f.gid), leg = legendaSai(f);
+      var h = '<figure class="mf-pola-f" style="--c:' + g.cor + '"><img src="' + f.src + '" alt="Foto ' + f.n + '" data-mf-tela="' + esc(chaveSel(f)) + '" title="Ver em tela cheia"><figcaption><b>Foto ' + f.n + '</b>' + (leg ? " – " + esc(leg) : "") + '</figcaption></figure>';
+      L.popup({ className:"mf-pola", closeButton:false, autoPan:false, offset:[0, -30], maxWidth:300, minWidth:240 }).setLatLng([f.lat, f.lon]).setContent(h).openOn(M.mapa); };
     if(voar){
       var z = Math.max(M.mapa.getZoom(), 17), dx = (areaLivre() - 40) / 2;
       var alvo = M.mapa.unproject(M.mapa.project([f.lat, f.lon], z).subtract([dx, 110]), z);
+      M.mapa.off("moveend", M.abrirPola); M.abrirPola = abrir;
       M.mapa.once("moveend", abrir);
       M.mapa.flyTo(alvo, z, { duration:window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 0.9 });
     } else abrir();
@@ -84005,7 +84002,7 @@ body.mf-aberta{overflow:hidden}
   }
   function clique(ev){
     var t = ev.target;
-    var a = t.closest("[data-mf-a]"), ft = t.closest(".mf-ft"), sug = t.closest("[data-mf-sug]"), mv = t.closest("[data-mf-mv]");
+    var a = t.closest("[data-mf-a]"), ft = t.closest(".mf-ft"), mv = t.closest("[data-mf-mv]");
     var tl = t.closest("[data-mf-tela]"), aba = t.closest("[data-mf-aba]"), trc = t.closest(".mf-c-tab tr[data-k]");
     if(tl){ telaAbrir(tl.dataset.mfTela); return; }
     if(aba){ M.aba = aba.dataset.mfAba; desenharAba(); desenharCoords(); return; }
@@ -84023,7 +84020,6 @@ body.mf-aberta{overflow:hidden}
       if(act === "ler"){ a.disabled = true; a.textContent = "Lendo…"; Promise.resolve(window.CAMPO_mesa.lerCoordenadas(false)).then(function(){ recarregar(); enquadrar(true); }); return; }
       if((act === "antes" || act === "depois") && f){ var g = gal(f.gid), i = g.fotos.indexOf(f), j = i + (act === "antes" ? -1 : 1); if(j >= 0 && j < g.fotos.length) mover(f, f.gid, j); return; }
     }
-    if(sug){ var f2 = achar(M.sel); if(f2){ window.CAMPO_mesa.legenda(f2.gid, f2.i, sug.dataset.mfSug); recarregar(); var inp = M.ov.querySelector("[data-mf-leg]"); if(inp){ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } } return; }
     if(mv){ mover(achar(M.sel), mv.dataset.mfMv); return; }
     if(ft && !M.arrastou){ selecionar(ft.dataset.k, true); }
   }
@@ -84040,7 +84036,14 @@ body.mf-aberta{overflow:hidden}
     var t = ev.target;
     if(t.matches(".mf-c-tab input")){ gravarCoord(t.closest("tr")); return; }
     if(t.matches(".mf-t-xy input")){ gravarCoordTela(t.closest(".mf-t-xy")); return; }
-    if(t.matches("[data-mf-pdf]")){ window.CAMPO_mesa.pdf(t.dataset.mfPdf, t.checked); return; }
+    if(t.matches("[data-mf-sel]")){
+      var fs = achar(M.sel); if(!fs) return;
+      if(t.value === OUTROS){ M.outro = M.sel; if(LEGENDAS.indexOf(fs.leg) >= 0){ window.CAMPO_mesa.legenda(fs.gid, fs.i, ""); } }
+      else { M.outro = null; window.CAMPO_mesa.legenda(fs.gid, fs.i, t.value); }
+      recarregar();
+      var alvo = M.ov.querySelector(t.value === OUTROS ? "[data-mf-leg]" : "[data-mf-sel]"); if(alvo) alvo.focus();
+      return;
+    }
     if(t.matches("[data-mf-cam]")){ var k = t.dataset.mfCam; M.vis[k] = t.checked; if(M.mapa && M.cam[k]){ if(t.checked) M.cam[k].addTo(M.mapa); else M.mapa.removeLayer(M.cam[k]); } return; }
     if(t.matches("[data-mf-add]") && window.CAMPO_fotoAdd){
       var gid = t.dataset.mfAdd, n0 = (gal(gid) || { fotos:[] }).fotos.length;
