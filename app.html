@@ -8364,7 +8364,7 @@ RGV - Relatório Genérico de Valores - FIOL - Lote-5F - 4ª Revisão (SEI/MT n�
 
 </div>
   </section>
-<section class="tab-panel" id="panel-avaliacao-ftn">
+<section class="tab-panel rel-pad" id="panel-avaliacao-ftn">
 <div class="vwrap">
   <div class="doc-head">
     <h1>Avaliação da terra nua (FTN)</h1>
@@ -23919,7 +23919,18 @@ function AV_gerarDescSituacao(){
       if(!ks.length){ lb.classList.remove("bnf-sg-auto", "bnf-sg-man"); if(org) org.remove(); return; }
       const ed = ks.filter(function(k){ return Object.prototype.hasOwnProperty.call(u, k) && sgVal(u[k]) !== sgVal(a[k]); });
       const de = ks.map(function(k){ return SG_ORIGEM[k] || "dados da linha"; }).filter(function(x, i, l){ return l.indexOf(x) === i; }).join("; ");
-      if(!org){ org = document.createElement("span"); org.className = "bnf-sg-org"; (lb.querySelector(":scope > span") || lb).appendChild(org); }
+      const tj = lb.querySelector('textarea[data-k="justificativa"]');   // 12/12/2026: Justificativa com a mesma caneta dos Aspectos gerais
+      if(!org){ org = document.createElement("span"); org.className = "bnf-sg-org"; (lb.querySelector(":scope > span") || lb).appendChild(org); if(tj) tj.readOnly = true; }
+      if(tj){
+        const lib = !tj.readOnly;
+        const htj = '<span class="rel-km-selo ' + (lib ? "ed" : ed.length ? "man" : "auto") + '" title="' + (ed.length ? "Alterada aqui; fica só neste laudo. Use ↺ Automático para refazer." : "Vem de: " + esc(de)) + '">' +
+          (lib ? "✎ editando" : ed.length ? "✎ editada — só aqui" : "⚡ automático") + '</span>' +
+          '<button type="button" class="bnf-sg-pen' + (lib ? " on" : "") + '" aria-pressed="' + lib + '">' + (lib ? "✓ Concluir" : "✎ Editar") + '</button>' +
+          (ed.length ? '<button type="button" class="bnf-sg-volta" data-volta="' + ed.join(",") + '" title="Descarta a edição e volta ao texto automático">↺ Automático</button>' : "");
+        if(org.innerHTML !== htj) org.innerHTML = htj;
+        lb.classList.toggle("bnf-sg-auto", !ed.length); lb.classList.toggle("bnf-sg-man", !!ed.length); lb.classList.toggle("bnf-sg-lib", lib);
+        return;
+      }
       const html = ed.length ?
         '<span class="rel-km-selo man" title="Digitado à mão no lugar do automático (' + esc(de) + ')">editado</span>' +
           '<button type="button" class="bnf-sg-volta" data-volta="' + ed.join(",") + '" title="Descarta o que foi digitado e volta ao valor automático">↺ usar automático</button>' :
@@ -23928,6 +23939,17 @@ function AV_gerarDescSituacao(){
       lb.classList.toggle("bnf-sg-auto", !ed.length); lb.classList.toggle("bnf-sg-man", !!ed.length);
     });
   }
+  document.addEventListener("click", function(ev){
+    const t = ev.target && ev.target.closest ? ev.target.closest(".bnf-sg-pen, .bnf-sg-volta") : null; if(!t) return;
+    const lb = t.closest("label.bnf-sg-f"), ta = lb && lb.querySelector('textarea[data-k="justificativa"]'); if(!ta) return;
+    if(t.classList.contains("bnf-sg-pen")){
+      ev.preventDefault(); ta.readOnly = !ta.readOnly;
+      const lib = !ta.readOnly; t.textContent = lib ? "✓ Concluir" : "✎ Editar"; t.classList.toggle("on", lib); t.setAttribute("aria-pressed", lib);
+      lb.classList.toggle("bnf-sg-lib", lib);
+      const sl = lb.querySelector(".rel-km-selo"); if(sl && lib){ sl.className = "rel-km-selo ed"; sl.textContent = "✎ editando"; }
+      if(lib) try{ ta.focus(); }catch(e){}
+    } else { ta.readOnly = true; lb.classList.remove("bnf-sg-lib"); }
+  });
   // linha do app para as contas do SGPD
   function linhaApp(tr){
     const q = tr.querySelector(".bnf-qtd")?.value || "", vu = tr.querySelector(".bnf-vu")?.value || "";
@@ -77317,6 +77339,36 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
 :is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-volta:hover{background:#e4eef9;}
 
 @media print{ #panel-avaliacao-ftn .ftn-abas-barra, #panel-avaliacao-ftn .bnf-esp{display:none !important;} }
+
+/* 12/12/2026: Justificativa do ▸ SGPD com a caneta dos Aspectos gerais (selo de estado + ✎ Editar / ✓ Concluir + ↺ Automático) */
+:is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-org .rel-km-selo.ed{background:#e6f6ea; color:#17702f; border-color:#2a9d4b;}
+:is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-org .rel-km-selo.man{background:#fdf3dc; color:#8a5a00; border-color:#e7c27a;}
+:is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-pen{padding:1px 9px; border:1px solid #c9d8ea; border-radius:6px; background:#fff; color:#1F6FC0; font-size:11.5px; font-weight:700; cursor:pointer;}
+:is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-pen:hover{background:#f3f8fd; border-color:#1F6FC0;}
+:is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-pen.on{background:#1F6FC0; border-color:#1F6FC0; color:#fff;}
+:is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-lib textarea{border-color:#2a9d4b; box-shadow:0 0 0 3px rgba(42,157,75,.15); background:#fff;}
+:is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) textarea[data-k="justificativa"][readonly]{background:#f1f4f8; cursor:default;}
+
+/* ===== 12/12/2026: cabeçalho no padrão das outras abas (sem cartão em volta) e navegação por abas com mais vida ===== */
+#panel-avaliacao-ftn.ftn-abas .vwrap{background:transparent; border:0; border-radius:0; padding:0;}
+#panel-avaliacao-ftn .doc-head:empty, #panel-avaliacao-ftn .doc-head:not(:has(*)){display:none;}
+#panel-avaliacao-ftn .doc-barra{margin-bottom:14px;}
+#panel-avaliacao-ftn .doc-barra-acoes .doc-btn.pri{background:#fff; border-color:var(--doc-borda); color:var(--doc-navy);}
+#panel-avaliacao-ftn .doc-barra-acoes .doc-btn.pri:hover{background:var(--doc-fundo-hover); border-color:#A7B8CB;}
+#panel-avaliacao-ftn .ftn-abas-barra{margin:0 0 16px; padding:6px; gap:0; border:1px solid #d5dee8; border-radius:16px; background:linear-gradient(180deg, #fff, #f1f5f9); box-shadow:0 4px 14px rgba(15,40,70,.08);}
+#panel-avaliacao-ftn .ftn-abas-lista{gap:4px; padding:0; align-items:stretch;}
+#panel-avaliacao-ftn .ftn-aba{height:auto; margin:0; padding:0; border-radius:11px; color:#3b4b5c; font-size:13px; font-weight:600; transition:background .18s, color .18s, box-shadow .18s, transform .18s;}
+#panel-avaliacao-ftn .ftn-aba-bt{padding:9px 14px; gap:9px; border-radius:11px;}
+#panel-avaliacao-ftn .ftn-aba:hover{background:#e7eef6; transform:translateY(-1px);}
+#panel-avaliacao-ftn .ftn-aba.ativa{height:auto; margin:0; border-radius:11px; color:#fff; z-index:2; background:linear-gradient(135deg, #1F6FC0 0%, #0e3a66 100%); box-shadow:0 5px 14px rgba(14,58,102,.35);}
+#panel-avaliacao-ftn .ftn-aba.ativa:hover{transform:none;}
+#panel-avaliacao-ftn .ftn-aba.ativa::before, #panel-avaliacao-ftn .ftn-aba.ativa::after{display:none;}
+#panel-avaliacao-ftn .ftn-aba-n{flex:none; display:grid; place-items:center; width:22px; height:22px; border-radius:50%; background:#dbe6f2; color:#1b3a5c; font-style:normal; font-size:11.5px; font-weight:800;}
+#panel-avaliacao-ftn .ftn-aba.ativa .ftn-aba-n{background:#fff; color:#0e3a66;}
+#panel-avaliacao-ftn .ftn-aba-c{flex:none; font-style:normal; font-size:10.5px; font-weight:800; padding:1px 8px; border-radius:999px; background:#dbe6f2; color:#1b3a5c; font-variant-numeric:tabular-nums;}
+#panel-avaliacao-ftn .ftn-aba.ativa .ftn-aba-c{background:rgba(255,255,255,.22); color:#fff;}
+#panel-avaliacao-ftn .ftn-aba-c.ale{background:#ffd27a; color:#5c3600;}
+#panel-avaliacao-ftn .ftn-aba-bt:focus-visible{outline:3px solid #7fb4ee; outline-offset:1px;}
 </style><script>/* DESP 3 › Avaliação FTN em abas de navegador (04/12/2026, Fernando; desenho aprovado no canvas
    "DESP3 · Avaliação FTN — navegação por abas"). Os 12 tópicos da aba viram 5 grupos:
      g1 Aspectos gerais ............ Objetivo e finalidade … Vistoria   (todos abertos numa página só)
@@ -77376,13 +77428,25 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
       var g = grupo(id), at = id === st.ativa;
       return '<div class="ftn-aba' + (at ? ' ativa' : '') + '" data-g="' + id + '">' +
         '<button type="button" class="ftn-aba-bt" role="tab" id="ftn-aba-' + id + '" aria-selected="' + at + '" tabindex="' + (at ? 0 : -1) + '" title="' + esc(g.dica) + '">' +
-        '<span>' + esc(g.rot) + '</span></button></div>';
+        '<i class="ftn-aba-n" aria-hidden="true">' + (GRUPOS.indexOf(g) + 1) + '</i><span>' + esc(g.rot) + '</span><em class="ftn-aba-c" data-c="' + id + '" hidden></em></button></div>';
     }).join("");
+    contar();
     P.setAttribute("data-ftn-ativa", st.ativa || "");
     var a = lista.querySelector(".ftn-aba.ativa");
     if(a) try{ a.scrollIntoView({ block:"nearest", inline:"nearest" }); }catch(e){}
   }
 
+  /* 12/12/2026: contadores nas abas de benfeitorias (quantas e se há comentário da Técnica não lido) */
+  function contar(){
+    if(!lista) return;
+    [["g3", "av_sg_bnr_esp"], ["g4", "av_sg_br_esp"]].forEach(function(x){
+      var c = lista.querySelector('.ftn-aba-c[data-c="' + x[0] + '"]'), h = G(x[1]); if(!c) return;
+      var n = h ? h.querySelectorAll(".bnf-esp-it").length : 0, a = h ? h.querySelectorAll('.bnf-esp-it[data-ale="1"]').length : 0;
+      c.hidden = !n; c.textContent = a ? n + " · 💬" : String(n); c.classList.toggle("ale", !!a);
+      c.title = a ? a + " com comentário da Técnica ainda não lido" : n + " benfeitoria(s)";
+    });
+  }
+  setInterval(function(){ if(P && P.classList.contains("ativa")) contar(); }, 1200);
   function ativar(id, rolar){
     if(!grupo(id)) return;
     if(st.abertas.indexOf(id) < 0){ st.abertas.push(id); st.abertas.sort(function(a, b){ return a.localeCompare(b); }); }
@@ -80527,7 +80591,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.12-3';
+window.APP_VERSAO = '2026.12.12-4';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.12-1';
