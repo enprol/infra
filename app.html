@@ -21472,7 +21472,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
         if(g.cod !== "121") subLbl(doc,ctx,g.t);                                          // "Culturas Permanentes" não é impresso
         g.l.forEach(marca);
         tabela([{t:"Discriminação",w:31,al:"l"},{t:"Estado / idade",w:14,al:"l"},{t:"Unid.",w:6,al:"c"},{t:"Qtd.",w:8,al:"r"},{t:"Deprec.",w:13,al:"c"},{t:"Vl. unitário (R$)",w:13,al:"r"},{t:"Vl. total (R$)",w:15,al:"r"}],
-          g.l.map(function(l){ return [l.disc, l.estado, l.unid, l.qtd, l.dep, l.vu, (l.total || "").replace(/^R\$\s*/, "")]; }),
+          g.l.map(function(l){ return [l.disc, l.estado, l.unid, l.qtd, l.fatorTec || l.dep, l.vu, (l.total || "").replace(/^R\$\s*/, "")]; }),
           ["TOTAL — " + (/^Culturas/.test(g.t) ? "CULTURAS" : g.t.toUpperCase()), tot("bnf_tot_" + g.cod)]);
       });
     }
@@ -23501,7 +23501,31 @@ function AV_gerarDescSituacao(){
     return '<div class="sgq-mem"><div><b class="sgq-dif">⚠ Grau de vulnerabilidade não confirmado</b> na Conclusão do Relatório Socioeconômico: a depreciação usa o da Tabela 1 (' +
       esc(nome) + '). Confirme o grau para fechar o valor.</div></div>';
   }
-  function fatorDep(tr){ const f = brnum(tr.querySelector(".bnf-dep")?.value); return isFinite(f) && f > 0 ? f : 1; }
+  /* 12/12/2026 (Fernando): a depreciação é da DESP 3 (painel do SGPD). O fator da coluna Depreciação da Técnica era do fluxo antigo:
+     ao abrir a linha ele MUDA DE LUGAR (migrarFator), sem mudar o valor:
+       - cerca com 0,5 (o custo dividido com o vizinho, paga-se 50%) vira a marca "Cerca compartilhada" do SGPD (V.U. pela metade);
+       - qualquer outro fator fica no painel do SGPD da DESP 3, campo "Fator antigo da Técnica" (sg.fator), visível e editável;
+       - sg.migr guarda de onde veio (fator, data e o que virou), para o selo "herdado da Técnica". A coluna da Técnica fica vazia. */
+  function fatorTxt(tr){ const u = sgLer(tr); return "fator" in u ? String(u.fator || "").trim() : String(tr.querySelector(".bnf-dep")?.value || "").trim(); }
+  function fatorDep(tr){ const f = brnum(fatorTxt(tr)); return isFinite(f) && f > 0 ? f : 1; }
+  function migrarFator(tr, grupo){
+    const el = tr.querySelector(".bnf-dep"), txt = String(el && el.value || "").trim(); if(!txt) return false;
+    const tipo = tipoDe(grupo), u = sgLer(tr), f = brnum(txt), num = isFinite(f) && f > 0;
+    const migr = { de:txt, em:new Date().toISOString().slice(0, 10), k:[] };
+    let compart = !!u.compart;
+    if(tipo === "acessoria" && !("compart" in u)){
+      const obs = String(tr.querySelector(".bnf-obs")?.value || ""), disc = String(tr.querySelector(".bnf-disc")?.value || "");
+      compart = /compartilhad/i.test(obs) || (num && f === 0.5 && /cerca/i.test(disc));
+      if(compart && !/compartilhad/i.test(obs)){ u.compart = true; migr.k.push("compart"); }
+    }
+    // o que sobra do fator depois da metade da compartilhada (0,5 → 1: nada sobra); texto (ex.: PRODUTIVA) fica só para o memorial
+    const resto = num ? (compart && tipo === "acessoria" ? Math.min(1, f * 2) : f) : NaN;
+    if(!("fator" in u) && (!num || Math.abs(resto - 1) > 1e-9)){ u.fator = txt; migr.k.push("fator"); }
+    u.migr = migr;
+    tr.dataset.sg = JSON.stringify(u);
+    el.value = "";
+    return true;
+  }
   // valores que vêm da linha (não ficam no dataset, a não ser que o usuário os sobrescreva)
   function automaticos(tr, tipo, compartUsr){
     const f = fatorDep(tr), a = {};
@@ -23674,7 +23698,10 @@ function AV_gerarDescSituacao(){
   function comentarios(tr, s){
     const out = [], obs = String(tr.querySelector(".bnf-obs")?.value || "").trim();
     if(obs) out.push({ k:"obs", rot:"Observação", t:obs });
-    if(s.compart && !/compartilhad/i.test(obs)) out.push({ k:"comp", rot:"Uso compartilhado", t:"Cerca de uso compartilhado: no SGPD entra com o V.U. pela metade e sem depreciação." });
+    if(s.compart && !/compartilhad/i.test(obs)) out.push({ k:"comp", rot:"Uso compartilhado", t:"Cerca de uso compartilhado: o custo é dividido com o vizinho, então no SGPD entra com o V.U. pela metade (paga-se 50%)." });
+    const fx = String(s.fator || "").trim();
+    if(fx) out.push({ k:"fat", rot:"Fator antigo da Técnica", t:"A linha trazia o fator " + fx + " na coluna Depreciação da Técnica (fluxo antigo). Ele continua valendo e agora está no painel do SGPD (campo \"Fator antigo da Técnica\"): " +
+      (!(brnum(fx) > 0) ? "é texto, não muda o valor (sai só no memorial)." : s.tipo === "reprodutiva" ? "multiplica o V.U. do SGPD." : "sem grau de vulnerabilidade que defina o método, vira depreciação \"Outro\".") + " Confira; apague o campo para deixar de aplicar." });
     const mem = String(tr.querySelector(".bnf-disc")?.value || "").split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean).slice(1).join(" · ");
     if(mem) out.push({ k:"mem", rot:"Detalhe da discriminação", t:mem, suave:true });
     return out;
@@ -23694,11 +23721,11 @@ function AV_gerarDescSituacao(){
             '<p>Cada cartão é uma benfeitoria da aba Técnica (item ' + e[3] + '). Abra o <b>SGPD</b> do cartão para depreciar; o valor se refaz na hora.</p></div></div>' +
           '<div class="bnf-kpis"><div class="bnf-kpi tot"><small>Total no laudo</small><b data-k="tot">—</b></div>' +
             '<div class="bnf-kpi"><small>Benfeitorias</small><b data-k="n">0</b></div>' +
-            '<div class="bnf-kpi prog"><span class="bnf-anel" data-k="anel" style="--p:0"></span><div><small>Prontas no SGPD</small><b data-k="prontas">0/0</b></div></div>' +
+            '<div class="bnf-kpi prog"><span class="bnf-anel" data-k="anel" style="--p:0"></span><div><small title="Sem pendência no painel do SGPD (o sistema não sabe se já foi lançada lá)">Sem pendência</small><b data-k="prontas">0/0</b></div></div>' +
             '<div class="bnf-kpi com"><small>Com comentário da Técnica</small><b data-k="com">0</b></div></div></div>' +
           '<div class="bnf-ale" hidden><span class="bnf-ale-ic" aria-hidden="true">💬</span><div><b>Atenção, avaliador:</b> <span data-k="aletxt"></span></div><button type="button" class="bnf-ale-ver">Ver só esses</button></div>' +
           '<div class="bnf-filtros" role="group" aria-label="Filtrar benfeitorias"><button type="button" data-f="todas" class="on">Todas</button><button type="button" data-f="com">💬 Com comentário</button><button type="button" data-f="pend">⚠ A resolver</button></div>' +
-          '<div class="bnf-esp-vazio"><span aria-hidden="true">' + e[5] + '</span> Nenhuma benfeitoria lançada no item ' + e[3] + ' da aba Técnica (DESP 1).</div><div class="bnf-esp-lista"></div>';
+          '<div class="bnf-esp-vazio"><span aria-hidden="true">' + e[5] + '</span> Nenhuma benfeitoria lançada no item ' + e[3] + ' da aba Técnica (DESP 1).</div><div class="bnf-esp-lista"></div><div class="bnf-filtro-vazio" hidden></div>';
         q.parentNode.insertBefore(host, q);
         const det = document.createElement("details"); det.className = "bnf-quadros-det";
         det.innerHTML = '<summary><span>📋 Quadros do SGPD — conferir e copiar valores</span><small>clique numa célula para copiar</small></summary>';
@@ -23708,6 +23735,7 @@ function AV_gerarDescSituacao(){
           const f = b.classList.contains("bnf-ale-ver") ? "com" : b.dataset.f;
           host.dataset.f = f;
           host.querySelectorAll(".bnf-filtros button").forEach(function(x){ x.classList.toggle("on", x.dataset.f === f); });
+          filtroVazio(host);
         });
       }
       const lista = host.querySelector(".bnf-esp-lista"), linhas = [];
@@ -23751,6 +23779,7 @@ function AV_gerarDescSituacao(){
         cx.querySelector(".bnf-ciente").hidden = !alerta;
         cx.querySelector(".bnf-com-l").innerHTML = com.map(function(c){ return '<li class="' + c.k + '"><span>' + esc(c.rot) + '</span>' + esc(c.t) + '</li>'; }).join("");
         const tg = it.querySelector(".bnf-sg-tg"); tg.classList.toggle("com-alerta", alerta);
+        if(it._sg.hidden){ const tt = s.tipo === "reprodutiva" ? "▸ Ajustar no SGPD" : "▸ Depreciar no SGPD"; if(tg.textContent !== tt) tg.textContent = tt; }
         it.querySelector(".bnf-card-v").textContent = tr.querySelector(".bnf-vtotal")?.textContent || "";
       });
       const kp = function(k){ return host.querySelector('[data-k="' + k + '"]'); };
@@ -23762,7 +23791,16 @@ function AV_gerarDescSituacao(){
       const ale = host.querySelector(".bnf-ale"); ale.hidden = !nAlerta;
       if(nAlerta) kp("aletxt").textContent = nAlerta === 1 ? "1 benfeitoria tem comentário da Técnica que ainda não foi lido (ex.: cerca compartilhada). Leia antes de depreciar." : nAlerta + " benfeitorias têm comentários da Técnica ainda não lidos (ex.: cercas compartilhadas). Leia antes de depreciar.";
       host.classList.toggle("vazio", !linhas.length);
+      filtroVazio(host);
     });
+  }
+  // 12/12/2026: filtro sem nenhum cartão → diz por quê (em vez da área em branco)
+  function filtroVazio(host){
+    const f = host.dataset.f, el = host.querySelector(".bnf-filtro-vazio"); if(!el) return;
+    const its = [...host.querySelectorAll(".bnf-esp-lista > .bnf-esp-it")];
+    const nada = f !== "todas" && its.length > 0 && !its.some(function(it){ return it.dataset[f === "com" ? "com" : "pend"] === "1"; });
+    el.hidden = !nada;
+    if(nada) el.textContent = f === "com" ? "Nenhuma benfeitoria com comentário da Técnica." : "Nada a resolver: nenhuma benfeitoria com pendência no painel do SGPD.";
   }
   function novoItemEsp(tr){
     const it = document.createElement("article"); it.className = "bnf-esp-it";
@@ -23841,6 +23879,13 @@ function AV_gerarDescSituacao(){
     }
     return h;
   }
+  // 12/12/2026: fator que veio da coluna Depreciação da Técnica (fluxo antigo); só aparece se houver. Apagar = deixar de aplicar.
+  function campoFator(s){
+    if(!("fator" in s) || String(s.fator || "").trim() === "") return "";
+    const dica = s.tipo === "reprodutiva" ? "Multiplica o V.U. do SGPD (V.U. do RGV × fator). Apague para usar o V.U. cheio." :
+      "Sem grau de vulnerabilidade que defina o método, vira depreciação \"Outro\" de (1 − fator). Apague para a depreciação ser só a deste painel.";
+    return campoTxt("fator", "Fator antigo da Técnica" + (s.migr && s.migr.em ? " (trazido em " + s.migr.em.split("-").reverse().join("/") + ")" : ""), s.fator, "bnf-sg-fator", { dica:dica });
+  }
   function fonteDataBase(s, rotFonte){
     return campoSel("fonte", rotFonte, SG.FONTES, s.fonte) + (s.fonte === "Outra" ? campoTxt("outraFonte", "Outra " + rotFonte.replace(/^Fonte/, "fonte"), s.outraFonte, "bnf-sg-media") : "") +
       '<label class="bnf-sg-f"><span>Data-base</span><span class="bnf-sg-par">'+
@@ -23868,13 +23913,13 @@ function AV_gerarDescSituacao(){
           '<option value="VB3"'+(s.secao === "VB3" ? " selected" : "")+'>12.1 Sem exploração econômica (VB3)</option>' +
           '<option value="VB4"'+(s.secao === "VB4" ? " selected" : "")+'>12.2 Com exploração econômica (VB4)</option></select></label>' +
         campoTxt("nome", "Benfeitoria", s.nome, "bnf-sg-media") + campoTxt("unidade", "Unidade", s.unidade) +
-        situacao(s) + fonteDataBase(s, "Fonte do V.U") + campoTxt("vuSgpd", "V.U (R$/Unid) no SGPD", s.vuSgpd) + campoTxt("codigo", "Código da Composição", s.codigo);
+        situacao(s) + fonteDataBase(s, "Fonte do V.U") + campoTxt("vuSgpd", "V.U (R$/Unid) no SGPD", s.vuSgpd) + campoFator(s) + campoTxt("codigo", "Código da Composição", s.codigo);
     } else if(s.tipo === "acessoria"){
       h += '<div class="bnf-sg-tit">Custo de benfeitoria acessória (SGPD, 11.3)</div>' +
         campoTxt("nome", "Benfeitoria", s.nome, "bnf-sg-media") + campoTxt("unidade", "Unidade", s.unidade) + situacao(s) +
-        campoChk("compart", "Cerca compartilhada — no SGPD: V.U. pela metade, sem depreciação, somada às linhas iguais", s.compart).replace("bnf-sg-chk", "bnf-sg-chk bnf-sg-larga") + campoTxt("bdi", "B.D.I (%)", s.bdi) +
+        campoChk("compart", "Cerca compartilhada — o custo é dividido com o vizinho: no SGPD, V.U. pela metade (paga-se 50%), somada às linhas iguais", s.compart).replace("bnf-sg-chk", "bnf-sg-chk bnf-sg-larga") + campoTxt("bdi", "B.D.I (%)", s.bdi) +
         fonteDataBase(s, "Fonte do V.U") + campoTxt("codigo", "Código da Composição", s.codigo) +
-        '<div class="bnf-sg-tit">Custo de reedição</div>' + blocoDep(s);
+        '<div class="bnf-sg-tit">Custo de reedição</div>' + campoFator(s) + blocoDep(s);
     } else {
       h += '<div class="bnf-sg-tit">Benfeitoria principal (SGPD, 11.1 — Adicionar Benfeitoria)</div>' +
         campoTxt("nome", "Descrição", s.nome, "bnf-sg-media") +
@@ -23892,7 +23937,7 @@ function AV_gerarDescSituacao(){
         '<div class="bnf-sg-tit">Custo de reprodução (11.2)</div>' + campoSel("projeto", "Projeto padrão referencial", SG.PROJETOS, s.projeto) +
         (s.projeto === "Outro: Especificar" ? campoTxt("outroProjeto", "Outro Projeto Referencial", s.outroProjeto, "bnf-sg-media") : "") +
         fonteDataBase(s, "Fonte do Projeto Padrão") + campoTxt("coeficiente", "Coeficiente", s.coeficiente, "", { dica:SG_DICA_COEF }) + campoTxt("bdi", "B.D.I (%)", s.bdi) +
-        '<div class="bnf-sg-tit">Custo de reedição</div>' + blocoDep(s);
+        '<div class="bnf-sg-tit">Custo de reedição</div>' + campoFator(s) + blocoDep(s);
     }
     caixas.forEach(function(b){ b.innerHTML = h + '<div class="bnf-sg-res bnf-sg-larga" aria-live="polite"></div>'; });
     marcaPendente(tr, s);
@@ -23931,7 +23976,11 @@ function AV_gerarDescSituacao(){
         lb.classList.toggle("bnf-sg-auto", !ed.length); lb.classList.toggle("bnf-sg-man", !!ed.length); lb.classList.toggle("bnf-sg-lib", lib);
         return;
       }
-      const html = ed.length ?
+      const her = ed.length && u.migr && (u.migr.k || []).length && ed.every(function(k){ return u.migr.k.indexOf(k) >= 0; });
+      const html = her ?
+        '<span class="rel-km-selo her" title="Veio do fator ' + esc(u.migr.de) + ' da coluna Depreciação da Técnica (fluxo antigo), trazido para a DESP 3 em ' + esc(String(u.migr.em || "").split("-").reverse().join("/")) + '">herdado da Técnica</span>' +
+          '<button type="button" class="bnf-sg-volta" data-volta="' + ed.join(",") + '" title="Descarta o que veio da Técnica e volta ao valor automático">↺ usar automático</button>' :
+        ed.length ?
         '<span class="rel-km-selo man" title="Digitado à mão no lugar do automático (' + esc(de) + ')">editado</span>' +
           '<button type="button" class="bnf-sg-volta" data-volta="' + ed.join(",") + '" title="Descarta o que foi digitado e volta ao valor automático">↺ usar automático</button>' :
         '<span class="rel-km-selo auto" title="Vem de: ' + esc(de) + '. Pode editar; o campo passa a \'editado\'">preenchimento automático</span>';
@@ -23953,8 +24002,8 @@ function AV_gerarDescSituacao(){
   // linha do app para as contas do SGPD
   function linhaApp(tr){
     const q = tr.querySelector(".bnf-qtd")?.value || "", vu = tr.querySelector(".bnf-vu")?.value || "";
-    const qn = brnum(q), vn = brnum(vu), dn = brnum(tr.querySelector(".bnf-dep")?.value);
-    return { qtd:q, vu:vu, total: isFinite(qn) && isFinite(vn) ? qn * vn * (isFinite(dn) ? dn : 1) : NaN };
+    const qn = brnum(q), vn = brnum(vu), dn = fatorDep(tr);
+    return { qtd:q, vu:vu, total: isFinite(qn) && isFinite(vn) ? qn * vn * dn : NaN };
   }
   // quadro do resultado (custo de reprodução, depreciação, reedição) e lista de erros/avisos, sem refazer os campos (não tira o foco)
   function atualizaRes(tr, s, r){
@@ -23990,7 +24039,7 @@ function AV_gerarDescSituacao(){
     const det = tr.nextElementSibling, esp = tr._sgEsp && tr._sgEsp.isConnected ? tr._sgEsp : null;
     [[tg, det && !det.hidden], [tr._sgEspTg, esp && !esp.hidden]].forEach(function(p){
       const b = p[0]; if(!b || !b.isConnected) return;
-      b.textContent = b.classList.contains("bnf-sg-big") ? (p[1] ? "▾ Fechar painel do SGPD" : "▸ Depreciar no SGPD") : (p[1] ? "▾ SGPD" : "▸ SGPD") + (falta ? " · faltam " + falta : "") + (r.erros.length ? " · ⚠ " + r.erros.length : "");
+      b.textContent = b.classList.contains("bnf-sg-big") ? (p[1] ? "▾ Fechar painel do SGPD" : s.tipo === "reprodutiva" ? "▸ Ajustar no SGPD" : "▸ Depreciar no SGPD") : (p[1] ? "▾ SGPD" : "▸ SGPD") + (falta ? " · faltam " + falta : "") + (r.erros.length ? " · ⚠ " + r.erros.length : "");
       b.title = r.erros.join("\n");
       b.classList.toggle("pend", !!(falta || r.erros.length));
     });
@@ -24033,7 +24082,7 @@ function AV_gerarDescSituacao(){
       const a = sgAutoValores(tr, tipoDe(grupoDe(tr)));                 // digitou o mesmo do automático: continua automático
       if(k in a && sgVal(a[k]) === sgVal(v)) delete o[k];
       tr.dataset.sg = JSON.stringify(o);
-      if(ev.type === "change" && (k === "metodo" || k === "fonte" || k === "fonteArea" || k === "projeto" || k === "compart")) montarSg(tr, grupoDe(tr));   // abre/fecha os campos que dependem
+      if(ev.type === "change" && (k === "metodo" || k === "fonte" || k === "fonteArea" || k === "projeto" || k === "compart" || k === "fator")) montarSg(tr, grupoDe(tr));   // abre/fecha os campos que dependem
       else {
         caixasSg(tr).forEach(function(cx){ if(cx !== box) montarSg(tr, grupoDe(tr), cx); });   // a outra vista (Técnica ↔ DESP 3)
         marcaPendente(tr, sgFinal(tr, grupoDe(tr)));
@@ -24085,6 +24134,7 @@ function AV_gerarDescSituacao(){
       if(dados.tabela){ tr.dataset.tabela = dados.tabela; }
       if(dados.img){ tr.dataset.img = dados.img; }
       if(dados.sg && typeof dados.sg === "object"){ tr.dataset.sg = JSON.stringify(dados.sg); }
+      migrarFator(tr, grupo);                                                // 12/12/2026: fator antigo da Técnica → painel do SGPD (DESP 3)
       const fonteEl = tr.querySelector(".bnf-fonte");
       if(fonteEl && dados.tabela){ fonteEl.textContent = textoFonte(dados.tabela); }
       const aj = qtd2(tr);                                                   // cadastro antigo com mais de 2 casas: ajusta e avisa
@@ -24304,6 +24354,7 @@ function AV_gerarDescSituacao(){
     // depSgpd / vuSgpd: o que foi para o SGPD (método e V.U. da compartilhada), só para o PDF — não enumeráveis, não vão para o cadastro
     return [...tab.querySelectorAll("tbody tr.bnf-lin")].map(function(tr){
       const o = lerTr(tr);
+      Object.defineProperty(o, "fatorTec", { value: fatorTxt(tr), enumerable:false });   // 12/12/2026: o fator mora no ▸ SGPD (sg.fator)
       try{
         const x = valorLinha(tr, grupo);
         Object.defineProperty(o, "depSgpd", { value: depTxt(x.s, x.r), enumerable:false });
@@ -67094,11 +67145,14 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     // 20/10/2026: documentos impressos pelo Parecer (Jurídico) — aqui só a pré-visualização, com a nota do porquê
     var soPrevia = temPrevia && (docs[0].soPrevia || docs[0].semBaixar), comNota = temPrevia && docs[0].soPrevia;   // semBaixar = mesmo botão, sem a nota (é a própria aba do Parecer)
     ac.innerHTML = (temPrevia ? '<button type="button" class="doc-btn' + (soPrevia ? ' pri' : '') + '" data-a="previa" title="Mostra como o PDF vai ficar, sem salvar nada">' + ICO.olho + 'Pré-visualizar</button>' : '') +
+      // 12/12/2026 (revisão): sem "Baixar…", mas com Word → botão Word discreto (era o único caminho para o .docx da Avaliação FTN)
+      (soPrevia && !comNota && docs[0].formatos.word ? '<button type="button" class="doc-btn" data-a="word" title="Baixar em Word (.docx) para revisão">' + ICO.word + 'Word</button>' : '') +
       (soPrevia ? (comNota ? '<p class="doc-nota-prev" role="note"><b>Somente pré-visualização.</b> Este documento é impresso pela aba <b>Parecer para Regularização Fundiária e Documental</b> (Jurídico), no botão <b>Baixar material técnico</b>, para que saia uma única versão oficial junto com o DESP 1.</p>' : '')
         : '<button type="button" class="doc-btn pri" data-a="baixar" aria-haspopup="dialog" title="Escolher formato e baixar">' + ICO.baixar + 'Baixar…</button>');
     ac.addEventListener("click", function(ev){
       var b = ev.target.closest && ev.target.closest("button[data-a]"); if(!b) return;
       if(b.getAttribute("data-a") === "previa") previa(docs[0], docs[0].partes ? partesPadrao(docs[0]) : null, b);
+      else if(b.getAttribute("data-a") === "word"){ b.disabled = true; Promise.resolve().then(function(){ return baixar(docs[0], "word"); }).catch(function(e){ alert("Não foi possível gerar o Word: " + (e && e.message || e)); }).then(function(){ b.disabled = false; }); }
       else abrirDialogo(cfg, b);
     });
     barra.appendChild(ac);
@@ -68154,22 +68208,36 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     av_sg_vist_obs:{ rot:"Observação", auto:function(){ return window.AVSG_textoVistoria(); } },
     av_sg_descricao:{ rot:"Descrição sumária", auto:null }
   };
-  function editado(id){ var f = G(id + "_ed"); return !!(f && f.value === "1"); }
-  function marcar(id, on){ var f = G(id + "_ed"); if(f && (f.value === "1") !== on){ f.value = on ? "1" : ""; if(!window.__CAD_RESTAURANDO) sujo(); } }
+  // marca = "1" ou "1|<impressão do automático no momento da edição>" (12/12/2026): se o automático mudar depois, o selo avisa
+  function editado(id){ var f = G(id + "_ed"); return !!(f && /^1/.test(f.value || "")); }
+  function impressao(t){ var h = 5381, x = String(t == null ? "" : t).trim(); for(var i = 0; i < x.length; i++) h = ((h << 5) + h + x.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+  function marcar(id, on){
+    var f = G(id + "_ed"); if(!f || editado(id) === on) return;
+    var c = EDIT[id], a = on && c && c.auto ? c.auto() : null;
+    f.value = on ? "1" + (a != null ? "|" + impressao(a) : "") : "";
+    if(!window.__CAD_RESTAURANDO) sujo();
+  }
+  function autoMudou(id){
+    var f = G(id + "_ed"), c = EDIT[id], m = /^1\|(.+)$/.exec(f && f.value || "");
+    return !!(m && c && c.auto && impressao(c.auto()) !== m[1]);
+  }
+  function poe(el, prop, v){ if(el[prop] !== v) el[prop] = v; }
   function desenharEdit(id){
     var c = EDIT[id], el = G(id); if(!c || !el || !c.bar) return;
     var ed = editado(id), liberado = !el.readOnly, vazio = !String(el.value || "").trim();
     el.classList.toggle("bloqueado", !liberado);
     el.classList.toggle("av-ed-on", liberado);
     el.classList.toggle("av-ed-feito", ed);
-    c.bar.className = "av-ed-bar" + (liberado ? " editando" : ed ? " editado" : " auto");
-    c.badge.textContent = liberado ? "✎ editando" : ed ? "✎ editado — fica só aqui" : vazio ? "○ vazio" : "⚡ automático";
-    c.badge.title = ed ? "Este texto foi alterado na DESP 3 e não volta para a Ficha de Vistoria. Use ↺ Automático para refazer." :
-      "Gerado a partir dos dados do cadastro. Use a caneta para editar só aqui.";
-    c.pen.textContent = liberado ? "✓ Concluir" : "✎ Editar";
-    c.pen.setAttribute("aria-pressed", liberado ? "true" : "false");
-    c.pen.title = liberado ? "Travar o campo" : "Liberar o campo para editar (a edição fica só nesta aba)";
-    c.rst.hidden = !ed;
+    var mudou = ed && !liberado && autoMudou(id);   // só escreve no DOM o que mudou (roda a cada 700 ms)
+    poe(c.bar, "className", "av-ed-bar" + (liberado ? " editando" : mudou ? " editado mudou" : ed ? " editado" : " auto"));
+    poe(c.badge, "textContent", liberado ? "✎ editando" : mudou ? "⚠ editado — o automático mudou" : ed ? "✎ editado — fica só aqui" : vazio ? "○ vazio" : "⚡ automático");
+    poe(c.badge, "title", mudou ? "Os dados do cadastro mudaram depois desta edição (ex.: benfeitorias ou data na Ficha). Confira o texto ou use ↺ Automático para refazer." :
+      ed ? "Este texto foi alterado na DESP 3 e não volta para a Ficha de Vistoria. Use ↺ Automático para refazer." :
+      "Gerado a partir dos dados do cadastro. Use a caneta para editar só aqui.");
+    poe(c.pen, "textContent", liberado ? "✓ Concluir" : "✎ Editar");
+    if(c.pen.getAttribute("aria-pressed") !== (liberado ? "true" : "false")) c.pen.setAttribute("aria-pressed", liberado ? "true" : "false");
+    poe(c.pen, "title", liberado ? "Travar o campo" : "Liberar o campo para editar (a edição fica só nesta aba)");
+    poe(c.rst, "hidden", !ed);
   }
   function montarEdit(id){
     var c = EDIT[id], el = G(id); if(!c || !el || c.bar) return;
@@ -68189,10 +68257,11 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
       desenharEdit(id);
     });
     c.rst.addEventListener("click", function(){
-      marcar(id, false); el.readOnly = true;
-      if(c.auto){ el.value = c.auto(); el.dispatchEvent(new Event("input", { bubbles:true })); sujo(); }
-      else { el.value = ""; window.AVSG_gerarDescricao(true); }
-      desenharEdit(id);
+      el.readOnly = true; if(c.auto) marcar(id, false);
+      if(c.auto){ el.value = c.auto(); el.dispatchEvent(new Event("input", { bubbles:true })); sujo(); desenharEdit(id); }
+      else {   // descrição: o texto editado só sai quando o novo for gerado (se falhar, nada se perde e a marca volta)
+        Promise.resolve(window.AVSG_gerarDescricao(true, true)).then(function(){ if(!String(el.value || "").trim() || el.value !== ultimoAuto) marcar(id, true); desenharEdit(id); });
+      }
     });
     el.addEventListener("input", function(ev){ if(ev.isTrusted){ marcar(id, true); desenharEdit(id); } });
     desenharEdit(id);
@@ -68315,7 +68384,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     return { texto:t, aviso:aviso };
   }
   var ultimoAuto = null, gerando = false;
-  window.AVSG_gerarDescricao = async function(manual){
+  window.AVSG_gerarDescricao = async function(manual, semPerguntar){
     var ta = G("av_sg_descricao"), st = G("av_sg_desc_st"); if(!ta || gerando) return;
     var atual = String(ta.value || "").trim();
     if(!manual && (atual || editado("av_sg_descricao"))) return;            // automático só preenche o vazio...
@@ -68324,7 +68393,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     try{
       var r = await montarTexto();
       atual = String(ta.value || "").trim();
-      if(manual && atual && atual !== ultimoAuto && atual !== r.texto && !confirm("Substituir o texto da descrição sumária pelo gerado agora?\n\n" + r.texto)){ if(st) st.textContent = ""; return; }
+      if(manual && !semPerguntar && atual && atual !== ultimoAuto && atual !== r.texto && !confirm("Substituir o texto da descrição sumária pelo gerado agora?\n\n" + r.texto)){ if(st) st.textContent = ""; return; }
       if(!manual && atual) return;                                          // o usuário digitou enquanto gerava
       ta.value = r.texto; ultimoAuto = r.texto; marcar("av_sg_descricao", false);
       ta.dispatchEvent(new Event("input", { bubbles:true })); sujo();
@@ -77350,7 +77419,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
 
 /* 07/12/2026: origem do dado nos campos do "▸ SGPD" (Técnica e DESP 3), como o resto do sistema (js/160):
    caixa cinza + "preenchimento automático"; mexido à mão: caixa branca com fio âmbar + "editado" e "↺ usar automático" */
-:is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-f.bnf-sg-auto :is(input[type=text], select, textarea){background:#eef1f4 !important; color:#3b4b5c; border-color:#d3dbe4 !important;}
+:is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-f.bnf-sg-auto :is(input[type=text], select, textarea){background-color:#eef1f4 !important; color:#3b4b5c; border-color:#d3dbe4 !important;}
 :is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-f.bnf-sg-man :is(input[type=text], select, textarea){border-color:#e7c27a !important; background:#fff !important;}
 :is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-org{display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px;}
 :is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg-org .rel-km-selo{margin-left:4px;}
@@ -77446,6 +77515,18 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
 #panel-avaliacao-ftn #av_sg .vrow:not(.av-sg-met){align-items:flex-start;}
 #panel-avaliacao-ftn #av_sg .vrow:not(.av-sg-met) > .vfield{align-self:flex-start; display:block;}
 #panel-avaliacao-ftn #av_sg .vrow:not(.av-sg-met) > .vfield > :is(input, select, textarea){margin-top:0;}
+
+/* 12/12/2026 (revisão): listas do painel do SGPD sempre com a seta (a caixa cinza do "automático" apagava a imagem de fundo) */
+:is(#panel-desp1-tecnica, #panel-avaliacao, #panel-avaliacao-ftn) .bnf-sg select{appearance:none; -webkit-appearance:none; cursor:pointer; padding-right:32px !important;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%231F6FC0' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") !important;
+  background-repeat:no-repeat !important; background-position:right 11px center !important;}
+/* selo "herdado da Técnica" (fator antigo trazido para a DESP 3) e o campo do fator */
+.rel-km-selo.her{background:#E8EEFB; color:#2C4C9C;}
+:is(#panel-desp1-tecnica, #panel-avaliacao-ftn) .bnf-sg-f.bnf-sg-fator input{background:#FFF8EA !important; border-color:#E8C77E !important;}
+:is(#panel-desp1-tecnica, #panel-avaliacao-ftn) .bnf-sg-f.bnf-sg-fator > span{color:#8A5208;}
+#panel-avaliacao-ftn .bnf-com-l li.fat > span{background:#FCF1DE; color:#8A5208;}
+/* filtro sem cartões */
+#panel-avaliacao-ftn .bnf-filtro-vazio{padding:22px 16px; border:2px dashed #cdd8e4; border-radius:12px; color:#5a6b7c; font-size:13.5px; text-align:center; background:#fbfcfe;}
 </style><script>/* DESP 3 › Avaliação FTN em abas de navegador (04/12/2026, Fernando; desenho aprovado no canvas
    "DESP3 · Avaliação FTN — navegação por abas"). Os 12 tópicos da aba viram 5 grupos:
      g1 Aspectos gerais ............ Objetivo e finalidade … Vistoria   (todos abertos numa página só)
@@ -77519,8 +77600,11 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
     [["g3", "av_sg_bnr_esp"], ["g4", "av_sg_br_esp"]].forEach(function(x){
       var c = lista.querySelector('.ftn-aba-c[data-c="' + x[0] + '"]'), h = G(x[1]); if(!c) return;
       var n = h ? h.querySelectorAll(".bnf-esp-it").length : 0, a = h ? h.querySelectorAll('.bnf-esp-it[data-ale="1"]').length : 0;
-      c.hidden = !n; c.textContent = a ? n + " · 💬" : String(n); c.classList.toggle("ale", !!a);
-      c.title = a ? a + " com comentário da Técnica ainda não lido" : n + " benfeitoria(s)";
+      var t = a ? n + " · 💬" : String(n), ti = a ? a + " com comentário da Técnica ainda não lido" : n + " benfeitoria(s)";
+      if(c.hidden !== !n) c.hidden = !n;   // só mexe no DOM quando muda (roda a cada 1,2 s)
+      if(c.textContent !== t) c.textContent = t;
+      if(c.title !== ti) c.title = ti;
+      c.classList.toggle("ale", !!a);
     });
   }
   setInterval(function(){ if(P && P.classList.contains("ativa")) contar(); }, 1200);
@@ -79023,6 +79107,8 @@ html.apr-ativa #appver-selo{ display:none !important; }
 
 /* 12/12/2026 (Fernando): a coluna Depreciação saiu da tabela da Técnica — o fator continua no campo (oculto) e a depreciação é feita no "Depreciar no SGPD" da DESP 3 */
 #bnf_item12_wrap .bnf-col-dep, #bnf_item13_wrap .bnf-col-dep, #bnf_item12_wrap .bnf-th-dep, #bnf_item13_wrap .bnf-th-dep{display:none;}
+/* 12/12/2026 (revisão): editado, mas os dados do cadastro mudaram depois → aviso */
+#panel-avaliacao-ftn .av-ed-bar.editado.mudou .av-ed-badge{border-color:#e9a39f; background:#fdecea; color:#a3231b;}
 </style>
 <style id="lote10-abas-css">
 #panel-desp1-planta .mdp-abas{display:flex;gap:2px;margin:-2px -2px 12px;border-bottom:2px solid #10283a;}
@@ -80668,7 +80754,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.12-5';
+window.APP_VERSAO = '2026.12.12-6';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.12-1';
