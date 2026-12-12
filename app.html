@@ -5717,6 +5717,7 @@ body.ativ-pesquisa{ overflow:hidden; }
             <th class="pg-col-resumo" aria-hidden="true"></th>
             <th class="pgx-so-n">Proprietário</th>
             <th class="pgx-so-n">Posseiro</th>
+            <th class="pgx-so-n" title="CPF/CNPJ do proprietário e do posseiro (Ficha de Vistoria)">CPF Prop./Posseiro</th>
             <th class="pgx-so-n">Matrícula</th>
             <th class="pgx-so-n">Telefone</th>
             <th class="pgx-so-n">KM Abrangido</th>
@@ -5749,7 +5750,7 @@ body.ativ-pesquisa{ overflow:hidden; }
             <th class="pg-col-resumo"></th>
             <th class="pgx-so-n"></th>
             <th class="pgx-so-n"><button type="button" class="pg-filtbtn" id="pgFiltBtnPosseiro" onclick="PG_toggleFiltro(event,'posseiro')">Todos <span class="pg-filtbtn-seta">▾</span></button></th>
-            <th class="pgx-so-n"></th><th class="pgx-so-n"></th>
+            <th class="pgx-so-n"></th><th class="pgx-so-n"></th><th class="pgx-so-n"></th>
             <th class="pgx-so-n"></th><th class="pgx-col-v"></th><th></th><th class="pgx-col-v pgx-col-var pgx-col-pib"></th><th class="pgx-col-v pgx-col-var"></th><th class="pgx-col-v pgx-col-var"></th><th class="pgx-col-v"></th><th class="pgx-col-v"></th><th class="pgx-col-v"></th><th class="pgx-col-v"></th><th class="pgx-col-v"></th><th></th>
           </tr>
         </thead>
@@ -6681,6 +6682,9 @@ body.modo-painel .pgx-barra{ flex:0 0 auto; }
 .pg-tabela.pgx-modo-valores tbody td.pg-num{ font-weight:400; }
 .pg-tabela.pgx-modo-valores tbody td.pgx-calc{ font-weight:800; color:#0a3a63; }
 .pg-tabela.pgx-modo-valores tbody td.pg-total{ font-weight:600; }
+/* nota discreta (12/12/2026, Fernando): "(registrada)"/"(ocupada)" na Área total do "$ Valores"; "(posseiro)" no CPF */
+.pg-tabela tbody td i.pgx-nota, .pg-tabela tbody td .pgx-nota{ font-style:italic; font-size:10px; font-weight:400; color:#7b8898; margin-left:2px; }
+.pg-tabela tbody td.pg-cpf{ font-size:12px; }
 .pg-tabela tbody td.pgx-col-v small{ font-size:10px; color:#6b7a8c; font-weight:400; }
 /* grupo "Produtos (DESP)" (colunas 2 a 5): mesma faixa suave do "Andamento por etapa", sem recolher */
 .pg-tabela thead tr.pg-grupos th.pg-grupo-desp{ background:#fdf3de; border-bottom-color:#e0a21b; color:#8a5a00; }
@@ -9610,9 +9614,7 @@ A Nota Agronômica (N.A.) varia de 0,00 a 1,00, sendo que valores mais próximos
 <footer><span class="mz-cam-st" id="mz_cam_st" role="status" aria-live="polite"></span><button type="button" class="vbtn vbtn-ghost" onclick="IMVB_camFechar()">Fechar</button></footer>
 </div>
 </div>
-<div class="vsub" style="margin-top:22px;">Benfeitorias (itens 12 e 13 da Avaliação — DESP 3)</div>
-<p class="hint-inline" style="margin-top:0;">As tabelas abaixo são as mesmas da aba Avaliação (DESP 3 → Avaliação): editar aqui ou lá preenche o mesmo lugar.</p>
-<div id="bnf_item12_slot"></div>
+<div id="bnf_item12_slot" style="margin-top:22px;"></div>
 <div id="bnf_item13_slot"></div>
 </div>
 </section>
@@ -25317,9 +25319,10 @@ function AV_gerarDescSituacao(){
         + PG_resumoEtapasCelHTML(it)
         + '<td class="pg-prop pgx-so-n">' + esc(nomeCompleto(it.proprietario)) + '</td>'
         + _pgCls(PG_posseiroCelHTML(it), 'pgx-so-n')
+        + PG_cpfCelHTML(it)   // 12/12/2026 (Fernando): CPF do proprietário e do posseiro, fora do "$ Valores"
         + PG_matriculaCelHTML(it) + PG_telefoneCelHTML(it)   // 04/12/2026 (Fernando): fora do "$ Valores"
         + _pgCls(PG_kmCelHTML(it), 'pgx-so-n')
-        + PG_calcCel(PG_haCelHTML(it.area_total), it.calc_area === 'total' || it.calc_area === 'ocupada', 'pgx-col-v')
+        + PG_calcCel(PG_areaTotalCelHTML(it), it.calc_area === 'total' || it.calc_area === 'ocupada', 'pgx-col-v')
         + PG_calcCel(PG_haCelHTML(it.area_desapropriada), !!it.calc_area_desap || it.calc_area === 'desap')
         + '<td class="pg-num pgx-col-v pgx-col-var pgx-col-pib' + (it.calc_pib ? ' pgx-calc' : '') + '">' + (it.calc_pib ? esc(it.calc_pib) : '—') + '</td>'   // RGV-2 (27/11/2026)
         + PG_naCelHTML(it) + PG_vilaCelHTML(it)
@@ -25358,7 +25361,8 @@ function AV_gerarDescSituacao(){
         + '<td class="pgx-so-n"></td>'
         + '<td class="pgx-so-n"></td>'
         + '<td class="pgx-so-n"></td>'
-        + '<td class="pg-num pgx-col-v">' + haFmt(somaHa("area_total")) + '</td>'
+        + '<td class="pgx-so-n"></td>'
+        + '<td class="pg-num pgx-col-v">' + haFmt(itens.reduce(function(a, it){ var n = PG_areaConsiderada(it).n; return n == null ? a : (a || 0) + n; }, null)) + '</td>'
         + '<td class="pg-num">' + haFmt(somaHa("area_desapropriada")) + '</td>'
         + '<td class="pgx-col-v pgx-col-var pgx-col-pib"></td><td class="pgx-col-v pgx-col-var"></td><td class="pgx-col-v pgx-col-var"></td>'
         + '<td class="pgx-col-v"></td>'
@@ -25374,7 +25378,7 @@ function AV_gerarDescSituacao(){
 
   /* ===== Painel Geral v2 (ambiente de teste) ===== */
   var _pgxOrd = { col:null, dir:1 };
-  var _PGX_COLS = ['medicao','d1','d2','d3','valor_desp','lote','laudo','sei','cad','campo','social','tecnica','juridica',null,'proprietario','posseiro','matricula','telefone','km_abrangido','area_total','area_desapropriada','calc_pib','calc_na','calc_vila','calc_vtn_ha','valor_terra_nua','valor_benf_reprodutiva','valor_benf_nao_reprodutiva','valor_benf_total','valor_total'];
+  var _PGX_COLS = ['medicao','d1','d2','d3','valor_desp','lote','laudo','sei','cad','campo','social','tecnica','juridica',null,'proprietario','posseiro','cpf','matricula','telefone','km_abrangido','area_total','area_desapropriada','calc_pib','calc_na','calc_vila','calc_vtn_ha','valor_terra_nua','valor_benf_reprodutiva','valor_benf_nao_reprodutiva','valor_benf_total','valor_total'];
   function _pgxValor(it, k){
     switch(k){
       case 'medicao': return PG_MEDICAO_OPCOES.indexOf(it.medicao || PG_MEDICAO_VAZIO);
@@ -25384,6 +25388,8 @@ function AV_gerarDescSituacao(){
       case 'cad': return ctdFmt(it.ctd);
       case 'proprietario': return nomeCompleto(it.proprietario || '');
       case 'posseiro': return String(it.posseiro || '');
+      case 'cpf': return it.proprietario_cpf || it.posseiro_cpf || null;
+      case 'area_total': var ac = PG_areaConsiderada(it).n; return ac == null ? null : ac;
       case 'matricula': return it.matricula ? String(it.matricula) : null;
       case 'telefone': return it.telefone || it.telefone_ocupante || null;
       case 'campo': case 'social': case 'tecnica': case 'juridica': return ({nao_iniciado:0, pendente:1, concluido:2})[_pgRawValor(it, k)] || 0;
@@ -25391,7 +25397,7 @@ function AV_gerarDescSituacao(){
       case 'valor_desp': return it.desps && window.PG_DESP_UNIT_OK ? despValor(it) : null;
       case 'valor_benf_total': return PG_benfTotal(it);
       case 'd1': case 'd2': case 'd3': return it.desps ? (it.desps[k] ? 1 : 0) : null;
-      case 'area_total': case 'area_desapropriada': case 'calc_na': case 'calc_pib': var h = haNum(it[k]); return h == null ? null : h;
+      case 'area_desapropriada': case 'calc_na': case 'calc_pib': var h = haNum(it[k]); return h == null ? null : h;
       default: return it[k] == null ? null : Number(it[k]);
     }
   }
@@ -25550,7 +25556,7 @@ function AV_gerarDescSituacao(){
           num(prodOk && it.desps ? despValor(it) : null),
           loteFmt(it.lote), ctdFmt(it.ctd),
           st(it,'campo'), st(it,'social'), st(it,'tecnica'), st(it,'juridica'),
-          mk(num(haNum(it.area_total)), it.calc_area === 'total' || it.calc_area === 'ocupada'),
+          mk(num(PG_areaConsiderada(it).n) + (PG_areaConsiderada(it).rot ? ' (' + PG_areaConsiderada(it).rot + ')' : ''), it.calc_area === 'total' || it.calc_area === 'ocupada'),
           mk(num(haNum(it.area_desapropriada)), !!it.calc_area_desap || it.calc_area === 'desap'),
           it.calc_pib || '', it.calc_na || '', it.calc_vila || '', num(it.calc_vtn_ha), num(it.valor_terra_nua),
           num(it.valor_benf_reprodutiva), num(it.valor_benf_nao_reprodutiva), num(PG_benfTotal(it)), num(it.valor_total)]);
@@ -25567,13 +25573,13 @@ function AV_gerarDescSituacao(){
       document.body.appendChild(av); av.click(); setTimeout(function(){ URL.revokeObjectURL(av.href); av.remove(); }, 500);
       return;
     }
-    var linhas = [['Medição','DESP 1','DESP 2','DESP 3','R$ DESPs','Lote','Nº Laudo Origem','Nº Processo SEI','Cadastro','Campo','Social','Técnica','Jurídica','Proprietário','Posseiro','Matrícula','Telefone','KM Abrangido','Área abrangida pelo projeto (ha)','R$ Total de desapropriação']];
+    var linhas = [['Medição','DESP 1','DESP 2','DESP 3','R$ DESPs','Lote','Nº Laudo Origem','Nº Processo SEI','Cadastro','Campo','Social','Técnica','Jurídica','Proprietário','Posseiro','CPF Proprietário','CPF Posseiro','Matrícula','Telefone','KM Abrangido','Área abrangida pelo projeto (ha)','R$ Total de desapropriação']];
     itens.forEach(function(it){
       linhas.push([it.medicao || '',
         it.desps && it.desps.d1 ? 'Sim' : '', it.desps && it.desps.d2 ? 'Sim' : '', it.desps && it.desps.d3 ? 'Sim' : '', num(it.desps ? despValor(it) : null),
         loteFmt(it.lote), laudoFmt(it.laudo_origem), it.sei || '', ctdFmt(it.ctd),
         st(it,'campo'), st(it,'social'), st(it,'tecnica'), st(it,'juridica'),
-        it.proprietario || '', it.posseiro || '', it.matricula || '', it.telefone || it.telefone_ocupante || '',
+        it.proprietario || '', it.posseiro || '', it.proprietario_cpf || '', it.posseiro_cpf || '', it.matricula || '', it.telefone || it.telefone_ocupante || '',
         it.km_abrangido || '',
         num(haNum(it.area_desapropriada)), num(it.valor_total)]);
     });
@@ -25709,6 +25715,24 @@ function AV_gerarDescSituacao(){
     if(!window.PG_DESP_UNIT_OK) return '<td class="pg-desp-valor pg-col-dpv pg-sem" title="Clique para ver (pede a senha gerencial)" onclick="event.stopPropagation();PG_garantirValores()" style="cursor:pointer">🔒</td>';
     return '<td class="pg-desp-valor pg-col-dpv">' + (it.desps ? (despValor(it) ? money(despValor(it)) : '—') : '?') + '</td>';
   }
+  // CPF do proprietário e do posseiro (12/12/2026, Fernando): uma coluna depois do Posseiro, só fora do "$ Valores".
+  // O do posseiro vem na linha de baixo, em itálico discreto, quando o cadastro tem posseiro com CPF.
+  function PG_cpfCelHTML(it){
+    if(it.proprietario_cpf === undefined) return '<td class="pgx-so-n pg-sem" title="Servidor desatualizado — reinstale o servidor para ver esta coluna">?</td>';
+    if(!it.proprietario_cpf && !it.posseiro_cpf) return '<td class="pgx-so-n pg-sem">—</td>';
+    var h = it.proprietario_cpf ? '<span title="Proprietário">' + esc(it.proprietario_cpf) + '</span>' : '';
+    if(it.posseiro_cpf) h += (h ? '<br>' : '') + '<span class="pgx-nota" title="Posseiro">' + esc(it.posseiro_cpf) + ' (posseiro)</span>';
+    return '<td class="pgx-so-n pg-cpf" style="white-space:nowrap">' + h + '</td>';
+  }
+  // Área que entrou no cálculo do VTN (12/12/2026, Fernando): o "$ Valores" mostra a área considerada e, discreto, se é a registrada ou a ocupada
+  function PG_areaConsiderada(it){
+    if(it.calc_area === 'ocupada' && haNum(it.area_ocupada) != null) return { raw: it.area_ocupada, n: haNum(it.area_ocupada), rot: 'ocupada' };
+    return { raw: it.area_total, n: haNum(it.area_total), rot: it.calc_area === 'total' ? 'registrada' : '' };
+  }
+  function PG_areaTotalCelHTML(it){
+    var a = PG_areaConsiderada(it), td = PG_haCelHTML(a.raw);
+    return a.rot ? td.replace(/<\/td>$/, ' <i class="pgx-nota">(' + a.rot + ')</i></td>') : td;
+  }
   // Matrícula e Telefone (04/12/2026, Fernando): depois do Posseiro, só fora do "$ Valores"
   function PG_matriculaCelHTML(it){
     if(it.matricula === undefined) return '<td class="pgx-so-n pg-sem" title="Servidor desatualizado — reinstale o servidor para ver esta coluna">?</td>';
@@ -25730,7 +25754,7 @@ function AV_gerarDescSituacao(){
     var fixo = document.getElementById('pgGrupoFixo'), resto = document.getElementById('pgGrupoResto');
     if(fixo) fixo.colSpan = _pgxModoValores ? 2 : 4;                                  // Lote e Cadastro / Lote, Laudo, SEI e Cadastro
     var vars = _pgxVars.on ? (_pgxVars.pib ? 3 : 2) : 0;                              // PIB (só RGV-2), N.A. e Influência: com filtro de SPS
-    if(resto) resto.colSpan = _pgxModoValores ? 8 + vars : 7;                          // da Área total (ou do Proprietário) ao R$ Total de desapropriação
+    if(resto) resto.colSpan = _pgxModoValores ? 8 + vars : 8;                          // da Área total (ou do Proprietário) ao R$ Total de desapropriação
   }
   function PG_naCelHTML(it){
     var v = it.calc_na, n = haNum(v), m = haNum(it.mem_na), dif = n != null && m != null && Math.abs(n - m) > 0.00005;
@@ -65178,14 +65202,19 @@ window.MG_motion={abertura:abertura,cadastro:cadastro,fichas:fichas};
     var f = q.fontes || {}, dt = q.calculado ? new Date(q.calculado).toLocaleString("pt-BR") : "";
     var velho = window.AREAS_atual && window.AREAS_atual() === false, semDoc = window.AREAS_remanescente && window.AREAS_remanescente() == null;
     box.style.display = "";
-    box.innerHTML = '<div style="font-weight:700;font-size:12.5px;color:#14294a;margin-bottom:3px">' + e(q.titulo) + ' <span style="font-weight:400;color:#5a6473">— memorial do cálculo (sai igual na DESP 2 e, se ligado no Carimbo, na planta)</span></div>' +
+    // 12/12/2026 (Fernando): tópico retrátil (lembra aberto/fechado enquanto a aba está aberta) e com o aviso de conferir se o cálculo vale para o caso
+    box.innerHTML = '<details class="tec-quadro-det"' + (quadroAberto ? ' open' : '') + '><summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:#14294a;margin-bottom:3px">' + e(q.titulo) + ' <span style="font-weight:400;color:#5a6473">— memorial do cálculo (sai igual na DESP 2 e, se ligado no Carimbo, na planta)</span></summary>' +
+      '<div class="hint-inline" style="color:#8A5208;margin:2px 0 5px">⚠ Consulte se este cálculo se aplica à situação do imóvel antes de usá-lo.</div>' +
       '<table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="background:#dae8f6;color:#14294a">' +
       q.cols.map(function(c, i){ return '<th style="text-align:' + (i === 2 ? "right" : "left") + ';padding:3px 6px;border-bottom:2px solid #1f6fc0">' + e(c) + '</th>'; }).join("") + '</tr>' +
       q.linhas.map(function(l, i){ return '<tr style="' + (i % 2 ? "background:#fafcfe;" : "") + (l[3] ? "font-weight:700;" : "") + 'border-bottom:1px solid #edf1f5"><td style="padding:3px 6px">' + e(l[0]) + '</td><td style="padding:3px 6px;font-weight:400;color:#4a5a6a">' + e(l[1]) + '</td><td style="padding:3px 6px;text-align:right">' + q.fmt(l[2]) + '</td></tr>'; }).join("") +
       '</table><div class="hint-inline" style="margin-top:3px">Fontes: área total — <b>' + e((f.ocupada && f.ocupada.nome) || "KML do imóvel") + '</b>; área abrangida — <b>' + e((f.desap && f.desap.nome) || "KML da área abrangida") + '</b>; ' + e((f.faixa && f.faixa.nome) || "faixa de domínio do projeto") + (dt ? '. Calculado em ' + e(dt) + (q.versao ? ' (versão ' + e(q.versao) + ')' : '') : '') + '.</div>' +
       (velho ? '<div class="hint-inline" style="color:#b3141b;font-weight:600">⚠ Um KML mudou depois deste cálculo: o quadro será refeito ao recalcular; a DESP 2 e a planta não o imprimem enquanto isso.</div>' : '') +
-      (semDoc ? '<div class="hint-inline" style="color:#8A5208">A área ocupada do cadastro não bate com a do KML: a DESP 2 e a planta não imprimem este quadro.</div>' : '');
+      (semDoc ? '<div class="hint-inline" style="color:#8A5208">A área ocupada do cadastro não bate com a do KML: a DESP 2 e a planta não imprimem este quadro.</div>' : '') +
+      '</details>';
+    var det = box.firstChild; if(det) det.addEventListener("toggle", function(){ quadroAberto = det.open; });
   }
+  var quadroAberto = true;
   function recalcAreas(){ if(!window.AREAS_calcular) return; window.AREAS_calcular().then(function(r){ if(r) areasAuto(); }); }
   window.TEC_areasRecalc = recalcAreas;
   function areasAuto(forcar){
@@ -66777,6 +66806,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   ];
   function PARECER(){
     return { id:"parecer", nome:"Parecer para Regularização Fundiária e Documental",
+      semBaixar:true,   // 12/12/2026 (Fernando): no Jurídico só a pré-visualização; baixar fica em "Baixar material técnico"
       partes:[ { id:"parecer", rotulo:"Parte I · Parecer", desc:"O parecer inteiro, com o quadro do check list." },
                { id:"anexos", rotulo:"Parte II · Anexos do check list", desc:"Folha de rosto e os documentos anexados aos itens." } ],
       formatos:{ pdf:{ fn:"PAR_gerarPDF", previa:"retornar",
@@ -66950,9 +66980,9 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     var ac = document.createElement("div"); ac.className = "doc-barra-acoes"; ac.setAttribute("role", "toolbar"); ac.setAttribute("aria-label", "Documento desta aba");
     var temPrevia = docs.length === 1 && docs[0].formatos.pdf && docs[0].formatos.pdf.previa;
     // 20/10/2026: documentos impressos pelo Parecer (Jurídico) — aqui só a pré-visualização, com a nota do porquê
-    var soPrevia = temPrevia && docs[0].soPrevia;
+    var soPrevia = temPrevia && (docs[0].soPrevia || docs[0].semBaixar), comNota = temPrevia && docs[0].soPrevia;   // semBaixar = mesmo botão, sem a nota (é a própria aba do Parecer)
     ac.innerHTML = (temPrevia ? '<button type="button" class="doc-btn' + (soPrevia ? ' pri' : '') + '" data-a="previa" title="Mostra como o PDF vai ficar, sem salvar nada">' + ICO.olho + 'Pré-visualizar</button>' : '') +
-      (soPrevia ? '<p class="doc-nota-prev" role="note"><b>Somente pré-visualização.</b> Este documento é impresso pela aba <b>Parecer para Regularização Fundiária e Documental</b> (Jurídico), no botão <b>Baixar material técnico</b>, para que saia uma única versão oficial junto com o DESP 1.</p>'
+      (soPrevia ? (comNota ? '<p class="doc-nota-prev" role="note"><b>Somente pré-visualização.</b> Este documento é impresso pela aba <b>Parecer para Regularização Fundiária e Documental</b> (Jurídico), no botão <b>Baixar material técnico</b>, para que saia uma única versão oficial junto com o DESP 1.</p>' : '')
         : '<button type="button" class="doc-btn pri" data-a="baixar" aria-haspopup="dialog" title="Escolher formato e baixar">' + ICO.baixar + 'Baixar…</button>');
     ac.addEventListener("click", function(ev){
       var b = ev.target.closest && ev.target.closest("button[data-a]"); if(!b) return;
@@ -66978,8 +67008,8 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     if(ov.parentNode !== document.body) document.body.appendChild(ov);
     var meu = ++prev.gen;
     prev.voltar = origem || document.activeElement;
-    prev.salvar = doc.soPrevia ? null : function(){ return baixar(doc, "pdf", partes); };
-    var bs = $("relprev_salvar"); if(bs) bs.hidden = !!doc.soPrevia;   // sem "Gerar e salvar" nos documentos só de pré-visualização
+    prev.salvar = (doc.soPrevia || doc.semBaixar) ? null : function(){ return baixar(doc, "pdf", partes); };
+    var bs = $("relprev_salvar"); if(bs) bs.hidden = !!(doc.soPrevia || doc.semBaixar);   // sem "Gerar e salvar" nos documentos só de pré-visualização
     $("relprev_tit").textContent = "Pré-visualização — " + nomeDoc(doc);
     var msg = $("relprev_msg"), fr = $("relprev_if");
     msg.textContent = "Gerando a pré-visualização…"; msg.hidden = false; fr.hidden = true; ov.hidden = false; $("relprev_x").focus();
@@ -80316,10 +80346,10 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.09-1';
+window.APP_VERSAO = '2026.12.12-1';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
-window.SERVIDOR_RECOMENDADO = '2026.12.07-3';
+window.SERVIDOR_RECOMENDADO = '2026.12.12-1';
 window.SERVIDOR_NOCIVAS = [];
 window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
 (function(){
