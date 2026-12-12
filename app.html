@@ -55391,6 +55391,54 @@ window.DRL_gerarPDF=async function(opts){
     if(dest === GAL_MORTO && gid !== GAL_MORTO) aoArquivar(c.p);
     renderFotos(); marcarSujo();
   };
+  /* 12/12/2026 (Fernando): Mesa de fotos (js/221) — leitura das galerias e movimentação com posição.
+     Só expõe o que já existe aqui (galerias, arquivo morto, coordenadas do carimbo, KML); grava pelos mesmos caminhos. */
+  window.CAMPO_mesa = {
+    dados: function(){
+      if(!CAMPO) return null;
+      var sul = !(CAMPO.gps && CAMPO.gps.lat > 0), n = 0;
+      function foto(g, p, i, ativa){
+        var o = { gid:g.id, i:i, src:p.src, leg:p.leg || "", n:ativa ? ++n : 0, xy:xyTexto(p) };
+        var q = p.gps;
+        o.z = q && q.z != null ? String(q.z) : ""; o.E = q && q.E != null ? String(q.E) : ""; o.N = q && q.N != null ? String(q.N) : ""; o.st = q ? (q.st || "") : "";
+        if(q && q.st !== "nao" && isFinite(q.E) && isFinite(q.N) && norteOk(q.N, sul)){ var ll = utmInvF(q.E, q.N, q.z, sul); o.lon = ll[0]; o.lat = ll[1]; }
+        return o;
+      }
+      var gs = galerias(CAMPO).map(function(g){
+        return { id:g.id, t:String(g.t).split(" (")[0], cor:corGaleria(g.id), fotos:g.arr.map(function(p, i){ return p && p.src ? foto(g, p, i, true) : null; }).filter(Boolean) };
+      });
+      var mg = { id:GAL_MORTO, t:"Arquivo morto", cor:"#7b8794", morto:true };
+      mg.fotos = (CAMPO[GAL_MORTO] || []).map(function(p, i){ return p && p.src ? foto(mg, p, i, false) : null; }).filter(Boolean);
+      gs.push(mg);
+      return { galerias:gs, desap:desapPolys(), total:totalPolys(), gps:(CAMPO.gps && isFinite(CAMPO.gps.lat)) ? { lat:CAMPO.gps.lat, lon:CAMPO.gps.lon } : null };
+    },
+    // leva a foto (gid, i) para o tópico dest, na posição pos (sem pos: no fim)
+    mover: function(gid, i, dest, pos){
+      var c = ctxFoto(gid, i), d = CAMPO && galeriaPorId(CAMPO, dest); if(!c || !d) return false;
+      c.g.arr.splice(i, 1);
+      if(pos == null || pos > d.arr.length) pos = d.arr.length;
+      d.arr.splice(pos, 0, c.p);
+      if(gid !== dest){ c.p.galManual = 1; if(dest === GAL_MORTO) aoArquivar(c.p); }
+      renderFotos(); marcarSujo();
+      return true;
+    },
+    legenda: function(gid, i, v){ var c = ctxFoto(gid, i); if(c){ c.p.leg = v; marcarSujo(); } },
+    coord: function(gid, i, z, E, N){ var c = ctxFoto(gid, i); return c ? editarCoordFoto(c.p, z, E, N) : { ok:false, erro:"foto não encontrada" }; },
+    lerCoordenadas: function(forcar){ return lerCoordenadas(!!forcar); },
+    // tópicos 5 (mapa) e 6 (fotos) do relatório de campo: saem ou não no PDF
+    pdf: function(id, incluir){
+      if(!CAMPO) return true;
+      var R = relEstado(CAMPO);
+      if(incluir !== undefined){ if(incluir) delete R.hide[id]; else R.hide[id] = 1; marcarSujo(); }
+      return !R.hide[id];
+    },
+    // legendas já usadas neste cadastro, por tópico (para sugerir)
+    usadas: function(){
+      var m = {}; if(!CAMPO) return m;
+      galerias(CAMPO).forEach(function(g){ g.arr.forEach(function(p){ var l = p && String(p.leg || "").trim(); if(l){ (m[g.id] = m[g.id] || []); if(m[g.id].indexOf(l) < 0) m[g.id].push(l); } }); });
+      return m;
+    }
+  };
   window.CAMPO_fotoRemover = function(gid, i){
     var c = ctxFoto(gid, i); if(!c) return;
     if(!confirm("Remover esta foto da ficha de campo?")) return;
@@ -56827,20 +56875,27 @@ window.DRL_gerarPDF=async function(opts){
   function relEditarCoord(linha){
     var i = +linha.getAttribute("data-i"), o = todasFotos(CAMPO)[i]; if(!o) return;
     var z = linha.querySelector('[data-c="z"]').value.trim(), E = linha.querySelector('[data-c="E"]').value.trim(), N = linha.querySelector('[data-c="N"]').value.trim();
-    var sul = !(CAMPO.gps && CAMPO.gps.lat > 0), r = null;
+    var res = editarCoordFoto(o.p, z, E, N);
+    linha.classList.toggle("cm-l-erro", !res.ok); linha.title = res.ok ? "" : res.erro;
+    if(res.ok && res.moveu) alert("Foto dentro da área abrangida pelo projeto: movida para “Área abrangida pelo projeto” no Relatório Fotográfico.");
+  }
+  // 12/12/2026: usada também pela Mesa de fotos (js/221). Vazio = apaga a coordenada; devolve { ok, erro, moveu }
+  function editarCoordFoto(p, z, E, N){
+    var o = { p:p }, sul = !(CAMPO.gps && CAMPO.gps.lat > 0), r = null, moveu = 0;
+    z = String(z == null ? "" : z).trim(); E = String(E == null ? "" : E).trim(); N = String(N == null ? "" : N).trim();
     if(!z && !E && !N){ delete o.p.gps; }
     else{
       r = conferirUtm(+z, +E, +N, sul);
-      if(!r){ linha.classList.add("cm-l-erro"); linha.title = "Confira: fuso 18–25, Leste com 6 dígitos e Norte com 7"; return; }
-      linha.classList.remove("cm-l-erro");
+      if(!r) return { ok:false, erro:"Confira: fuso 18–25, Leste com 6 dígitos e Norte com 7" };
       var igual = assinatura(o.p);
       todasFotos(CAMPO).forEach(function(q){ if(assinatura(q.p) === igual) gravarGps(q.p, r, "man", sul); });   // a mesma foto em outro tópico recebe o mesmo ponto
       var mesmas = todasFotos(CAMPO).filter(function(q){ return assinatura(q.p) === igual; }).map(function(q){ return q.p; });
       mesmas.forEach(function(q){ delete q.galManual; });                                                    // coordenada nova: reavalia o tópico
-      if(moverParaAreaDesap(mesmas)) alert("Foto dentro da área abrangida pelo projeto: movida para “Área abrangida pelo projeto” no Relatório Fotográfico.");
+      moveu = moverParaAreaDesap(mesmas);
     }
     marcarSujo(); relAtualizarMapa();
     if(_("campo_fotos_box")) renderFotos();
+    return { ok:true, moveu:moveu };
   }
 
   /* ---------- mapa estático para o PDF (mosaico de tiles + alfinetes) ---------- */
@@ -57188,17 +57243,15 @@ window.DRL_gerarPDF=async function(opts){
   function renderDoc(){
     var f = CAMPO, doc = _("campodoc"); if(!doc) return;
     doc.style.display = "";
-    var lista = relSecoes(f), nav = _("campodoc_nav"), main = _("campodoc_main");
+    // 12/12/2026 (Fernando): mapa e fotos (tópicos 5 e 6) saíram da tela — tudo na Mesa de fotos (js/221); no PDF continuam
+    var lista = relSecoes(f).filter(function(s){ return s.tipo !== "mapa" && s.tipo !== "fotos"; }), nav = _("campodoc_nav"), main = _("campodoc_main");
     var y = window.scrollY;
     nav.innerHTML = relNavHtml(lista);
     main.innerHTML = lista.map(function(s){ return relSecaoHtml(f, s); }).join("");
     equiparDatas(main);
     if(_("campo_fotos_box")) renderFotos();
-    if(_("cm_mapa")){
-      relAtualizarMapa();
-      var falta = todasFotos(f).some(function(o){ return !o.p.gps || leituraAntiga(o.p.gps); });
-      if(falta) lerCoordenadas(false);
-    }
+    var falta = todasFotos(f).some(function(o){ return !o.p.gps || leituraAntiga(o.p.gps); });
+    if(falta) lerCoordenadas(false);
     window.scrollTo(0, y);
   }
   function ligarDoc(){
@@ -81923,7 +81976,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.12-10';
+window.APP_VERSAO = '2026.12.12-11';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.12-1';
@@ -83102,40 +83155,25 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
   }
 
   /* ===================== Campo ===================== */
-  var COR = {};
-  function coresGalerias(P){
-    COR = {};
-    Array.prototype.forEach.call(P.querySelectorAll("#cm_legenda span"), function(s){
-      var i = s.querySelector("i"); if(i && i.style.background) COR[txt(s).toLowerCase()] = i.style.background;
-    });
-  }
-  function galerias(P){
-    return Array.prototype.map.call(P.querySelectorAll("#campo_fotos_box .cf-gal"), function(g){
-      var nome = txt(g.querySelector(".cf-gal-h b")).replace(/^🗄\s*/, "");
-      return { el:g, nome:nome, morto:g.classList.contains("cf-morto"), n:g.querySelectorAll(".cf-fotos figure").length };
-    });
-  }
   function campo(){
     var P = $("panel-desp1-campo"); if(!P || !P.classList.contains("ativa")) return;
     P.classList.add("cv-on");
-    coresGalerias(P);
-    var gs = galerias(P), noRel = 0, morto = 0, abr = 0, benf = 0;
+    /* 12/12/2026: os tópicos 5 e 6 antigos saíram da tela (Mesa de fotos, js/221) — contagens vêm dos dados do Campo */
+    var D = window.CAMPO_mesa && window.CAMPO_mesa.dados(), gs = D ? D.galerias : [], noRel = 0, morto = 0, abr = 0, benf = 0, nXY = 0;
     gs.forEach(function(g){
-      if(g.morto){ morto += g.n; return; }
-      noRel += g.n;
-      if(/abrangida/i.test(g.nome)) abr += g.n;
-      if(/benfeitoria/i.test(g.nome)) benf += g.n;
-      var cor = COR[g.nome.toLowerCase()] || "";
-      if(cor && g.el.style.getPropertyValue("--cg") !== cor) g.el.style.setProperty("--cg", cor);
+      if(g.morto){ morto += g.fotos.length; return; }
+      noRel += g.fotos.length;
+      g.fotos.forEach(function(f){ if(f.lat != null) nXY++; });
+      if(g.id === "fotosAreaDesap") abr += g.fotos.length;
+      if(g.id === "fotosBenf") benf += g.fotos.length;
     });
     var H = faixa(P, "campo_hero", "📷", "Fotografias e localização", [
       { k:"fot", t:"Fotos no relatório", c:"tot" }, { k:"loc", t:"No mapa" }, { k:"abr", t:"Área abrangida" },
       { k:"benf", t:"Benfeitorias" }, { k:"morto", t:"Arquivo morto" }, { k:"vis", t:"Visita" }
     ], "campo_modo_sw");
     pk(H, "quem", quem());
-    pk(H, "fot", String(noRel), gs.filter(function(g){ return !g.morto && g.n; }).length + " tópicos com fotos");
-    var st = P.querySelector("#cm_stat b"), stt = txt(P.querySelector("#cm_stat")), m = stt.match(/de\s+(\d+)/);
-    pk(H, "loc", st ? esc(txt(st)) + (m ? "<small>/" + m[1] + "</small>" : "") : "—", st ? "fotos localizadas" : "abra o mapa (item 5)");
+    pk(H, "fot", String(noRel), gs.filter(function(g){ return !g.morto && g.fotos.length; }).length + " tópicos com fotos");
+    pk(H, "loc", noRel ? nXY + "<small>/" + noRel + "</small>" : "—", noRel ? "fotos localizadas" : "sem fotos");
     pk(H, "abr", String(abr), abr === 1 ? "foto na área" : "fotos na área");
     pk(H, "benf", String(benf), benf ? (benf === 1 ? "foto de benfeitoria" : "fotos de benfeitorias") : "nenhuma foto");
     estado(H, "benf", "pend", !benf);
@@ -83144,36 +83182,6 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
     pk(H, "vis", d ? esc(d) : "—", d ? "data da visita" : "sem data");
     estado(H, "vis", "pend", !d);
   }
-
-  /* foto ↔ alfinete */
-  function marcadores(n){
-    var M = window.CM_mapaAtual && window.CM_mapaAtual(), out = [];
-    if(!M || !window.L) return out;
-    M.eachLayer(function(l){
-      var t = l.options && l.options.title; if(!t || !l.getElement) return;
-      var ns = String(t).replace(/^Foto\s*/i, "").split(/\s*,\s*/);
-      if(ns.indexOf(String(n)) >= 0) out.push(l);
-    });
-    return out;
-  }
-  function numFoto(fig){ var m = txt(fig.querySelector("figcaption b")).match(/^Foto\s+(\d+)/i); return m ? m[1] : null; }
-  var acesos = [];
-  function apaga(){ acesos.forEach(function(e){ e.classList.remove("cv-pin-on"); }); acesos = []; }
-  document.addEventListener("mouseover", function(ev){
-    var fig = ev.target && ev.target.closest && ev.target.closest("#panel-desp1-campo .cf-gal:not(.cf-morto) .cf-fotos figure");
-    if(!fig){ if(acesos.length && !(ev.target.closest && ev.target.closest("#panel-desp1-campo .cf-fotos"))) apaga(); return; }
-    var n = numFoto(fig); if(!n) return;
-    apaga();
-    marcadores(n).forEach(function(l){ var e = l.getElement(); if(e){ e.classList.add("cv-pin-on"); acesos.push(e); } });
-  }, true);
-  document.addEventListener("click", function(ev){
-    var b = ev.target && ev.target.closest && ev.target.closest("#panel-desp1-campo .cf-gal:not(.cf-morto) .cf-fotos figcaption > b");
-    if(!b) return;
-    var n = numFoto(b.closest("figure")), ls = n ? marcadores(n) : [];
-    if(!ls.length) return;
-    var M = window.CM_mapaAtual();
-    try{ M.flyTo(ls[0].getLatLng(), Math.max(M.getZoom(), 18), { duration:.6 }); setTimeout(function(){ ls[0].openPopup(); }, 650); }catch(e){}
-  }, true);
 
   function tique(){ try{ relatorio(); }catch(e){} try{ campo(); }catch(e){} }
   setInterval(tique, 1000);
@@ -83443,6 +83451,670 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
     });
     if(mexeu) itens.sort(function(a, b){ return (a.rank - b.rank) || (a.i - b.i); });
   };
+})();
+</script><style>/* ===== Mesa de fotos (js/221) — 12/12/2026 =====
+   Satélite em tela cheia; cartão de vidro escuro à esquerda (bandejas por tópico do relatório); a foto escolhida
+   aparece presa no alfinete como uma cópia impressa. Cores dos tópicos = cores dos alfinetes (corGaleria, js/130). */
+body.mf-aberta{overflow:hidden}
+.mf-ov{position:fixed; inset:0; z-index:9000; background:#0a1a2c; font-family:"Segoe UI",system-ui,sans-serif; color:#e9f0f7;
+  animation:mf-entra .28s cubic-bezier(.2,.8,.2,1)}
+@keyframes mf-entra{from{opacity:0; transform:scale(1.015)}to{opacity:1; transform:none}}
+.mf-mapa{position:absolute; inset:0; background:#0a1a2c}
+.mf-carregando{position:absolute; inset:0; display:grid; place-items:center; color:#8fa6bd; font-size:14px}
+
+/* ---- cartão ---- */
+.mf-card{position:absolute; z-index:1000; top:16px; left:16px; bottom:16px; width:min(560px, calc(100vw - 32px));
+  display:flex; flex-direction:column; border-radius:18px; overflow:hidden;
+  background:rgba(9,27,48,.84); backdrop-filter:blur(16px) saturate(1.3); -webkit-backdrop-filter:blur(16px) saturate(1.3);
+  border:1px solid rgba(255,255,255,.12); box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.mf-top{display:flex; align-items:center; gap:10px; padding:16px 18px 10px}
+.mf-tit{flex:1; min-width:0}
+.mf-tit h2{margin:0; font:600 21px/1.1 Bahnschrift,"Segoe UI",sans-serif; letter-spacing:.01em; color:#fff}
+.mf-tit p{margin:3px 0 0; font-size:12.5px; color:#9db3c9; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.mf-ler,.mf-fim{border:0; border-radius:10px; padding:8px 13px; font:600 13px "Segoe UI",sans-serif; cursor:pointer; white-space:nowrap}
+.mf-ler{background:rgba(255,255,255,.08); color:#dce7f2; border:1px solid rgba(255,255,255,.14)}
+.mf-ler:hover{background:rgba(255,255,255,.14)}
+.mf-fim{background:#f2c230; color:#0b2f55}
+.mf-fim:hover{background:#ffd34d}
+.mf-dica{padding:0 18px 10px; font-size:12.5px; line-height:1.45; color:#8fa6bd; border-bottom:1px solid rgba(255,255,255,.08)}
+
+.mf-bandejas{flex:1; overflow:auto; padding:6px 12px 14px; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.2) transparent}
+.mf-bandeja{margin:8px 0; padding:10px 10px 12px; border-radius:14px; background:rgba(255,255,255,.035); border:1px solid transparent; transition:background .15s,border-color .15s}
+.mf-bandeja.alvo{background:rgba(242,194,48,.08); border-color:rgba(242,194,48,.55)}
+.mf-bandeja h3,.mf-bandeja summary{display:flex; align-items:center; gap:8px; margin:0 0 9px; font:600 14px/1.2 "Segoe UI",sans-serif; color:#fff}
+.mf-bandeja summary{cursor:pointer; list-style:none; margin:0}
+.mf-bandeja summary::-webkit-details-marker{display:none}
+.mf-bandeja.morto[open] summary{margin-bottom:9px}
+.mf-bandeja.morto{background:transparent; border:1px dashed rgba(255,255,255,.16)}
+.mf-bandeja .pin{width:13px; height:13px; flex:none; border-radius:50% 50% 50% 0; transform:rotate(-45deg); background:var(--c); box-shadow:0 0 0 2px rgba(255,255,255,.85)}
+.mf-bandeja .q{font:600 12px Bahnschrift,sans-serif; color:#9db3c9; background:rgba(255,255,255,.07); border-radius:20px; padding:2px 8px}
+.mf-bandeja .nota{font-weight:400; font-size:12px; color:#7d93a9}
+.mf-add{margin-left:auto; width:28px; height:28px; display:grid; place-items:center; border-radius:8px; cursor:pointer; color:#cfe0f0; font-size:17px; background:rgba(255,255,255,.07)}
+.mf-add:hover{background:rgba(255,255,255,.15)}
+.mf-add input{position:absolute; width:1px; height:1px; opacity:0}
+.mf-add:focus-within{outline:2px solid #f2c230; outline-offset:2px}
+
+.mf-grade{display:grid; grid-template-columns:repeat(auto-fill, minmax(118px, 1fr)); gap:9px; min-height:58px}
+.mf-vazia{grid-column:1/-1; display:grid; place-items:center; height:58px; border-radius:10px; border:1px dashed rgba(255,255,255,.18); color:#7d93a9; font-size:12.5px}
+.mf-marca{width:4px; border-radius:3px; background:#f2c230; box-shadow:0 0 12px #f2c230; margin:0 -6px; justify-self:center; min-height:96px}
+
+/* ---- miniatura ---- */
+.mf-ft{position:relative; display:flex; flex-direction:column; padding:0; margin:0; border:0; border-radius:10px; overflow:hidden; cursor:grab; text-align:left;
+  background:#12304f; color:#dce7f2; box-shadow:inset 0 -3px 0 var(--c); transition:transform .12s, box-shadow .12s}
+.mf-ft:hover{transform:translateY(-2px)}
+.mf-ft:focus-visible{outline:2px solid #f2c230; outline-offset:2px}
+.mf-ft.on{box-shadow:inset 0 -3px 0 var(--c), 0 0 0 2px #f2c230; transform:none}
+.mf-ft.arrastando{opacity:.35}
+.mf-ft.chegou{animation:mf-chegou .7s ease-out}
+@keyframes mf-chegou{0%{box-shadow:inset 0 -3px 0 var(--c), 0 0 0 6px rgba(242,194,48,.8)}100%{box-shadow:inset 0 -3px 0 var(--c), 0 0 0 2px #f2c230}}
+.mf-ft .im{display:block; aspect-ratio:4/3; overflow:hidden; background:#0a1a2c}
+.mf-ft img{width:100%; height:100%; object-fit:cover; display:block; pointer-events:none}
+.mf-ft .n{position:absolute; top:6px; left:6px; min-width:22px; height:22px; padding:0 5px; box-sizing:border-box; border-radius:11px;
+  display:grid; place-items:center; background:var(--c); color:#fff; font:700 12px/1 Bahnschrift,sans-serif; box-shadow:0 0 0 2px rgba(255,255,255,.9), 0 2px 5px rgba(0,0,0,.4)}
+.mf-ft .xy{position:absolute; top:6px; right:6px; font:600 10.5px/1 "Segoe UI",sans-serif; font-style:normal; padding:3px 6px; border-radius:6px; background:rgba(10,26,44,.82); color:#ffcf6b}
+.mf-ft .bf{position:absolute; top:32px; left:6px; font:700 10.5px/1 Bahnschrift,sans-serif; font-style:normal; padding:3px 6px; border-radius:6px; background:#f2c230; color:#0b2f55}
+.mf-ft .lg{display:block; padding:0; margin:6px 8px 8px; font-size:11.5px; line-height:1.3; box-sizing:content-box; height:2.6em; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical}
+.mf-ft .lg em{color:#7d93a9}
+
+/* ---- inspetor da foto escolhida (rodapé do cartão) ---- */
+.mf-insp{position:relative; display:grid; grid-template-columns:132px 1fr; gap:12px; padding:14px 16px 16px; border-top:1px solid rgba(255,255,255,.1);
+  background:rgba(4,16,30,.55); animation:mf-sobe .22s ease-out}
+@keyframes mf-sobe{from{transform:translateY(14px); opacity:0}to{transform:none; opacity:1}}
+.mf-i-tela{position:relative; padding:0; border:0; background:none; cursor:zoom-in; width:132px; height:99px; border-radius:8px}
+.mf-i-im{width:132px; height:99px; object-fit:cover; border-radius:8px; box-shadow:0 4px 14px rgba(0,0,0,.4); display:block}
+.mf-i-tela span{position:absolute; right:5px; bottom:5px; width:24px; height:24px; border-radius:6px; display:grid; place-items:center; background:rgba(10,26,44,.8); color:#fff; font-size:14px}
+.mf-i-tela:hover span{background:#f2c230; color:#0b2f55}
+.mf-pola-f img{cursor:zoom-in}
+.mf-i-c{min-width:0}
+.mf-i-h{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; padding-right:26px}
+.mf-i-h b{font:600 17px/1 Bahnschrift,sans-serif; color:#fff; border-left:4px solid var(--c); padding-left:7px}
+.mf-i-h span{font-size:12px; color:#9db3c9}
+.mf-ord{margin-left:auto; display:flex; gap:4px}
+.mf-ord button,.mf-i-x{border:0; border-radius:7px; background:rgba(255,255,255,.08); color:#dce7f2; cursor:pointer; padding:4px 8px; font-size:12px}
+.mf-ord button:hover,.mf-i-x:hover{background:rgba(255,255,255,.16)}
+.mf-i-x{position:absolute; top:10px; right:10px}
+.mf-i-bf{margin-top:7px; font-size:12px; line-height:1.4; color:#ffe7a3}
+.mf-i-lg{display:block; margin-top:9px}
+.mf-i-lg span{display:block; font-size:12px; color:#9db3c9; margin-bottom:3px}
+.mf-i-lg input{width:100%; box-sizing:border-box; border:1px solid rgba(255,255,255,.18); border-radius:9px; background:rgba(255,255,255,.07); color:#fff; padding:8px 10px; font:14px "Segoe UI",sans-serif}
+.mf-i-lg input:focus{outline:none; border-color:#f2c230; background:rgba(255,255,255,.1)}
+.mf-chips{display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; max-height:62px; overflow:auto}
+.mf-chips button{border:1px solid rgba(255,255,255,.16); background:transparent; color:#cfe0f0; border-radius:20px; padding:3px 10px; font:12px "Segoe UI",sans-serif; cursor:pointer}
+.mf-chips button:hover{background:rgba(242,194,48,.14); border-color:#f2c230; color:#fff}
+.mf-mv{display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-top:9px; font-size:12px; color:#9db3c9}
+.mf-mv button{display:inline-flex; align-items:center; gap:5px; border:0; border-radius:7px; background:rgba(255,255,255,.07); color:#dce7f2; padding:4px 9px; font:12px "Segoe UI",sans-serif; cursor:pointer}
+.mf-mv button:hover{background:rgba(255,255,255,.15)}
+.mf-mv button i{width:9px; height:9px; border-radius:50%; background:var(--c)}
+.mf-ov button:focus-visible,.mf-ov input:focus-visible{outline:2px solid #f2c230; outline-offset:2px}
+
+/* ---- abas Fotos | Coordenadas ---- */
+.mf-abas{display:flex; align-items:center; gap:4px; padding:0 14px 10px}
+.mf-abas [data-mf-aba]{border:0; border-radius:9px; padding:7px 12px; background:transparent; color:#9db3c9; font:600 13px "Segoe UI",sans-serif; cursor:pointer}
+.mf-abas [data-mf-aba]:hover{color:#fff; background:rgba(255,255,255,.06)}
+.mf-abas [data-mf-aba].on{background:rgba(255,255,255,.12); color:#fff; box-shadow:inset 0 -2px 0 #f2c230}
+.mf-pdf{margin-left:auto; display:flex; align-items:center; gap:9px; font-size:12px; color:#8fa6bd}
+.mf-pdf label{display:inline-flex; align-items:center; gap:4px; color:#cfe0f0; cursor:pointer}
+.mf-pdf input{accent-color:#f2c230; margin:0}
+
+/* ---- aba Coordenadas ---- */
+.mf-coords{flex:1; overflow:auto; padding:4px 12px 14px; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.2) transparent}
+.mf-c-bar{display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:6px 2px 10px; font-size:12.5px; color:#9db3c9}
+.mf-c-bar b{font:600 14px Bahnschrift,sans-serif; color:#fff}
+.mf-c-bar > span{flex:1; min-width:150px}
+.mf-c-bar button{display:inline-flex; align-items:center; gap:5px}
+.mf-c-bar button{border:1px solid rgba(255,255,255,.14); border-radius:9px; background:rgba(255,255,255,.07); color:#dce7f2; padding:6px 10px; font:600 12px "Segoe UI",sans-serif; cursor:pointer}
+.mf-c-bar button:hover{background:rgba(255,255,255,.14)}
+.mf-c-tab{width:100%; border-collapse:separate; border-spacing:0 3px; font-size:13px}
+.mf-c-tab thead th{position:sticky; top:0; z-index:1; background:rgba(9,27,48,.97); text-align:left; font:600 11.5px "Segoe UI",sans-serif; color:#8fa6bd; padding:6px 6px}
+.mf-c-tab .c-g th{padding:12px 4px 4px; text-align:left; font:600 13px "Segoe UI",sans-serif; color:#fff}
+.mf-c-tab .c-g .pin{display:inline-block; width:11px; height:11px; margin-right:7px; border-radius:50% 50% 50% 0; transform:rotate(-45deg); background:var(--c); box-shadow:0 0 0 2px rgba(255,255,255,.85)}
+.mf-c-tab tbody.morto{opacity:.7}
+.mf-c-tab tr[data-k] td{background:rgba(255,255,255,.04); padding:4px 6px; vertical-align:middle}
+.mf-c-tab tr[data-k] td:first-child{border-radius:9px 0 0 9px}
+.mf-c-tab tr[data-k] td:last-child{border-radius:0 9px 9px 0}
+.mf-c-tab tr[data-k]{cursor:pointer}
+.mf-c-tab tr[data-k]:hover td{background:rgba(255,255,255,.08)}
+.mf-c-tab tr.on td{background:rgba(242,194,48,.13)}
+.mf-c-tab tr.erro td{background:rgba(255,92,92,.14)}
+.mf-c-tab .c-n b{display:inline-grid; place-items:center; min-width:24px; height:22px; padding:0 5px; box-sizing:border-box; border-radius:11px; background:var(--c); color:#fff; font:700 12px/1 Bahnschrift,sans-serif}
+.mf-c-tab .c-im button{padding:0; border:0; background:none; cursor:zoom-in; display:block}
+.mf-c-tab .c-im img{width:54px; height:40px; object-fit:cover; border-radius:5px; display:block}
+.mf-c-tab input{width:100%; min-width:0; box-sizing:border-box; border:1px solid rgba(255,255,255,.16); border-radius:7px; background:rgba(0,0,0,.18); color:#fff; padding:6px 7px; font:600 13.5px Bahnschrift,"Segoe UI",sans-serif; font-variant-numeric:tabular-nums}
+.mf-c-tab input:focus{outline:none; border-color:#f2c230; background:rgba(255,255,255,.08)}
+.mf-c-tab td:nth-child(3){width:46px} .mf-c-tab td:nth-child(4){width:92px} .mf-c-tab td:nth-child(5){width:102px}
+.mf-c-tab .c-st span{display:inline-block; font-size:11.5px; line-height:1.25; padding:3px 7px; border-radius:6px; background:rgba(255,255,255,.07); color:#cfe0f0}
+.mf-c-tab .st-ok{color:#9fe3b0} .mf-c-tab .st-man,.mf-c-tab .st-corr{color:#9fd0ff}
+.mf-c-tab .st-dist{color:#ffd36b; background:rgba(242,194,48,.14) !important}
+.mf-c-tab .st-nao,.mf-c-tab .st-pend{color:#ffb0a8} .mf-c-tab .st-erro{color:#ffb0a8; background:rgba(255,92,92,.18) !important}
+
+/* ---- tela cheia ---- */
+.mf-tela{position:absolute; inset:0; z-index:3000; background:rgba(3,10,18,.96); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:16px 0; box-sizing:border-box; animation:mf-entra .2s ease-out}
+.mf-tela img{max-width:calc(100vw - 140px); max-height:calc(100vh - 150px); min-height:0; object-fit:contain; box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.mf-t-leg{flex:none; max-width:min(900px, calc(100vw - 40px)); display:flex; flex-wrap:wrap; align-items:baseline; justify-content:center; gap:4px 10px; padding:9px 16px; border-radius:12px; background:rgba(9,27,48,.85); text-align:center}
+.mf-t-leg b{font:600 16px Bahnschrift,sans-serif; color:#fff; border-left:4px solid var(--c); padding-left:8px}
+.mf-t-leg span{font-size:14.5px; color:#e9f0f7} .mf-t-leg span.vaz{color:#8fa6bd; font-style:italic}
+.mf-t-leg small{flex-basis:100%; font-size:12px; color:#8fa6bd}
+.mf-t-x,.mf-t-p{position:absolute; border:0; border-radius:12px; background:rgba(255,255,255,.1); color:#fff; cursor:pointer}
+.mf-t-x{top:16px; right:16px; width:42px; height:42px; font-size:18px}
+.mf-t-p{top:50%; transform:translateY(-50%); width:52px; height:80px; font-size:40px; line-height:1}
+.mf-t-p.ant{left:16px} .mf-t-p.prox{right:16px}
+.mf-t-x:hover,.mf-t-p:hover:not(:disabled){background:#f2c230; color:#0b2f55}
+.mf-t-p:disabled{opacity:.25; cursor:default}
+
+.mf-t-xy{flex-basis:100%; display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:8px; margin-top:4px}
+.mf-t-xy label{display:inline-flex; align-items:center; gap:5px; font-size:12px; color:#9db3c9}
+.mf-t-xy input{width:74px; box-sizing:border-box; border:1px solid rgba(255,255,255,.2); border-radius:7px; background:rgba(0,0,0,.25); color:#fff; padding:5px 7px; font:600 14px Bahnschrift,"Segoe UI",sans-serif; font-variant-numeric:tabular-nums}
+.mf-t-xy label:first-child input{width:40px}
+.mf-t-xy input:focus{outline:none; border-color:#f2c230}
+.mf-t-xy em{font-style:normal; font-size:11.5px; padding:3px 7px; border-radius:6px; background:rgba(255,255,255,.08); color:#cfe0f0}
+.mf-t-xy .st-ok{color:#9fe3b0} .mf-t-xy .st-man,.mf-t-xy .st-corr{color:#9fd0ff} .mf-t-xy .st-dist{color:#ffd36b} .mf-t-xy .st-nao,.mf-t-xy .st-pend,.mf-t-xy .st-erro{color:#ffb0a8}
+.mf-card[data-aba="coord"] .mf-insp{display:none}
+
+/* ---- camadas (canto superior direito do mapa) ---- */
+.mf-cams{position:absolute; z-index:1000; top:16px; right:16px; display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; max-width:calc(100vw - 620px)}
+.mf-cams label,.mf-cams button{display:inline-flex; align-items:center; gap:7px; padding:7px 11px; border-radius:10px; border:1px solid rgba(255,255,255,.14);
+  background:rgba(9,27,48,.8); backdrop-filter:blur(10px); color:#e9f0f7; font:12.5px "Segoe UI",sans-serif; cursor:pointer}
+.mf-cams input{accent-color:#f2c230; margin:0}
+.mf-cams .sw{width:16px; height:10px; border-radius:2px}
+.mf-cams .sw.desap{background:rgba(255,230,0,.35); border:2px solid #ffe600}
+.mf-cams .sw.total{border:2px dashed #ff3b3b}
+
+/* ---- alfinetes e cópia impressa ---- */
+.mf-ov .cm-pin{width:28px; height:28px; border-radius:50% 50% 50% 0; background:var(--c,#1f6fc0); transform:rotate(-45deg); border:2px solid #fff;
+  box-shadow:0 2px 6px rgba(0,0,0,.5); display:flex; align-items:center; justify-content:center; box-sizing:border-box; transition:transform .15s}
+.mf-ov .cm-pin span{transform:rotate(45deg); color:#fff; font:700 11px/1 Bahnschrift,"Segoe UI",sans-serif}
+.mf-ov .mf-pinw.on .cm-pin{transform:rotate(-45deg) scale(1.4); box-shadow:0 0 0 4px #f2c230, 0 4px 12px rgba(0,0,0,.55)}
+.mf-ov .mf-pinw{cursor:pointer}
+.mf-pola .leaflet-popup-content-wrapper{padding:0; border-radius:3px; background:#fbfaf6; box-shadow:0 18px 40px rgba(0,0,0,.55); transform:rotate(-1.6deg)}
+.mf-pola .leaflet-popup-content{margin:0; width:auto !important}
+.mf-pola .leaflet-popup-tip{background:#fbfaf6}
+.mf-pola-f{margin:0; padding:9px 9px 0; width:260px; animation:mf-pola .35s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes mf-pola{from{transform:translateY(-10px) rotate(4deg); opacity:0}to{transform:none; opacity:1}}
+.mf-pola-f img{display:block; width:100%; aspect-ratio:4/3; object-fit:cover; border-bottom:4px solid var(--c)}
+.mf-pola-f figcaption{padding:8px 3px 11px; font:13px/1.35 "Segoe UI",sans-serif; color:#1d2b3a}
+.mf-pola-f figcaption b{font-family:Bahnschrift,sans-serif; font-weight:600}
+.mf-ov .leaflet-control-zoom a{background:rgba(9,27,48,.85); color:#e9f0f7; border-color:rgba(255,255,255,.14)}
+.mf-ov .leaflet-control-scale-line{background:rgba(255,255,255,.75)}
+
+/* ---- entrada na página do Campo (substitui os tópicos 5 e 6) ---- */
+#panel-desp1-campo .mf-lanca{display:grid; grid-template-columns:minmax(220px, 340px) 1fr; gap:22px; align-items:center; margin:18px 0; padding:18px;
+  border-radius:16px; background:linear-gradient(120deg,#0b2f55 0%,#123f6e 100%); color:#e9f0f7; box-shadow:0 10px 30px rgba(11,47,85,.25)}
+.mf-l-mos{position:relative; height:170px}
+.mf-l-mos span{position:absolute; width:118px; height:88px; border-radius:3px; overflow:hidden; background:#fbfaf6; padding:4px; box-sizing:border-box;
+  box-shadow:0 6px 16px rgba(0,0,0,.4); left:calc(var(--i) * 25px); top:calc(var(--i) * 7px + (var(--i) - var(--i) / 2) * 1px);
+  transform:rotate(calc((var(--i) - 4) * 2.2deg))}
+.mf-l-mos span img{width:100%; height:100%; object-fit:cover; display:block; border-bottom:3px solid var(--c)}
+.mf-l-mos span b{position:absolute; top:7px; left:7px; min-width:18px; height:18px; border-radius:9px; display:grid; place-items:center; background:var(--c); color:#fff; font:700 10.5px/1 Bahnschrift,sans-serif; padding:0 4px; box-sizing:border-box}
+.mf-l-mos .mais{left:calc(8 * 25px + 92px); top:auto; bottom:22px; z-index:2; width:auto; height:auto; padding:6px 10px; background:#f2c230; color:#0b2f55; font:700 13px Bahnschrift,sans-serif; transform:none}
+.mf-l-c h3{margin:0; font:600 22px/1.15 Bahnschrift,"Segoe UI",sans-serif; color:#fff}
+.mf-l-c p{margin:5px 0 10px; font-size:13.5px; color:#b9cde0}
+.mf-l-chips{display:flex; flex-wrap:wrap; gap:6px}
+.mf-l-chips span{display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:20px; background:rgba(255,255,255,.08); font-size:12.5px}
+.mf-l-chips i{width:9px; height:9px; border-radius:50%; background:var(--c)}
+.mf-l-chips b{font-family:Bahnschrift,sans-serif; font-weight:600}
+.mf-l-bts{display:flex; flex-wrap:wrap; gap:8px; margin-top:14px}
+.mf-l-abrir{border:0; border-radius:11px; padding:10px 18px; background:#f2c230; color:#0b2f55; font:700 14px "Segoe UI",sans-serif; cursor:pointer; box-shadow:0 4px 14px rgba(242,194,48,.35)}
+.mf-l-abrir:hover{background:#ffd34d}
+.mf-lanca button:focus-visible{outline:2px solid #f2c230; outline-offset:2px}
+
+@media (max-width:900px){
+  .mf-card{top:auto; height:62vh; width:auto; right:10px; left:10px; bottom:10px}
+  .mf-cams{max-width:calc(100vw - 32px)}
+  #panel-desp1-campo .mf-lanca{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion: reduce){
+  .mf-tela,.mf-ov,.mf-insp,.mf-pola-f,.mf-ft.chegou{animation:none}
+  .mf-ft,.mf-ov .cm-pin{transition:none}
+}
+@media print{ .mf-ov,.mf-lanca{display:none !important} }
+</style><script>/* ===== Mesa de fotos (DESP 1 › Campo) — 12/12/2026 (Fernando) =====
+   Os tópicos 5 (Localização das fotografias) e 6 (Relatório fotográfico) viram uma mesa em tela cheia, como a Mesa de Desenho:
+   o satélite ocupa o fundo com os alfinetes e os KML do imóvel; um cartão grande de vidro, à esquerda, tem uma bandeja por
+   tópico do relatório (e o arquivo morto) para arrastar, reordenar e legendar as fotos, com legendas prontas.
+   Escolher uma foto voa o mapa até o alfinete e mostra a foto presa nele. Tudo grava pelo Campo (CAMPO_mesa, js/130).
+   12/12/2026 (2ª rodada): aba Coordenadas (fuso/E/N editáveis, a leitura do carimbo erra às vezes), fotos em tela cheia e
+   escolha de quais tópicos saem no PDF; os tópicos 5 e 6 antigos não existem mais na tela (só no PDF). */
+(function(){
+  "use strict";
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]; }); }
+
+  /* legendas prontas por tópico (as já usadas neste cadastro entram antes) */
+  var PRONTAS = {
+    fotosAcesso:["Imagem panorâmica de acesso - BR ", "Imagem panorâmica de acesso - Estrada vicinal", "Imagem panorâmica de acesso - Rodovia estadual", "Porteira de acesso ao imóvel"],
+    fotosImovel:["Imagem panorâmica da área - Faixa de Domínio", "Imagem panorâmica do imóvel", "Vegetação nativa (caatinga)", "Área de pastagem", "Área de cultivo", "Sede do imóvel"],
+    fotosAreaDesap:["Imagem panorâmica da área desapropriada", "Imagem panorâmica da área abrangida pelo projeto", "Limite da área abrangida pelo projeto", "Estaca / marco do projeto"],
+    fotosBenf:["Casa sede", "Cerca de arame farpado", "Curral", "Cisterna", "Poço", "Barreiro", "Galpão", "Chiqueiro"]
+  };
+
+  var M = { ov:null, mapa:null, pins:{}, cam:{}, sel:null, D:null, arr:null, vis:{ desap:true, total:true }, voltar:null, aba:"fotos", tela:-1 };
+  var SIT = { ok:"lida", corr:"corrigida", dist:"distante, confira", man:"digitada", nao:"sem leitura" };
+
+  function ehCampoAtivo(){ var P = $("panel-desp1-campo"); return P && P.classList.contains("ativa"); }
+  function chaveSel(f){ return f ? f.gid + "#" + f.src.length + ":" + f.src.slice(-40) : ""; }
+  function todas(){ var out = []; (M.D ? M.D.galerias : []).forEach(function(g){ g.fotos.forEach(function(f){ out.push(f); }); }); return out; }
+  function achar(k){ return todas().filter(function(f){ return chaveSel(f) === k; })[0] || null; }
+  function gal(id){ return (M.D ? M.D.galerias : []).filter(function(g){ return g.id === id; })[0]; }
+  function vinculo(src){ try{ return window.BNF_fotoVinculo ? window.BNF_fotoVinculo(src) : null; }catch(e){ return null; } }
+
+  /* ---------------- abrir / fechar ---------------- */
+  function carregarLeaflet(){
+    if(window.L && window.L.map) return Promise.resolve();
+    return new Promise(function(ok, falha){
+      var c = document.createElement("link"); c.rel = "stylesheet"; c.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"; document.head.appendChild(c);
+      var s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"; s.onload = ok; s.onerror = function(){ falha(new Error("sem internet para o mapa")); };
+      document.head.appendChild(s);
+    });
+  }
+  window.MESAFOTOS_abrir = function(origem){
+    if(!window.CAMPO_mesa || !window.CAMPO_mesa.dados()){ alert("Importe a ficha do campo primeiro."); return; }
+    if(M.ov) return;
+    M.voltar = origem || document.activeElement;
+    var ctd = ""; try{ ctd = window.__CAD_ATUAL && window.__CAD_ATUAL.ctd ? String(window.__CAD_ATUAL.ctd).split(" - ")[0] : ""; }catch(e){}
+    var ov = M.ov = document.createElement("div"); ov.className = "mf-ov"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-label", "Mesa de fotos");
+    ov.innerHTML = '<div class="mf-mapa" id="mf_mapa"><div class="mf-carregando">Carregando o satélite…</div></div>'
+      + '<section class="mf-card">'
+      +   '<header class="mf-top"><div class="mf-tit"><h2>Mesa de fotos</h2><p>' + esc(ctd ? (/^CTD/i.test(ctd) ? ctd : "CTD " + ctd) : "Fotografias de campo") + ' <span data-mf="resumo"></span></p></div>'
+      +   '<button type="button" class="mf-fim" data-mf-a="fechar">Concluir</button></header>'
+      +   '<div class="mf-abas" role="tablist"><button type="button" role="tab" data-mf-aba="fotos">Fotos e legendas</button><button type="button" role="tab" data-mf-aba="coord">Coordenadas</button>'
+      +   '<span class="mf-pdf" title="O que sai no PDF do relatório de campo">No PDF: <label><input type="checkbox" data-mf-pdf="mapa"> mapa</label><label><input type="checkbox" data-mf-pdf="fotos"> fotos</label></span></div>'
+      +   '<div class="mf-dica" data-mf="dica"></div>'
+      +   '<div class="mf-bandejas" data-mf="bandejas"></div>'
+      +   '<div class="mf-coords" data-mf="coords" hidden></div>'
+      +   '<div class="mf-insp" data-mf="insp" hidden></div>'
+      + '</section>'
+      + '<div class="mf-cams" data-mf="cams"></div>';
+    document.body.appendChild(ov);
+    document.body.classList.add("mf-aberta");
+    document.addEventListener("keydown", tecla, true);
+    ov.addEventListener("click", clique);
+    ov.addEventListener("dblclick", function(ev){ var b = ev.target.closest && ev.target.closest(".mf-ft"); if(b) telaAbrir(b.dataset.k); });
+    ov.addEventListener("input", digitou);
+    ov.addEventListener("change", mudou);
+    ligarArrasto(ov.querySelector("[data-mf=bandejas]"));
+    recarregar();
+    carregarLeaflet().then(montarMapa, function(e){ var m = $("mf_mapa"); if(m) m.innerHTML = '<div class="mf-carregando">' + esc(e.message) + '</div>'; });
+    var f = ov.querySelector(".mf-fim"); if(f) f.focus();
+  };
+  function fechar(){
+    if(!M.ov) return;
+    if(M.mapa){ try{ M.mapa.remove(); }catch(e){} }
+    M.ov.remove(); M.ov = null; M.mapa = null; M.pins = {}; M.cam = {}; M.sel = null;
+    document.body.classList.remove("mf-aberta");
+    document.removeEventListener("keydown", tecla, true);
+    try{ if(window.CAMPO_render) window.CAMPO_render(); }catch(e){}
+    if(M.voltar && document.contains(M.voltar)) try{ M.voltar.focus(); }catch(e){}
+  }
+  function tecla(ev){
+    if(!M.ov) return;
+    var digitando = /^(INPUT|TEXTAREA|SELECT)$/.test((ev.target || {}).tagName || "");
+    if(M.ov.querySelector(".mf-tela")){
+      if(digitando){
+        if(ev.key === "Enter"){ ev.preventDefault(); gravarCoordTela(ev.target.closest(".mf-t-xy")); }
+        else if(ev.key === "Escape"){ ev.stopPropagation(); ev.preventDefault(); ev.target.blur(); }
+        return;
+      }
+      if(ev.key === "Escape"){ ev.stopPropagation(); ev.preventDefault(); telaFechar(); }
+      else if(ev.key === "ArrowRight"){ ev.stopPropagation(); ev.preventDefault(); telaPassar(1); }
+      else if(ev.key === "ArrowLeft"){ ev.stopPropagation(); ev.preventDefault(); telaPassar(-1); }
+      return;
+    }
+    if(ev.key === "Enter" && ev.target.matches && ev.target.matches(".mf-c-tab input")){ ev.preventDefault(); gravarCoord(ev.target.closest("tr")); return; }
+    if(ev.key === "Escape"){ ev.stopPropagation(); if(digitando) ev.target.blur(); else fechar(); return; }
+    if(digitando) return;
+    if(ev.key === "ArrowRight" || ev.key === "ArrowLeft"){
+      var l = todas().filter(function(f){ return f.n; }), i = l.findIndex(function(f){ return chaveSel(f) === M.sel; });
+      var j = i < 0 ? 0 : Math.max(0, Math.min(l.length - 1, i + (ev.key === "ArrowRight" ? 1 : -1)));
+      if(l[j]){ ev.preventDefault(); ev.stopPropagation(); selecionar(chaveSel(l[j]), true); }
+    }
+  }
+
+  /* ---------------- dados → cartão ---------------- */
+  function recarregar(){
+    M.D = window.CAMPO_mesa.dados(); if(!M.D) return fechar();
+    if(M.sel && !achar(M.sel)) M.sel = null;
+    desenharAba(); desenharBandejas(); desenharCoords(); desenharInsp(); desenharPins(); desenharCams();
+  }
+  function desenharAba(){
+    Array.prototype.forEach.call(M.ov.querySelectorAll("[data-mf-aba]"), function(b){ var on = b.dataset.mfAba === M.aba; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+    M.ov.querySelector("[data-mf=bandejas]").hidden = M.aba !== "fotos";
+    M.ov.querySelector("[data-mf=coords]").hidden = M.aba !== "coord";
+    M.ov.querySelector(".mf-card").setAttribute("data-aba", M.aba);
+    M.ov.querySelector("[data-mf=dica]").textContent = M.aba === "fotos"
+      ? "Arraste as fotos entre os tópicos, na ordem do Relatório Fotográfico. Clique numa foto para vê-la no mapa e legendar; ⤢ abre em tela cheia."
+      : "Corrija o fuso, o Leste (6 dígitos) e o Norte (7 dígitos) quando a leitura do carimbo errar. Grava ao sair do campo ou com Enter; apagar os três tira a foto do mapa.";
+    Array.prototype.forEach.call(M.ov.querySelectorAll("[data-mf-pdf]"), function(c){ c.checked = window.CAMPO_mesa.pdf(c.dataset.mfPdf); });
+  }
+  function linhaCoord(f, g){
+    var k = chaveSel(f), st = f.st || "";
+    return '<tr data-k="' + esc(k) + '"' + (k === M.sel ? ' class="on"' : '') + '>'
+      + '<td class="c-n"><b style="--c:' + g.cor + '">' + (f.n || "–") + '</b></td>'
+      + '<td class="c-im"><button type="button" data-mf-tela="' + esc(k) + '" title="Ver em tela cheia"><img src="' + f.src + '" alt="Foto ' + (f.n || "") + '" loading="lazy"></button></td>'
+      + '<td><input type="text" data-c="z" value="' + esc(f.z) + '" inputmode="numeric" maxlength="2" aria-label="Fuso da foto ' + f.n + '"></td>'
+      + '<td><input type="text" data-c="E" value="' + esc(f.E) + '" inputmode="numeric" maxlength="6" aria-label="Leste da foto ' + f.n + '"></td>'
+      + '<td><input type="text" data-c="N" value="' + esc(f.N) + '" inputmode="numeric" maxlength="7" aria-label="Norte da foto ' + f.n + '"></td>'
+      + '<td class="c-st"><span class="st-' + (st || "pend") + '">' + (SIT[st] || "pendente") + '</span></td></tr>';
+  }
+  function desenharCoords(){
+    var box = M.ov.querySelector("[data-mf=coords]"); if(!box) return;
+    if(box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;   // não apaga o que está sendo digitado
+    var st = box.scrollTop, total = 0, com = 0, h = "";
+    M.D.galerias.forEach(function(g){
+      if(!g.fotos.length) return;
+      if(!g.morto){ total += g.fotos.length; g.fotos.forEach(function(f){ if(f.lat != null) com++; }); }
+      h += '<tbody class="' + (g.morto ? "morto" : "") + '"><tr class="c-g"><th colspan="6"><span class="pin" style="--c:' + g.cor + '"></span>' + esc(g.t) + '</th></tr>'
+        + g.fotos.map(function(f){ return linhaCoord(f, g); }).join("") + '</tbody>';
+    });
+    box.innerHTML = '<div class="mf-c-bar"><span><b>' + com + '</b> de ' + total + ' fotos do relatório no mapa</span>'
+      + '<button type="button" data-mf-a="ler" title="Lê o carimbo das fotos que ainda não têm coordenada">🔎 Ler as que faltam</button>'
+      + '<button type="button" data-mf-a="reler" title="Lê de novo todas as fotos (mantém as que você digitou à mão)">↻ Reler todas</button></div>'
+      + '<table class="mf-c-tab"><thead><tr><th>Foto</th><th></th><th>Fuso</th><th>Leste (E)</th><th>Norte (N)</th><th>Situação</th></tr></thead>' + h + '</table>';
+    box.scrollTop = st;
+  }
+  function gravarCoord(tr){
+    var f = achar(tr.dataset.k); if(!f) return;
+    var v = function(c){ return tr.querySelector('[data-c="' + c + '"]').value.trim(); };
+    if(v("z") === f.z && v("E") === f.E && v("N") === f.N) return;
+    var r = window.CAMPO_mesa.coord(f.gid, f.i, v("z"), v("E"), v("N"));
+    tr.classList.toggle("erro", !r.ok);
+    var stEl = tr.querySelector(".c-st span");
+    if(!r.ok){ stEl.className = "st-erro"; stEl.textContent = r.erro; return; }
+    M.D = window.CAMPO_mesa.dados();
+    var nova = achar(tr.dataset.k) || todas().filter(function(x){ return x.src === f.src; })[0];
+    if(nova){ tr.dataset.k = chaveSel(nova); stEl.className = "st-" + (nova.st || "pend"); stEl.textContent = SIT[nova.st] || "pendente"; if(M.sel === chaveSel(f)) M.sel = chaveSel(nova); }
+    desenharBandejas(); desenharPins(); desenharInsp();
+    if(r.moveu){ tr.classList.add("moveu"); stEl.textContent += " · foi para Área abrangida"; }
+    if(nova && nova.lat != null && M.mapa){ selecionar(chaveSel(nova), true, true); }
+  }
+
+  /* ---------------- tela cheia ---------------- */
+  function telaLista(){ return todas(); }
+  function telaAbrir(k){
+    var l = telaLista(), i = l.findIndex(function(f){ return chaveSel(f) === k; }); if(i < 0) return;
+    M.tela = i;
+    var v = M.ov.querySelector(".mf-tela");
+    if(!v){ v = document.createElement("div"); v.className = "mf-tela"; v.setAttribute("role", "dialog"); v.setAttribute("aria-label", "Foto em tela cheia"); M.ov.appendChild(v); }
+    telaDesenhar();
+  }
+  function telaDesenhar(){
+    var v = M.ov && M.ov.querySelector(".mf-tela"); if(!v) return;
+    var l = telaLista(), f = l[M.tela]; if(!f){ return telaFechar(); }
+    var g = gal(f.gid);
+    v.innerHTML = '<img src="' + f.src + '" alt="' + esc(f.n ? "Foto " + f.n : "Foto do arquivo morto") + '">'
+      + '<div class="mf-t-leg" style="--c:' + g.cor + '"><b>' + (f.n ? "Foto " + f.n : "Arquivo morto") + '</b>' + (f.leg ? '<span>' + esc(f.leg) + '</span>' : '<span class="vaz">sem legenda</span>')
+      + '<small>' + esc(g.t) + ' · ' + (M.tela + 1) + ' de ' + l.length + '</small>'
+      + '<span class="mf-t-xy" data-k="' + esc(chaveSel(f)) + '" title="Confira com o carimbo da foto; grava com Enter ou ao sair do campo">'
+      +   '<label>Fuso<input type="text" data-c="z" value="' + esc(f.z) + '" inputmode="numeric" maxlength="2"></label>'
+      +   '<label>Leste<input type="text" data-c="E" value="' + esc(f.E) + '" inputmode="numeric" maxlength="6"></label>'
+      +   '<label>Norte<input type="text" data-c="N" value="' + esc(f.N) + '" inputmode="numeric" maxlength="7"></label>'
+      +   '<em class="st-' + (f.st || "pend") + '">' + (SIT[f.st] || "pendente") + '</em></span></div>'
+      + '<button type="button" class="mf-t-x" data-mf-a="tela-x" aria-label="Fechar a tela cheia">✕</button>'
+      + '<button type="button" class="mf-t-p ant" data-mf-a="tela-ant" aria-label="Foto anterior"' + (M.tela ? "" : " disabled") + '>‹</button>'
+      + '<button type="button" class="mf-t-p prox" data-mf-a="tela-prox" aria-label="Próxima foto"' + (M.tela < l.length - 1 ? "" : " disabled") + '>›</button>';
+    var x = v.querySelector(".mf-t-x"); if(x) x.focus({ preventScroll:true });
+  }
+  function telaFechar(){
+    var v = M.ov && M.ov.querySelector(".mf-tela"); if(!v) return;
+    var f = telaLista()[M.tela]; v.remove(); M.tela = -1;
+    if(f) selecionar(chaveSel(f), true, true);
+  }
+  function gravarCoordTela(box){
+    if(!box) return;
+    var f = achar(box.dataset.k); if(!f) return;
+    var v = function(c){ return box.querySelector('[data-c="' + c + '"]').value.trim(); };
+    if(v("z") === f.z && v("E") === f.E && v("N") === f.N) return;
+    var r = window.CAMPO_mesa.coord(f.gid, f.i, v("z"), v("E"), v("N")), em = box.querySelector("em");
+    if(!r.ok){ em.className = "st-erro"; em.textContent = r.erro; return; }
+    M.D = window.CAMPO_mesa.dados();
+    var nova = todas().filter(function(x){ return x.src === f.src; })[0];
+    if(nova){ box.dataset.k = chaveSel(nova); em.className = "st-" + (nova.st || "pend"); em.textContent = (SIT[nova.st] || "pendente") + (r.moveu ? " · foi para Área abrangida" : ""); }
+    desenharBandejas(); desenharPins(); desenharInsp(); desenharCoords();
+  }
+  function telaPassar(d){ var l = telaLista(); M.tela = Math.max(0, Math.min(l.length - 1, M.tela + d)); telaDesenhar(); }
+  function tile(f, g){
+    var v = vinculo(f.src), k = chaveSel(f);
+    return '<button type="button" class="mf-ft' + (k === M.sel ? " on" : "") + (f.lat == null ? " sem-xy" : "") + '" draggable="true" data-k="' + esc(k) + '" style="--c:' + g.cor + '"'
+      + ' aria-pressed="' + (k === M.sel) + '" title="' + esc((f.n ? "Foto " + f.n : "Arquivo morto") + (f.leg ? " · " + f.leg : "")) + '">'
+      + '<span class="im"><img src="' + f.src + '" alt="" loading="lazy" draggable="false"></span>'
+      + (f.n ? '<b class="n">' + f.n + '</b>' : '')
+      + (f.lat == null ? '<i class="xy" title="Sem coordenada: não aparece no mapa">sem alfinete</i>' : '')
+      + (v ? '<i class="bf" title="Benfeitoria ' + esc(v.item + " · " + v.nome) + '">' + esc(v.item) + '</i>' : '')
+      + '<span class="lg">' + (f.leg ? esc(f.leg) : '<em>sem legenda</em>') + '</span></button>';
+  }
+  function desenharBandejas(){
+    var box = M.ov.querySelector("[data-mf=bandejas]"), st = box.scrollTop, nRel = 0, nMorto = 0;
+    box.innerHTML = M.D.galerias.map(function(g){
+      if(g.morto) nMorto = g.fotos.length; else nRel += g.fotos.length;
+      var corpo = '<div class="mf-grade" data-gid="' + esc(g.id) + '">' + g.fotos.map(function(f){ return tile(f, g); }).join("")
+        + (g.fotos.length ? "" : '<div class="mf-vazia">Arraste fotos para cá</div>') + '</div>';
+      var cab = '<span class="pin" style="--c:' + g.cor + '"></span><b>' + esc(g.t) + '</b><span class="q">' + g.fotos.length + '</span>'
+        + (g.morto ? '<span class="nota">fica fora dos relatórios</span>' : '<label class="mf-add" title="Adicionar imagens a este tópico">＋<input type="file" accept="image/*" multiple data-mf-add="' + esc(g.id) + '"></label>');
+      if(g.morto) return '<details class="mf-bandeja morto"' + (M.mortoAberto ? " open" : "") + '><summary>' + cab + '</summary>' + corpo + '</details>';
+      return '<section class="mf-bandeja"><h3>' + cab + '</h3>' + corpo + '</section>';
+    }).join("");
+    box.scrollTop = st;
+    var d = box.querySelector("details.morto"); if(d) d.addEventListener("toggle", function(){ M.mortoAberto = d.open; });
+    var r = M.ov.querySelector("[data-mf=resumo]"); if(r) r.textContent = "· " + nRel + " no relatório · " + nMorto + " no arquivo morto";
+  }
+  function desenharInsp(){
+    var box = M.ov.querySelector("[data-mf=insp]"), f = achar(M.sel);
+    if(!f){ box.hidden = true; box.innerHTML = ""; return; }
+    var g = gal(f.gid), usadas = (window.CAMPO_mesa.usadas() || {})[f.gid] || [], prontas = PRONTAS[f.gid] || PRONTAS.fotosImovel;
+    var sug = usadas.concat(prontas.filter(function(p){ return usadas.indexOf(p) < 0; })).filter(function(p){ return p !== f.leg; }).slice(0, 9);
+    var v = vinculo(f.src);
+    box.hidden = false;
+    box.innerHTML = '<button type="button" class="mf-i-tela" data-mf-tela="' + esc(M.sel) + '" title="Ver em tela cheia (duplo clique na foto também abre)"><img class="mf-i-im" src="' + f.src + '" alt="Foto ' + (f.n || "") + ' em tamanho maior"><span>⤢</span></button>'
+      + '<div class="mf-i-c"><div class="mf-i-h"><b style="--c:' + g.cor + '">' + (f.n ? "Foto " + f.n : "Arquivo morto") + '</b><span>' + esc(g.t) + (f.xy ? " · " + esc(f.xy) : " · sem coordenada") + '</span>'
+      + (f.n ? '<span class="mf-ord"><button type="button" data-mf-a="antes" title="Uma posição antes">◀</button><button type="button" data-mf-a="depois" title="Uma posição depois">▶</button></span>' : '') + '</div>'
+      + (v ? '<div class="mf-i-bf">Foto da benfeitoria <b>' + esc(v.item) + ' · ' + esc(v.nome) + '</b>: no relatório sai em Benfeitorias com essa legenda.</div>' : '')
+      + '<label class="mf-i-lg"><span>Legenda</span><input type="text" data-mf-leg value="' + esc(f.leg) + '" placeholder="Escreva ou escolha abaixo" maxlength="160"></label>'
+      + (sug.length ? '<div class="mf-chips" aria-label="Legendas prontas">' + sug.map(function(s){ return '<button type="button" data-mf-sug="' + esc(s) + '">' + esc(s) + '</button>'; }).join("") + '</div>' : '')
+      + '<div class="mf-mv"><span>Levar para</span>' + M.D.galerias.filter(function(x){ return x.id !== f.gid; }).map(function(x){
+          return '<button type="button" data-mf-mv="' + esc(x.id) + '" style="--c:' + x.cor + '"><i></i>' + esc(x.t) + '</button>'; }).join("") + '</div></div>'
+      + '<button type="button" class="mf-i-x" data-mf-a="desmarcar" aria-label="Fechar a foto">✕</button>';
+  }
+
+  /* ---------------- mapa ---------------- */
+  function montarMapa(){
+    var el = $("mf_mapa"); if(!el || !M.ov) return;
+    var L = window.L; el.innerHTML = "";
+    var mp = M.mapa = L.map(el, { zoomControl:false, maxZoom:21, attributionControl:true });
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom:18, maxZoom:21, attribution:"Imagens © Esri, Maxar" }).addTo(mp);
+    L.control.zoom({ position:"bottomright" }).addTo(mp);
+    L.control.scale({ imperial:false, position:"bottomright" }).addTo(mp);
+    var ll = function(r){ return r.map(function(q){ return [q[1], q[0]]; }); };
+    M.cam.desap = L.featureGroup((M.D.desap || []).map(function(r){ return L.polygon(ll(r), { color:"#ffe600", weight:2.6, fillColor:"#ffe600", fillOpacity:.18, interactive:false }); }));
+    M.cam.total = L.featureGroup((M.D.total || []).map(function(r){ return L.polygon(ll(r), { color:"#ff3b3b", weight:2.2, fill:false, dashArray:"6 5", interactive:false }); }));
+    ["desap", "total"].forEach(function(k){ if(M.vis[k]) M.cam[k].addTo(mp); });
+    desenharPins(); enquadrar(false);
+    setTimeout(function(){ if(M.mapa){ M.mapa.invalidateSize(); enquadrar(false); } }, 250);
+  }
+  function areaLivre(){   // o cartão cobre a esquerda: enquadrar no que sobra
+    var c = M.ov && M.ov.querySelector(".mf-card"); return c ? Math.round(c.getBoundingClientRect().right + 24) : 40;
+  }
+  function enquadrar(animar){
+    if(!M.mapa) return;
+    var L = window.L, pts = todas().filter(function(f){ return f.n && f.lat != null; }).map(function(f){ return [f.lat, f.lon]; });
+    (M.D.desap || []).concat(M.D.total || []).forEach(function(r){ r.forEach(function(q){ pts.push([q[1], q[0]]); }); });
+    if(!pts.length){ if(M.D.gps) M.mapa.setView([M.D.gps.lat, M.D.gps.lon], 15); else M.mapa.setView([-8.5, -36.5], 7); return; }
+    M.mapa.fitBounds(L.latLngBounds(pts), { paddingTopLeft:[areaLivre(), 60], paddingBottomRight:[60, 60], maxZoom:18, animate:!!animar });
+  }
+  function desenharPins(){
+    if(!M.mapa) return;
+    var L = window.L;
+    Object.keys(M.pins).forEach(function(k){ M.mapa.removeLayer(M.pins[k]); }); M.pins = {};
+    M.D.galerias.forEach(function(g){
+      if(g.morto) return;
+      g.fotos.forEach(function(f){
+        if(f.lat == null) return;
+        var k = chaveSel(f);
+        var mk = L.marker([f.lat, f.lon], { icon:L.divIcon({ className:"cm-pinwrap mf-pinw" + (k === M.sel ? " on" : ""), html:'<div class="cm-pin" style="--c:' + g.cor + '"><span>' + f.n + '</span></div>', iconSize:[28, 28], iconAnchor:[14, 34] }),
+          title:"Foto " + f.n, riseOnHover:true, zIndexOffset:k === M.sel ? 1000 : 0 }).addTo(M.mapa);
+        mk.on("click", function(){ selecionar(k, false, true); });
+        M.pins[k] = mk;
+      });
+    });
+    polaroide(false);
+  }
+  // a foto escolhida aparece presa no alfinete, como uma cópia impressa sobre o mapa
+  function polaroide(voar){
+    if(!M.mapa) return;
+    M.mapa.closePopup();
+    var f = achar(M.sel); if(!f || f.lat == null || !f.n) return;
+    var g = gal(f.gid), L = window.L;
+    var h = '<figure class="mf-pola-f" style="--c:' + g.cor + '"><img src="' + f.src + '" alt="Foto ' + f.n + '" data-mf-tela="' + esc(chaveSel(f)) + '" title="Ver em tela cheia"><figcaption><b>Foto ' + f.n + '</b>' + (f.leg ? " – " + esc(f.leg) : "") + '</figcaption></figure>';
+    var abrir = function(){ if(!M.mapa) return; L.popup({ className:"mf-pola", closeButton:false, autoPan:false, offset:[0, -30], maxWidth:300, minWidth:240 }).setLatLng([f.lat, f.lon]).setContent(h).openOn(M.mapa); };
+    if(voar){
+      var z = Math.max(M.mapa.getZoom(), 17), dx = (areaLivre() - 40) / 2;
+      var alvo = M.mapa.unproject(M.mapa.project([f.lat, f.lon], z).subtract([dx, 110]), z);
+      M.mapa.once("moveend", abrir);
+      M.mapa.flyTo(alvo, z, { duration:window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 0.9 });
+    } else abrir();
+  }
+  function desenharCams(){
+    var box = M.ov.querySelector("[data-mf=cams]"); if(!box) return;
+    var item = function(k, t, sw, tem){ return tem ? '<label><input type="checkbox" data-mf-cam="' + k + '"' + (M.vis[k] ? " checked" : "") + '><i class="sw ' + sw + '"></i>' + t + '</label>' : ""; };
+    box.innerHTML = item("desap", "Área abrangida pelo projeto", "desap", (M.D.desap || []).length) + item("total", "Perímetro do imóvel", "total", (M.D.total || []).length)
+      + '<button type="button" data-mf-a="enquadrar" title="Enquadrar todas as fotos e o imóvel">⌖ Enquadrar</button>';
+  }
+
+  /* ---------------- seleção e ações ---------------- */
+  function selecionar(k, voar, doMapa){
+    M.sel = (M.sel === k && !doMapa) ? null : k;
+    Array.prototype.forEach.call(M.ov.querySelectorAll(".mf-ft"), function(b){ var on = b.dataset.k === M.sel; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+    Array.prototype.forEach.call(M.ov.querySelectorAll(".mf-c-tab tr[data-k]"), function(r){ r.classList.toggle("on", r.dataset.k === M.sel); });
+    Object.keys(M.pins).forEach(function(x){ var e = M.pins[x].getElement(); if(e) e.classList.toggle("on", x === M.sel); M.pins[x].setZIndexOffset(x === M.sel ? 1000 : 0); });
+    desenharInsp();
+    if(M.sel){
+      var b = M.ov.querySelector('.mf-ft[data-k="' + (window.CSS && CSS.escape ? CSS.escape(M.sel) : M.sel) + '"]');
+      if(b){ var det = b.closest("details"); if(det && !det.open){ det.open = true; M.mortoAberto = true; } b.scrollIntoView({ block:"nearest", behavior:"smooth" }); if(!doMapa) b.focus({ preventScroll:true }); }
+      polaroide(voar !== false);
+    } else if(M.mapa) M.mapa.closePopup();
+  }
+  function mover(f, dest, pos){
+    if(!f) return;
+    var ok = window.CAMPO_mesa.mover(f.gid, f.i, dest, pos);
+    if(!ok) return;
+    var g = gal(dest), alvo = null; M.D = window.CAMPO_mesa.dados();
+    // a mesma foto agora mora em dest: reencontra pela imagem
+    var nova = (M.D.galerias.filter(function(x){ return x.id === dest; })[0] || { fotos:[] }).fotos.filter(function(x){ return x.src === f.src; })[0];
+    if(nova) alvo = chaveSel(nova);
+    M.sel = alvo; recarregar();
+    if(alvo){ var b = M.ov.querySelector('.mf-ft[data-k="' + (window.CSS && CSS.escape ? CSS.escape(alvo) : alvo) + '"]'); if(b){ b.classList.add("chegou"); b.scrollIntoView({ block:"nearest" }); } }
+    if(g) polaroide(false);
+  }
+  function clique(ev){
+    var t = ev.target;
+    var a = t.closest("[data-mf-a]"), ft = t.closest(".mf-ft"), sug = t.closest("[data-mf-sug]"), mv = t.closest("[data-mf-mv]");
+    var tl = t.closest("[data-mf-tela]"), aba = t.closest("[data-mf-aba]"), trc = t.closest(".mf-c-tab tr[data-k]");
+    if(tl){ telaAbrir(tl.dataset.mfTela); return; }
+    if(aba){ M.aba = aba.dataset.mfAba; desenharAba(); desenharCoords(); return; }
+    if(t.closest(".mf-tela") && !a){ return; }
+    if(trc && !t.closest("input")){ selecionar(trc.dataset.k, true, true); return; }
+    if(a){
+      var f = achar(M.sel), act = a.dataset.mfA;
+      if(act === "fechar") return fechar();
+      if(act === "tela-x") return telaFechar();
+      if(act === "tela-ant") return telaPassar(-1);
+      if(act === "tela-prox") return telaPassar(1);
+      if(act === "reler"){ a.disabled = true; a.textContent = "Lendo…"; Promise.resolve(window.CAMPO_mesa.lerCoordenadas(true)).then(function(){ recarregar(); enquadrar(true); }); return; }
+      if(act === "desmarcar"){ M.sel = null; selecionar(null); return; }
+      if(act === "enquadrar") return enquadrar(true);
+      if(act === "ler"){ a.disabled = true; a.textContent = "Lendo…"; Promise.resolve(window.CAMPO_mesa.lerCoordenadas(false)).then(function(){ recarregar(); enquadrar(true); }); return; }
+      if((act === "antes" || act === "depois") && f){ var g = gal(f.gid), i = g.fotos.indexOf(f), j = i + (act === "antes" ? -1 : 1); if(j >= 0 && j < g.fotos.length) mover(f, f.gid, j); return; }
+    }
+    if(sug){ var f2 = achar(M.sel); if(f2){ window.CAMPO_mesa.legenda(f2.gid, f2.i, sug.dataset.mfSug); recarregar(); var inp = M.ov.querySelector("[data-mf-leg]"); if(inp){ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } } return; }
+    if(mv){ mover(achar(M.sel), mv.dataset.mfMv); return; }
+    if(ft && !M.arrastou){ selecionar(ft.dataset.k, true); }
+  }
+  var tLeg = 0;
+  function digitou(ev){
+    if(!ev.target.matches("[data-mf-leg]")) return;
+    var f = achar(M.sel); if(!f) return;
+    var v = ev.target.value;
+    window.CAMPO_mesa.legenda(f.gid, f.i, v); f.leg = v;
+    var b = M.ov.querySelector('.mf-ft[data-k="' + (window.CSS && CSS.escape ? CSS.escape(M.sel) : M.sel) + '"] .lg'); if(b) b.innerHTML = v ? esc(v) : "<em>sem legenda</em>";
+    clearTimeout(tLeg); tLeg = setTimeout(function(){ polaroide(false); }, 350);
+  }
+  function mudou(ev){
+    var t = ev.target;
+    if(t.matches(".mf-c-tab input")){ gravarCoord(t.closest("tr")); return; }
+    if(t.matches(".mf-t-xy input")){ gravarCoordTela(t.closest(".mf-t-xy")); return; }
+    if(t.matches("[data-mf-pdf]")){ window.CAMPO_mesa.pdf(t.dataset.mfPdf, t.checked); return; }
+    if(t.matches("[data-mf-cam]")){ var k = t.dataset.mfCam; M.vis[k] = t.checked; if(M.mapa && M.cam[k]){ if(t.checked) M.cam[k].addTo(M.mapa); else M.mapa.removeLayer(M.cam[k]); } return; }
+    if(t.matches("[data-mf-add]") && window.CAMPO_fotoAdd){
+      var gid = t.dataset.mfAdd, n0 = (gal(gid) || { fotos:[] }).fotos.length;
+      window.CAMPO_fotoAdd(t, gid);
+      var tent = 0, iv = setInterval(function(){ tent++; var d = window.CAMPO_mesa.dados(), g = d && d.galerias.filter(function(x){ return x.id === gid; })[0];
+        if((g && g.fotos.length > n0) || tent > 40){ clearInterval(iv); recarregar(); } }, 250);
+    }
+  }
+
+  /* ---------------- arrastar entre bandejas (com a posição de chegada) ---------------- */
+  function ligarArrasto(box){
+    var arr = null, marca = document.createElement("span"); marca.className = "mf-marca";
+    function posicao(grade, x, y){
+      var fs = Array.prototype.filter.call(grade.querySelectorAll(".mf-ft"), function(b){ return b.dataset.k !== (arr && arr.k); });
+      for(var i = 0; i < fs.length; i++){ var r = fs[i].getBoundingClientRect(); if(y < r.top + r.height / 2 && (y < r.top || x < r.left + r.width / 2)) return { i:i, el:fs[i] }; if(y < r.bottom && x < r.left + r.width / 2) return { i:i, el:fs[i] }; }
+      return { i:fs.length, el:null };
+    }
+    box.addEventListener("dragstart", function(ev){
+      var b = ev.target.closest && ev.target.closest(".mf-ft"); if(!b) return;
+      arr = { k:b.dataset.k }; M.arrastou = true; b.classList.add("arrastando");
+      try{ ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", "foto"); }catch(e){}
+    });
+    // a bandeja é redesenhada ao soltar: o dragend chega num elemento já fora da página, então o fim do arrasto é ouvido no documento
+    function fimArrasto(){ arr = null; marca.remove(); box.querySelectorAll(".arrastando,.alvo").forEach(function(e){ e.classList.remove("arrastando", "alvo"); }); setTimeout(function(){ M.arrastou = false; }, 0); }
+    box.addEventListener("dragend", fimArrasto);
+    document.addEventListener("dragend", fimArrasto, true);
+    box.addEventListener("pointerdown", function(){ if(!arr) M.arrastou = false; });
+    box.addEventListener("dragover", function(ev){
+      if(!arr) return;
+      var grade = ev.target.closest && (ev.target.closest(".mf-grade") || (ev.target.closest(".mf-bandeja") && ev.target.closest(".mf-bandeja").querySelector(".mf-grade")));
+      if(!grade) return;
+      ev.preventDefault();
+      box.querySelectorAll(".mf-bandeja.alvo").forEach(function(e){ e.classList.remove("alvo"); }); grade.closest(".mf-bandeja").classList.add("alvo");
+      var p = posicao(grade, ev.clientX, ev.clientY);
+      if(p.el) grade.insertBefore(marca, p.el); else grade.appendChild(marca);
+    });
+    box.addEventListener("drop", function(ev){
+      if(!arr) return;
+      var grade = ev.target.closest && (ev.target.closest(".mf-grade") || (ev.target.closest(".mf-bandeja") && ev.target.closest(".mf-bandeja").querySelector(".mf-grade")));
+      if(!grade) return;
+      ev.preventDefault();
+      var p = posicao(grade, ev.clientX, ev.clientY), f = achar(arr.k), dest = grade.dataset.gid;
+      fimArrasto();
+      if(f){
+        var pos = p.i;                                                          // posição contada sem a própria foto: igual ao índice depois de tirá-la
+        if(f.gid === dest && pos === gal(dest).fotos.indexOf(f)) return;
+        mover(f, dest, pos);
+      }
+    });
+  }
+
+  /* ---------------- na página: os tópicos 5 e 6 viram a entrada da mesa ---------------- */
+  function lancador(){
+    if(!ehCampoAtivo() || !window.CAMPO_mesa) return;
+    var main = $("campodoc_main"); if(!main) return;
+    var D = window.CAMPO_mesa.dados(); if(!D) return;
+    var host = $("mf_lanca");
+    if(!host || host.parentNode !== main){
+      host = document.createElement("section"); host.id = "mf_lanca"; host.className = "mf-lanca";
+      main.appendChild(host);
+    }
+    var ativas = [], morto = 0, nXY = 0;
+    D.galerias.forEach(function(g){ if(g.morto){ morto = g.fotos.length; return; } g.fotos.forEach(function(f){ ativas.push({ f:f, g:g }); if(f.lat != null) nXY++; }); });
+    var sig = ativas.map(function(a){ return a.g.id + a.f.n + (a.f.leg || "").length + a.f.src.length; }).join(",") + "|" + morto + "|" + nXY;
+    if(host._sig === sig) return; host._sig = sig;
+    var mosaico = ativas.slice(0, 9);
+    host.innerHTML = '<div class="mf-l-mos" aria-hidden="true">' + mosaico.map(function(a, i){ return '<span style="--c:' + a.g.cor + ';--i:' + i + '"><img src="' + a.f.src + '" alt="" loading="lazy"><b>' + a.f.n + '</b></span>'; }).join("")
+      + (ativas.length > 9 ? '<span class="mais">+' + (ativas.length - 9) + '</span>' : '') + '</div>'
+      + '<div class="mf-l-c"><h3>Fotografias e localização</h3>'
+      + '<p>' + ativas.length + ' fotos no relatório · ' + nXY + ' com alfinete no mapa · ' + morto + ' no arquivo morto</p>'
+      + '<div class="mf-l-chips">' + D.galerias.filter(function(g){ return !g.morto; }).map(function(g){ return '<span style="--c:' + g.cor + '"><i></i>' + esc(g.t) + ' <b>' + g.fotos.length + '</b></span>'; }).join("") + '</div>'
+      + '<div class="mf-l-bts"><button type="button" class="mf-l-abrir" onclick="MESAFOTOS_abrir(this)">Abrir a mesa de fotos</button></div></div>';
+  }
+  setInterval(lancador, 1200);
 })();
 </script>
 <!--APPVER:FIM-->
