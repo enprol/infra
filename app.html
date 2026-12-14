@@ -26204,6 +26204,9 @@ function AV_gerarDescSituacao(){
   var ESTILO_CAD  = { color:'#00e5ff', weight:2.6, opacity:1, fillColor:'#00e5ff', fillOpacity:.14 };      // área abrangida pelo projeto (KML da Técnica): azul, como sempre
   // perímetro TOTAL do imóvel (08/10/2026): contorno amarelo pontilhado, sem preenchimento, POR CIMA da área abrangida pelo projeto
   var ESTILO_AREA = { color:'#ffd400', weight:3, opacity:1, dashArray:'0.5 7', lineCap:'round', lineJoin:'round', fillColor:'#ffd400', fillOpacity:0 };
+  // 14/12/2026 (Fernando): no relatório gerencial e na Apresentação o perímetro total sai em preto, com sombra projetada (na tela do
+  // Mapa Geral continua o amarelo pontilhado). O fio claro por baixo é o que mantém o preto legível sobre a mata escura.
+  var ESTILO_PERIM = { color:'#000000', weight:3, opacity:1, dashArray:null, lineCap:'round', lineJoin:'round', fillColor:'#000000', fillOpacity:0 };
   // Rampa hipsométrica — as mesmas 13 cores da apresentação AMBEV (azul-arroxeado → azul → verde →
   // creme → marrom → cinza → branco), distribuídas de 0 a RAMPA_MAX metros (faixa típica da região).
   var RAMPA_MAX = 1200;
@@ -26222,6 +26225,7 @@ function AV_gerarDescSituacao(){
   var fixosLista = null, fixosErro = null;
   var ultimaAssinatura = null, timer = null, geracao = 0;
   var demLayer = null, contLayer = null, demOn = false, demOp = .6, demEstilo = 'alt', demCurvas = true;
+  var perimEscuro = false;                           // Apresentação aberta: perímetro total em preto (ESTILO_PERIM)
   var regCad = {};                                   // regCad[chave] = {layers:[...]} — para destacar o selecionado
   var selKey = null, hoverKey = null;
   var incraLayers = {}, visIncra = {}, incraOp = .5, incraAberto = false, incraErros = 0, _incraTmr = {};
@@ -26662,6 +26666,11 @@ function AV_gerarDescSituacao(){
       var o = { paddingTopLeft: op.tl || [60, 60], paddingBottomRight: op.br || [60, 60], maxZoom:15 };
       if(op.dur === 0) mapa.fitBounds(b, Object.assign(o, { animate:false })); else mapa.flyToBounds(b, Object.assign(o, { duration: op.dur || 2 }));
     },
+    // Apresentação (js/216): perímetro total em preto enquanto ela está aberta (a sombra é o CSS de .pgm-perim, css/216)
+    perimetroEscuro: function(on){
+      perimEscuro = !!on;
+      Object.keys(regCad).forEach(function(k){ var r = regCad[k]; if(r.area && r.area !== r.layers) r.area.forEach(function(l){ if(l.setStyle) l.setStyle(perimEscuro ? ESTILO_PERIM : ESTILO_AREA); }); });
+    },
     soltarSelecao: function(){ selKey = null; hoverKey = null; aplicarDestaque(); }
   };
   function camadaCadastro(g, it){
@@ -26685,8 +26694,8 @@ function AV_gerarDescSituacao(){
     // perímetro total do imóvel: amarelo pontilhado, sem preenchimento, não interfere no clique/destaque do contorno azul
     regCad[chave].area = soArea ? regCad[chave].layers : [];   // relatório gerencial (js/213): enquadrar no perímetro total
     if(!soArea && g.area){
-      g.area.poligonos.forEach(function(aneis){ var l = L.polygon(aneis, Object.assign({renderer:rCad, pane:'cadPane', interactive:false}, ESTILO_AREA)).addTo(grp); regCad[chave].area.push(l); });
-      g.area.linhas.forEach(function(l){ var p = L.polyline(l, Object.assign({renderer:rCad, pane:'cadPane', interactive:false}, ESTILO_AREA, {fill:false})).addTo(grp); regCad[chave].area.push(p); });
+      g.area.poligonos.forEach(function(aneis){ var l = L.polygon(aneis, Object.assign({renderer:rCad, pane:'cadPane', interactive:false, className:'pgm-perim'}, perimEscuro ? ESTILO_PERIM : ESTILO_AREA)).addTo(grp); regCad[chave].area.push(l); });
+      g.area.linhas.forEach(function(l){ var p = L.polyline(l, Object.assign({renderer:rCad, pane:'cadPane', interactive:false, className:'pgm-perim'}, perimEscuro ? ESTILO_PERIM : ESTILO_AREA, {fill:false})).addTo(grp); regCad[chave].area.push(p); });
     }
     return grp;
   }
@@ -27789,7 +27798,7 @@ function AV_gerarDescSituacao(){
   /* ---------- Relatório gerencial em PDF (js/213, 04/12/2026) ----------
      PG_mapaRetratos(alvos, opc) -> [{ desap, total } | null] — para cada cadastro, duas imagens (JPEG, dataURL) do PRÓPRIO
      Mapa Geral: imagem de fundo, Projeto revisado, faixa, eixo com estacas e SÓ o próprio cadastro (área desapropriada em
-     ciano, perímetro total em amarelo pontilhado) — os outros cadastros e as demais camadas da tela ficam de fora:
+     ciano, perímetro total em preto com sombra projetada) — os outros cadastros e as demais camadas da tela ficam de fora:
        desap = enquadrado na área abrangida pelo projeto (cadastro); total = enquadrado no perímetro total do imóvel.
      O mapa é enquadrado de verdade (fitBounds) e a imagem é composta das peças que o Leaflet desenhou: telhas da base
      (de novo, com CORS; a que não deixa fica de fora), canvas e SVG dos panes. No fim tudo volta como estava.
@@ -27826,7 +27835,28 @@ function AV_gerarDescSituacao(){
     });
   }
   function opacidade(el, ate){ var o = 1; for(var e = el; e && e !== ate; e = e.parentElement){ var v = parseFloat(getComputedStyle(e).opacity); if(isFinite(v)) o *= v; } return o; }
-  async function comporMapa(escala, panesOk){
+  // perímetro do retrato: "sombra" cai só para FORA do polígono (o imóvel parece destacado do terreno) e fica por baixo do projeto e dos
+  // rótulos de KM; "fio" = contorno claro logo abaixo da linha preta
+  function sombraPerimetro(ctx, escala, layers, parte){
+    var W = ctx.canvas.width / escala, H = ctx.canvas.height / escala;
+    var aneis = function(ll, out){ if(!ll || !ll.length) return out; if(ll[0] && ll[0].lat != null) out.push(ll); else ll.forEach(function(x){ aneis(x, out); }); return out; };
+    var tracar = function(a, fechar){ a.forEach(function(q, i){ var p = mapa.latLngToContainerPoint(q); if(i) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y); }); if(fechar) ctx.closePath(); };
+    (layers || []).forEach(function(l){
+      if(!l.getLatLngs) return;
+      var poli = l instanceof L.Polygon, as = aneis(l.getLatLngs(), []); if(!as.length) return;
+      if(parte === 'sombra'){
+        if(!poli) return;
+        ctx.save();
+        ctx.beginPath(); ctx.rect(-50, -50, W + 100, H + 100); as.forEach(function(a){ tracar(a, true); }); ctx.clip('evenodd');
+        ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = 9 * escala; ctx.shadowOffsetX = 7 * escala; ctx.shadowOffsetY = 8 * escala;
+        ctx.fillStyle = '#000'; ctx.beginPath(); as.forEach(function(a){ tracar(a, true); }); ctx.fill('evenodd'); ctx.fill('evenodd');
+        ctx.restore(); return;
+      }
+      ctx.save(); ctx.lineJoin = ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(255,255,255,.65)'; ctx.lineWidth = 5;
+      ctx.beginPath(); as.forEach(function(a){ tracar(a, poli); }); ctx.stroke(); ctx.restore();
+    });
+  }
+  async function comporMapa(escala, panesOk, sombra){
     var box = mapa.getContainer(), raiz = mapa.getPane('mapPane'), rb = box.getBoundingClientRect();
     var cv = document.createElement('canvas'); cv.width = Math.round(rb.width * escala); cv.height = Math.round(rb.height * escala);
     var ctx = cv.getContext('2d'); ctx.scale(escala, escala);
@@ -27838,6 +27868,7 @@ function AV_gerarDescSituacao(){
       var cs = getComputedStyle(e); return cs.display !== 'none' && cs.visibility !== 'hidden';
     }).map(function(e, i){ var p = e.closest('.leaflet-pane'), z = p ? parseInt(getComputedStyle(p).zIndex, 10) : 0; return { e:e, i:i, z: isFinite(z) ? z : 0 }; });
     pecas.sort(function(a, b){ return a.z - b.z || a.i - b.i; });
+    var feitaSombra = false;
     for(var k = 0; k < pecas.length; k++){
       var e = pecas[k].e, r = e.getBoundingClientRect(), x = r.left - rb.left, y = r.top - rb.top;
       if(r.width < 1 || r.height < 1 || x > rb.width || y > rb.height || x + r.width < 0 || y + r.height < 0) continue;
@@ -27846,7 +27877,9 @@ function AV_gerarDescSituacao(){
       else if(tag === 'canvas') im = e;
       else im = await imgSvg(e, r.width, r.height);
       if(!im) continue;
-      ctx.globalAlpha = opacidade(e, box);
+      if(sombra && pecas[k].z >= 300 && !feitaSombra){ sombraPerimetro(ctx, escala, sombra, 'sombra'); feitaSombra = true; }
+      if(sombra && e.closest('.leaflet-pane') === mapa.getPane('retratoPane')){ sombraPerimetro(ctx, escala, sombra, 'fio'); sombra = null; }
+      ctx.globalAlpha = opacidade(tag === 'img' ? e.parentElement : e, box);   // telha: sem o esmaecimento de entrada do Leaflet
       try{ ctx.drawImage(im, x, y, r.width, r.height); }catch(er){}
       ctx.globalAlpha = 1;
     }
@@ -27884,7 +27917,7 @@ function AV_gerarDescSituacao(){
     var box = $('pgmMapa'), cssAntes = box.style.cssText, vistaAntes = mapa.getBounds();
     // 04/12/2026 (Fernando): no mapa da ficha só a área desapropriada e o perímetro total DO cadastro, sobre a imagem de
     // fundo — nada de outros cadastros, CAR/SIGEF etc. O cadastro é redesenhado num pane próprio, com a
-    // simbologia padrão do Mapa Geral (ciano + amarelo pontilhado), e a composição só pega a base e esse pane.
+    // simbologia própria (ciano + perímetro preto, ESTILO_PERIM), e a composição só pega a base e esse pane.
     if(!mapa.getPane('retratoPane')){ var pr = mapa.createPane('retratoPane'); pr.style.zIndex = 430; pr.style.pointerEvents = 'none'; }
     var rRet = L.svg({ pane:'retratoPane', padding:.4 });
     // 04/12/2026 (Fernando, 2ª): o Projeto básico/revisado, a faixa de domínio, o eixo e as estacas continuam no mapa —
@@ -27922,8 +27955,8 @@ function AV_gerarDescSituacao(){
         var bTot = bT && bT.isValid() ? L.latLngBounds(bT.getSouthWest(), bT.getNorthEast()).extend(bD) : bD;
         var res = { cor: ESTILO_CAD.color };
         var soArea = rc.area === rc.layers, tmp = L.featureGroup().addTo(mapa);
-        rc.layers.forEach(function(l){ copia(l, soArea ? ESTILO_AREA : ESTILO_CAD, tmp); });
-        if(!soArea) (rc.area || []).forEach(function(l){ copia(l, ESTILO_AREA, tmp); });
+        rc.layers.forEach(function(l){ copia(l, soArea ? ESTILO_PERIM : ESTILO_CAD, tmp); });
+        if(!soArea) (rc.area || []).forEach(function(l){ copia(l, ESTILO_PERIM, tmp); });
         try{
           var vistas = [['desap', bD], ['total', bTot]];
           for(var v = 0; v < vistas.length; v++){
@@ -27931,7 +27964,7 @@ function AV_gerarDescSituacao(){
             // área desapropriada: enquadrada rente ao polígono (zoom fracionado, até 19); perímetro total: com folga
             var desapV = vistas[v][0] === 'desap';
             mapa.fitBounds(vistas[v][1], { padding: desapV ? [10, 10] : [26, 26], maxZoom: desapV ? 19 : 18, animate:false });            await _espera(300); await _tilesProntos(9000); await _espera(450);
-            res[vistas[v][0]] = await comporMapa(escala, panesOk);
+            res[vistas[v][0]] = await comporMapa(escala, panesOk, rc.area);
           }
         } finally { mapa.removeLayer(tmp); }
         out.push(res);
@@ -77370,8 +77403,11 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
      2. A4 paisagem: a visão "$ Valores" (as variáveis do cálculo só com filtro de SPS, como na tela; negrito = entrou no cálculo);
      3. A4 retrato, UMA POR CADASTRO: a "Ficha resumo do imóvel" (identidade da Ficha de Vistoria, tom sóbrio):
         mapa da área desapropriada | mapa do perímetro total (motor do Mapa Geral, js/108 PG_mapaRetratos: projeto, faixa,
-        eixo/estacas e só o próprio cadastro — área desapropriada e perímetro total —, sem outros cadastros), campos principais e quatro fotos: 1ª da entrevista (Ficha), acesso (Campo), duas de Benfeitorias (Campo) —
-        sem benfeitoria, imagens gerais do imóvel.
+        eixo/estacas e só o próprio cadastro — área desapropriada e perímetro total, em preto com sombra projetada), campos
+        principais (nome + CPF; informante só se for outra pessoa), avaliação da DESP 3 (valores, VTN/ha atual × laudo anterior,
+        variáveis do RGV), benfeitorias calculadas, textos de Aspectos Gerais e Terra nua e quatro fotos: 1ª da entrevista
+        (Ficha), acesso (Campo), duas de Benfeitorias (Campo) — sem benfeitoria, imagens gerais do imóvel.
+        Sempre UMA folha: corpo da letra e altura das fotos se ajustam (função ajustar; 14/12/2026).
    Moldura: motor DOCPDF (cores, tabela, logos, fonte). Exceção do manual, pedida pelo Fernando: margem mínima (7 mm) e
    rodapé só com a régua, a data e o nº da página (sem os endereços) — ver MANUAL-PADRAO-DE-DOCUMENTO §0. */
 (function(){
@@ -77569,102 +77605,336 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
   // 07/12/2026: a Apresentação do Mapa Geral (js/216) usa as mesmas fotos e o mesmo cadastro da ficha resumo
   window.RGER_lerCadastro = lerCadastro;
   window.RGER_fotosDo = fotosDo;
-  function rotulo(pdf, D, x, y, a){
-    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(6.3); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]);
+  /* ---------- avaliação da DESP 3 (pura) ----------
+     14/12/2026 (Fernando): o que o relatório e a Apresentação (js/216) mostram da DESP 3, lido do cadastro salvo.
+     Valores e variáveis = os mesmos campos da linha do Painel ($ Valores): nada é recalculado aqui. As variáveis mudam com o
+     RGV do SPS: RGV-1 = área, N.A. e Influência Vila; RGV-2 = área, PIB per capita, N.A. e Influência da Sede.
+     VTN/ha do laudo anterior = DESP 1 › Assistência Social › Nº Origem (fb_orig_preco), como na tela da Terra nua (js/214). */
+  function numBr(v){
+    if(typeof v === "number") return isFinite(v) ? v : null;
+    var t = String(v == null ? "" : v).replace(/R\$|\s|ha$/gi, ""); if(!t) return null;
+    if(t.indexOf(",") >= 0) t = t.replace(/\./g, "").replace(",", ".");
+    var n = Number(t); return isFinite(n) ? n : null;
+  }
+  function chaveNome(v){ return String(v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
+  function digitos(v){ return String(v || "").replace(/\D/g, ""); }
+  // proprietário, possuidor e informante; o informante só volta se for OUTRA pessoa (nome e CPF diferentes dos dois)
+  function pessoasDo(it, c){
+    var dono = { nome: String(it.proprietario || c.fb_nome || "").trim(), cpf: String(it.proprietario_cpf || c.fb_cpf || "").trim() };
+    var poss = { nome: String(it.posseiro || "").trim(), cpf: String(it.posseiro_cpf || "").trim() };
+    if(!poss.nome && /^\s*1/.test(String(c.fb_ocup_e_prop || ""))) poss.nome = "O próprio proprietário";
+    var inf = { nome: String(c.fb_inf_nome || "").trim(), cpf: String(c.fb_ocup_cpf || "").trim() };
+    var igual = function(p){ return (chaveNome(inf.nome) !== "" && chaveNome(inf.nome) === chaveNome(p.nome)) || (digitos(inf.cpf) !== "" && digitos(inf.cpf) === digitos(p.cpf)); };
+    return { dono: dono, poss: poss, inf: !inf.nome || igual(dono) || igual(poss) ? null : inf };
+  }
+  function benfCalculadas(p){
+    var b = (p && p.avBenf) || {}, out = [];
+    var G = [["121", 1], ["122", 1], ["123", 1], ["124", 1], ["131", 0], ["132", 0]];
+    if(!b["131"] && !b["132"]) G.push(["13", 0]);      // cadastro anterior à divisão 13.1 / 13.2
+    G.forEach(function(g){
+      (b[g[0]] || []).forEach(function(l){
+        var nome = String((l && l.disc) || "").split(/\r?\n/)[0].trim(); if(!nome) return;
+        nome = nome.replace(/^(.{6,60}?) \1(?= |$)/i, "$1");      // "Cerca de madeira cerca de madeira de lei…" (catálogo) → uma vez só
+        out.push({ rep: !!g[1], nome: nome, qtd: String(l.qtd || "").trim(), unid: String(l.unid || "").trim().toLowerCase().replace(/\.$/, "").replace(/^m2$/, "m²"),
+                   total: numBr(l.total), fora: !!(l.sg && l.sg.excluir) });
+      });
+    });
+    return out;
+  }
+  function avaliacaoDo(it, p, rgvLote){
+    var c = (p && p.campos) || {}, n = function(v){ return v == null || v === "" || !isFinite(v) ? null : Number(v); };
+    var calc = it.valor_terra_nua != null, r2 = calc ? !!it.rgv : (!!it.rgv || rgvLote === "FTN-RGV2");
+    var am = r2 ? {} : ((p && p.avAmostra) || {});
+    var br = n(it.valor_benf_reprodutiva), bn = n(it.valor_benf_nao_reprodutiva);
+    var o = { rgv: r2 ? "RGV-2" : "RGV-1", vtn: n(it.calc_vtn_ha), tn: n(it.valor_terra_nua), br: br, bn: bn,
+              bt: br == null && bn == null ? null : Math.round(((br || 0) + (bn || 0)) * 100) / 100, total: n(it.valor_total),
+              areaDesap: it.calc_area_desap ? numBr(it.area_desapropriada) : null, ant: null, dif: null, laudoAnt: String(it.laudo_origem || "").trim() };
+    var a = numBr(c.fb_orig_preco); if(a != null && a > 0) o.ant = a;
+    if(o.ant != null && o.vtn != null && o.vtn > 0) o.dif = (o.vtn / o.ant - 1) * 100;
+    var v = [{ k: "Área", v: calc ? String(am.area || c.av_mem_area || "").trim() : "", u: "ha", nota: ({ total: "registrada", ocupada: "ocupada", desap: "desapropriada" })[it.calc_area] || "" }];
+    if(r2) v.push({ k: "PIB per capita", v: calc ? String(it.calc_pib || "") : "", u: "R$" });
+    v.push({ k: "Nota agronômica", v: calc ? String(it.calc_na || "") : "" });
+    var inf = calc && it.calc_vila != null ? String(it.calc_vila).trim() : "";
+    v.push({ k: r2 ? "Influência da Sede" : "Influência Vila", v: inf, nota: inf === "2" ? (r2 ? "no raio" : "até 1 km") : inf === "1" ? "fora do raio" : "" });
+    o.vars = v;
+    o.benf = benfCalculadas(p);
+    var t = function(id){ return String(c[id] || "").replace(/\s*\r?\n\s*/g, " ").trim(); };
+    var dv = t("av_sg_vist_data");
+    o.textos = [
+      { g: "Aspectos gerais", t: "Objetivo e finalidade", x: t("av_sg_objetivo") },
+      { g: "Aspectos gerais", t: "Pressupostos, ressalvas e fatores limitantes", x: t("av_sg_pressupostos") },
+      { g: "Aspectos gerais", t: "Vistoria do imóvel avaliando" + (dv ? " (" + dv + ")" : ""), x: t("av_sg_vist_obs") },
+      { g: "Terra nua", t: "Terra nua: informações complementares (10.1)", x: t("av_sg_tn_info1") },
+      { g: "Terra nua", t: "Terra nua: informações complementares (10.3)", x: t("av_sg_tn_info3") }
+    ];
+    o.vazia = !(o.total > 0) && o.vtn == null && !o.benf.length && !o.textos.some(function(q){ return q.x; });
+    return o;
+  }
+  /* ---------- fim da avaliação ---------- */
+  window.RGER_avaliacao = avaliacaoDo;
+  window.RGER_pessoas = pessoasDo;
+
+  var COR_TN = [0,102,162], COR_BR = [62,125,84], COR_BN = [201,138,38], NEVE = [238,243,248];
+  function cor(pdf, c){ pdf.setTextColor(c[0], c[1], c[2]); }
+  function rotulo(pdf, D, x, y, a, tam){
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(tam || 6); cor(pdf, MUDO);
     pdf.text(a.toUpperCase(), x, y);
   }
-  // célula de campo: rótulo + valor; valor longo quebra em até 2 linhas (fonte menor). Devolve nada: altura fixa h.
+  // texto numa linha só, reduzindo o corpo até caber na largura (mínimo 70%)
+  function justo(pdf, t, x, y, w, tam, op){
+    pdf.setFontSize(tam); var l = pdf.getTextWidth(t), k = l > w ? Math.max(.7, w / l) : 1;
+    pdf.setFontSize(tam * k); if(l * k > w + .2) t = pdf.splitTextToSize(t, w - 1.5)[0] + "…";
+    pdf.text(t, x, y, op);
+  }
+  // célula de campo: rótulo + valor; valor longo quebra em até 2 linhas (corpo menor). op.cpf: CPF na ponta direita da mesma célula
   function celula(pdf, D, x, y, w, h, a, valor, op){
     op = op || {};
     if(op.fundo){ pdf.setFillColor(op.fundo[0], op.fundo[1], op.fundo[2]); pdf.rect(x, y, w, h, "F"); }
-    pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.25); pdf.rect(x, y, w, h);
-    rotulo(pdf, D, x + 2, y + 3.4, a);
-    var c = op.cor || INK, t = txt(valor), tam = op.tam || 9.5;
-    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(tam); pdf.setTextColor(c[0], c[1], c[2]);
-    var ls = pdf.splitTextToSize(t, w - 4);
-    if(ls.length > 1){ tam = 7.8; pdf.setFontSize(tam); ls = pdf.splitTextToSize(t, w - 4).slice(0, 2); pdf.text(ls, x + 2, y + 6.9, {lineHeightFactor:1.15}); }
-    else pdf.text(ls[0] || "", x + 2, y + 4 + tam * .42);
+    pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.2); pdf.rect(x, y, w, h);
+    rotulo(pdf, D, x + 1.8, y + 2.9, a);
+    var t = txt(valor), tam = op.tam || 8.6, wt = w - 3.6;
+    if(op.cpf !== undefined){
+      var wc = 29; wt = w - wc - 4.6;
+      pdf.line(x + w - wc, y + 1.4, x + w - wc, y + h - 1.4);
+      rotulo(pdf, D, x + w - wc + 1.8, y + 2.9, "CPF / CNPJ");
+      pdf.setFont(D.fonte, "bold"); cor(pdf, INK); justo(pdf, txt(op.cpf), x + w - wc + 1.8, y + h - 1.9, wc - 3, 8.2);
+    }
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(tam); cor(pdf, INK);
+    var ls = pdf.splitTextToSize(t, wt);
+    if(ls.length > 1){ pdf.setFontSize(6.4); ls = pdf.splitTextToSize(t, wt).slice(0, 2); pdf.text(ls, x + 1.8, y + h - (ls.length > 1 ? 3.5 : 1.9), { lineHeightFactor:1.1 }); }
+    else pdf.text(ls[0] || "", x + 1.8, y + h - 1.9);
   }
   function haCampo(f, v){ var n = f.ha(v); return n == null ? txt(v) : haTxt(f, v) + " ha"; }
+  // título de bloco: etiqueta marinho + régua até a margem, com uma observação opcional à direita
+  function bloco(pdf, D, x, y, w, t, obs){
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(7); cor(pdf, MARINHO); pdf.text(t.toUpperCase(), x, y + 2.4);
+    var l = pdf.getTextWidth(t.toUpperCase()), wo = 0;
+    if(obs){ pdf.setFont(D.fonte, "normal"); pdf.setFontSize(6); cor(pdf, MUDO); wo = pdf.getTextWidth(obs) + 1.6; pdf.text(obs, x + w, y + 2.3, { align:"right" }); }
+    pdf.setDrawColor(MARINHO[0], MARINHO[1], MARINHO[2]); pdf.setLineWidth(.25); pdf.line(x + l + 1.8, y + 1.5, x + w - wo, y + 1.5);
+    return y + 4;
+  }
+  window.RGER_numBr = numBr;
+  function moeda(v){ return v == null ? "—" : "R$ " + rs(v); }
+  function pct(v){ return (v >= 0 ? "+" : "-") + Math.abs(v).toLocaleString("pt-BR", { maximumFractionDigits:1, minimumFractionDigits:1 }) + "%"; }
+
+  // painel 1: total de desapropriação, barra de composição e as quatro parcelas
+  function painelValores(pdf, D, x, y, w, h, A){
+    pdf.setFillColor(NEVE[0], NEVE[1], NEVE[2]); pdf.rect(x, y, w, h, "F");
+    pdf.setFillColor(MARINHO[0], MARINHO[1], MARINHO[2]); pdf.rect(x, y, 1, h, "F");
+    var x0 = x + 3.4, wi = w - 5.6;
+    rotulo(pdf, D, x0, y + 3.6, "Total de desapropriação");
+    pdf.setFont(D.fonte, "bold"); cor(pdf, MARINHO); pdf.setFontSize(17); pdf.text(moeda(A.total), x0, y + 10.4);
+    if(A.areaDesap != null && A.vtn != null){
+      pdf.setFont(D.fonte, "normal"); pdf.setFontSize(6.2); cor(pdf, MUDO);
+      pdf.text("Terra nua = área desapropriada × VTN/ha", x0 + wi, y + 6.8, { align:"right" });
+      pdf.setFont(D.fonte, "bold"); pdf.setFontSize(6.6); cor(pdf, INK);
+      pdf.text(A.areaDesap.toLocaleString("pt-BR", { minimumFractionDigits:4, maximumFractionDigits:4 }) + " ha × R$ " + rs(A.vtn), x0 + wi, y + 10.2, { align:"right" });
+    }
+    var P = [[A.tn, COR_TN], [A.br, COR_BR], [A.bn, COR_BN]], soma = P.reduce(function(s, q){ return s + (q[0] || 0); }, 0), xb = x0, yb = y + 13;
+    pdf.setFillColor(214, 222, 231); pdf.rect(x0, yb, wi, 2.8, "F");
+    if(soma > 0) P.forEach(function(q){ if(!(q[0] > 0)) return; var l = wi * q[0] / soma; pdf.setFillColor(q[1][0], q[1][1], q[1][2]); pdf.rect(xb, yb, l, 2.8, "F"); xb += l; });
+    var wc = wi / 4;
+    [["Terra nua", A.tn, COR_TN], ["Benf. reprodutivas", A.br, COR_BR], ["Benf. não reprodut.", A.bn, COR_BN], ["Benf. total", A.bt, null]].forEach(function(q, i){
+      var xc = x0 + i * wc;
+      if(q[2]){ pdf.setFillColor(q[2][0], q[2][1], q[2][2]); pdf.rect(xc, yb + 5.2, 1.7, 1.7, "F"); }
+      else { pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.3); pdf.line(xc - 1.2, yb + 5, xc - 1.2, yb + 11.4); }
+      rotulo(pdf, D, xc + (q[2] ? 2.4 : 0), yb + 6.7, q[0], 5);
+      pdf.setFont(D.fonte, "bold"); cor(pdf, INK); justo(pdf, moeda(q[1]), xc, yb + 10.8, wc - 2, 8.4);
+    });
+  }
+  // painel 2: VTN/ha atual × laudo anterior e as variáveis que entraram no cálculo (mudam com o RGV do SPS)
+  function painelVtn(pdf, D, x, y, w, h, A){
+    pdf.setFillColor(NEVE[0], NEVE[1], NEVE[2]); pdf.rect(x, y, w, h, "F");
+    pdf.setFillColor(COR_TN[0], COR_TN[1], COR_TN[2]); pdf.rect(x, y, 1, h, "F");
+    var x0 = x + 3.4, wi = w - 5.6, xm = x0 + 37, wb = wi - 37;
+    rotulo(pdf, D, x0, y + 3.6, "VTN/ha");
+    pdf.setFont(D.fonte, "bold"); cor(pdf, COR_TN); justo(pdf, moeda(A.vtn), x0, y + 10.4, 35, 15);
+    rotulo(pdf, D, xm, y + 3.6, "VTN/ha do laudo anterior" + (A.laudoAnt ? " nº " + A.laudoAnt : ""));
+    if(A.ant != null){
+      var mx = Math.max(A.ant, A.vtn || 0), larg = wb - 21;
+      [[A.ant, [150,162,175]], [A.vtn, COR_TN]].forEach(function(q, i){
+        if(q[0] == null) return; var yy = y + 5.4 + i * 2.9;
+        pdf.setFillColor(q[1][0], q[1][1], q[1][2]); pdf.rect(xm, yy, Math.max(.6, larg * q[0] / mx), 1.9, "F");
+        pdf.setFont(D.fonte, "bold"); pdf.setFontSize(i ? 6.2 : 7.6); cor(pdf, i ? COR_TN : INK);
+        pdf.text(i ? (A.dif == null ? "" : pct(A.dif) + " no atual") : "R$ " + rs(q[0]), x0 + wi, yy + 1.7, { align:"right" });
+      });
+    } else { pdf.setFont(D.fonte, "italic"); pdf.setFontSize(6.8); cor(pdf, MUDO); pdf.text("não informado no cadastro (Nº Origem)", xm, y + 8.6); }
+    pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.3); pdf.line(x0, y + 12.8, x0 + wi, y + 12.8);
+    rotulo(pdf, D, x0, y + 15.8, "Variáveis consideradas · " + A.rgv, 5.6);
+    var wv = wi / A.vars.length;
+    A.vars.forEach(function(q, i){
+      var xc = x0 + i * wv, tem = !!q.v, val = !tem ? "—" : q.u === "R$" ? "R$ " + q.v : q.v + (q.u ? " " + q.u : "");
+      if(i){ pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.line(xc - 1.4, y + 17.2, xc - 1.4, y + h - 1.2); }
+      pdf.setFont(D.fonte, "normal"); cor(pdf, MUDO); justo(pdf, q.k, xc, y + 19, wv - 2, 6);
+      pdf.setFont(D.fonte, "bold"); cor(pdf, INK); justo(pdf, val, xc, y + 22.4, wv - 2.4, 8.4);
+      if(q.nota && tem){ pdf.setFont(D.fonte, "normal"); pdf.setFontSize(5.6); cor(pdf, MUDO); pdf.text(q.nota, xc, y + 24.8); }
+    });
+  }
+
+  // reparte os itens ({h}) em duas colunas o mais parelhas possível, na ordem; bom(i) diz se pode cortar antes do item i
+  function repartir(itens, bom){
+    var tot = itens.reduce(function(s, i){ return s + i.h; }, 0), ac = 0, melhor = itens.length, alt = tot;
+    for(var i = 0; i <= itens.length; i++){
+      var m = Math.max(ac, tot - ac);
+      if(m < alt - .01 && (!bom || bom(i))){ alt = m; melhor = i; }
+      if(i < itens.length) ac += itens[i].h;
+    }
+    return { cols: [itens.slice(0, melhor), itens.slice(melhor)], h: alt };
+  }
+  // benfeitorias em duas colunas; devolve { h, desenhar(y) }
+  function medirBenf(pdf, D, A, fs, wc){
+    var lh = fs * .41, wv = 18, wq = 15;
+    if(!A.benf.length) return { h: 3.4, desenhar: function(y){ pdf.setFont(D.fonte, "italic"); pdf.setFontSize(7); cor(pdf, MUDO); pdf.text("Nenhuma benfeitoria calculada na DESP 3.", M, y + 2.2); } };
+    pdf.setFont(D.fonte, "normal"); pdf.setFontSize(fs);
+    var r = repartir(A.benf.map(function(b){ var ls = pdf.splitTextToSize(b.nome, wc - wv - wq - 3.4); return { b: b, ls: ls, h: ls.length * lh + .9 }; }));
+    return { h: r.h, desenhar: function(y0){
+      r.cols.forEach(function(c, k){
+        var x = M + k * (wc + 4), y = y0;
+        c.forEach(function(q){
+          var r1 = q.b.rep ? COR_BR : COR_BN, yb = y + lh * .78;
+          pdf.setFillColor(r1[0], r1[1], r1[2]); pdf.rect(x, yb - 1.5, 1.5, 1.5, "F");
+          pdf.setFont(D.fonte, "normal"); pdf.setFontSize(fs); cor(pdf, TXT);
+          q.ls.forEach(function(l, j){ pdf.text(l, x + 2.6, yb + j * lh); });
+          cor(pdf, MUDO); justo(pdf, [q.b.qtd, q.b.unid].filter(Boolean).join(" "), x + wc - wv, yb, wq - 1, fs, { align:"right" });
+          pdf.setFont(D.fonte, "bold"); cor(pdf, q.b.fora ? MUDO : INK); pdf.setFontSize(fs);
+          pdf.text(q.b.fora ? "não soma" : q.b.total == null ? "—" : rs(q.b.total), x + wc, yb, { align:"right" });
+          y += q.h; pdf.setDrawColor(226, 231, 237); pdf.setLineWidth(.15); pdf.line(x, y - .35, x + wc, y - .35);
+        });
+      });
+    } };
+  }
+  // textos da DESP 3 correndo em duas colunas; título nunca fica sozinho no pé da coluna
+  function medirTextos(pdf, D, textos, fs, wc){
+    var lh = fs * .405, L = [];
+    textos.forEach(function(q){
+      L.push({ tit: q.t, vazio: !q.x, h: lh + (q.x ? .2 : .9) });
+      if(!q.x) return;
+      pdf.setFont(D.fonte, "normal"); pdf.setFontSize(fs);
+      var ls = pdf.splitTextToSize(q.x, wc); ls.forEach(function(l, j){ var u = j === ls.length - 1; L.push({ l: l, h: lh + (u ? .9 : 0) }); });
+    });
+    var r = repartir(L, function(i){ return !(i > 0 && L[i - 1].tit && !L[i - 1].vazio); });
+    return { h: r.h, desenhar: function(y0){
+      r.cols.forEach(function(c, k){
+        var x = M + k * (wc + 4), y = y0;
+        c.forEach(function(q){
+          var yb = y + lh * .8;
+          if(q.tit){
+            pdf.setFont(D.fonte, "bold"); pdf.setFontSize(fs); cor(pdf, MARINHO); pdf.text(q.tit, x, yb);
+            if(q.vazio){ var l = pdf.getTextWidth(q.tit); pdf.setFont(D.fonte, "italic"); cor(pdf, MUDO); pdf.text("não preenchido", x + l + 1.6, yb); }
+          } else { pdf.setFont(D.fonte, "normal"); pdf.setFontSize(fs); cor(pdf, TXT); pdf.text(q.l, x, yb); }
+          y += q.h;
+        });
+      });
+    } };
+  }
+  /* Tudo numa folha: a altura que sobra entre os dados e o rodapé é dividida entre benfeitorias, textos e fotos. Procura o maior
+     corpo de letra que ainda deixa fotos de bom tamanho; aperta um, depois o outro. Só quando nem no mínimo cabe (texto antigo,
+     muito acima do limite do SGPD) o texto mais longo é cortado, com o aviso na folha e no fim da geração. */
+  function ajustar(pdf, D, A, livre, wc, cod){
+    var fixo = 4 + 1.6 + 4 + 1.4 + 4 + 4.4, etapas = [[8, 7.4, 46], [7.2, 6.4, 36], [7.2, 5.8, 28], [6.4, 5, 21]], textos = A.textos.map(function(q){ return { t:q.t, x:q.x }; });
+    var tentar = function(fs, min){
+      var b = medirBenf(pdf, D, A, fs, wc), t = medirTextos(pdf, D, textos, fs, wc), sobra = livre - fixo - b.h - t.h;
+      return sobra >= min ? { b: b, t: t, foto: sobra } : null;
+    };
+    for(var e = 0; e < etapas.length; e++) for(var fs = etapas[e][0]; fs >= etapas[e][1] - .001; fs -= .2){ var r = tentar(fs, etapas[e][2]); if(r) return r; }
+    var AV = " … (continua na DESP 3)", cortados = {};
+    for(var n = 0; n < 400; n++){
+      var m = textos.reduce(function(a, b){ return b.x.length > a.x.length ? b : a; });
+      if(m.x.length < 200) break;
+      m.x = (m.x.slice(-AV.length) === AV ? m.x.slice(0, -AV.length) : m.x).slice(0, -80).replace(/\s+\S*$/, "") + AV; cortados[m.t] = 1;
+      var z = tentar(5, 21);
+      if(z){ D.avisos.push("CTD " + cod + ": texto longo demais para uma folha, cortado com \"continua na DESP 3\" (" + Object.keys(cortados).join("; ") + ")."); return z; }
+    }
+    D.avisos.push("CTD " + cod + ": benfeitorias demais para caber com fotos; a ficha saiu sem o registro fotográfico.");
+    return { b: medirBenf(pdf, D, A, 5, wc), t: medirTextos(pdf, D, textos, 5, wc), foto: 0 };
+  }
+
   async function paginaFicha(D, it, mapas, idx){
     var pdf = D.pdf, f = D.R.fmt, W = 210, cw = W - 2 * M;
     var p = {}; try{ p = await lerCadastro(it); }catch(e){ D.avisos.push(f.ctd(it.ctd) + ": não li o cadastro (" + (e.message || e) + ")"); }
-    var c = p.campos || {};
+    var c = p.campos || {}, A = avaliacaoDo(it, p, f.rgv(it.lote)), G = pessoasDo(it, c);
+    if(A.laudoAnt) A.laudoAnt = f.laudo(A.laudoAnt);
     pdf.addPage("a4", "portrait");
     var cod = f.ctd(it.ctd), sps = "SPS-" + String(f.lote(it.lote)).padStart(2, "0");
     cabecalho(D, "FICHA RESUMO DO IMÓVEL: INFRA S.A. CTD-" + cod + (it.sei ? " (SEI nº " + it.sei + ")" : ""));
     // faixa de identificação
-    var y = 18.5, wR = 40, wB = cw - wR - 3, hB = 16;
+    var y = 17.6, wR = 34, wB = cw - wR - 2, hB = 11;
     pdf.setFillColor(MARINHO[0], MARINHO[1], MARINHO[2]); pdf.rect(M, y, wB, hB, "F");
-    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(15); pdf.setTextColor(255, 255, 255); pdf.text("FICHA RESUMO DO IMÓVEL", M + 4, y + 7.6);
-    pdf.setFont(D.fonte, "normal"); pdf.setFontSize(7.6); pdf.setTextColor(197, 208, 220);
-    pdf.text(pdf.splitTextToSize([sps, it.sei ? "Processo SEI nº " + it.sei : "", it.laudo_origem ? "Laudo " + f.laudo(it.laudo_origem) : ""].filter(Boolean).join("  ·  "), wB - 8)[0], M + 4, y + 12.6);
-    var xr = M + wB + 3;
-    pdf.setDrawColor(MARINHO[0], MARINHO[1], MARINHO[2]); pdf.setLineWidth(.5); pdf.rect(xr, y, wR, hB);
-    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(6.3); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]); pdf.text("CADASTRO", xr + wR / 2, y + 4.4, {align:"center"});
-    pdf.setFontSize(cod.length > 6 ? 14 : 17); pdf.setTextColor(MARINHO[0], MARINHO[1], MARINHO[2]); pdf.text("CTD " + cod, xr + wR / 2, y + 11.8, {align:"center"});
-    // mapas
-    y += hB + 3;
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(12.5); pdf.setTextColor(255, 255, 255); pdf.text("FICHA RESUMO DO IMÓVEL", M + 3.4, y + 5.4);
+    pdf.setFont(D.fonte, "normal"); pdf.setFontSize(7); pdf.setTextColor(197, 208, 220);
+    pdf.text(pdf.splitTextToSize([sps, it.sei ? "Processo SEI nº " + it.sei : "", it.laudo_origem ? "Laudo " + f.laudo(it.laudo_origem) : ""].filter(Boolean).join("  ·  "), wB - 8)[0], M + 3.4, y + 9);
+    var xr = M + wB + 2;
+    pdf.setDrawColor(MARINHO[0], MARINHO[1], MARINHO[2]); pdf.setLineWidth(.4); pdf.rect(xr, y, wR, hB);
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(5.6); cor(pdf, MUDO); pdf.text("CADASTRO", xr + wR / 2, y + 3.2, {align:"center"});
+    pdf.setFontSize(cod.length > 6 ? 12 : 14.5); cor(pdf, MARINHO); pdf.text("CTD " + cod, xr + wR / 2, y + 8.6, {align:"center"});
+    // mapas (tamanho mantido, a pedido)
+    y += hB + 1.6;
     var wm = (cw - 4) / 2, hm = wm / 1.5;
     [["Área desapropriada (abrangida pelo projeto)", mapas && mapas.desap], ["Perímetro total do imóvel", mapas && mapas.total]].forEach(function(m, i){
       var x = M + i * (wm + 4);
-      rotulo(pdf, D, x, y + 2.6, m[0]);
-      if(m[1]) try{ pdf.addImage(m[1], "JPEG", x, y + 4, wm, hm, "map" + idx + "_" + i, "FAST"); }catch(e){}
-      else { pdf.setFillColor(231, 237, 244); pdf.rect(x, y + 4, wm, hm, "F"); pdf.setFont(D.fonte, "italic"); pdf.setFontSize(8); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]); pdf.text("Cadastro sem KML: mapa não disponível.", x + wm / 2, y + 4 + hm / 2, {align:"center"}); }
-      pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.25); pdf.rect(x, y + 4, wm, hm);
+      rotulo(pdf, D, x, y + 2.2, m[0]);
+      if(m[1]) try{ pdf.addImage(m[1], "JPEG", x, y + 3.2, wm, hm, "map" + idx + "_" + i, "FAST"); }catch(e){}
+      else { pdf.setFillColor(231, 237, 244); pdf.rect(x, y + 3.2, wm, hm, "F"); pdf.setFont(D.fonte, "italic"); pdf.setFontSize(8); cor(pdf, MUDO); pdf.text("Cadastro sem KML: mapa não disponível.", x + wm / 2, y + 3.2 + hm / 2, {align:"center"}); }
+      pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.25); pdf.rect(x, y + 3.2, wm, hm);
     });
-    y += 4 + hm + 3.4;
-    // legenda (mesma simbologia do Mapa Geral)
-    var lx = M; pdf.setFont(D.fonte, "normal"); pdf.setFontSize(6.8); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]);
-    var leg = function(desenho, t){ desenho(lx, y); pdf.text(t, lx + 7, y + .9); lx += 9 + pdf.getTextWidth(t) + 4; };
+    y += 3.2 + hm + 2.6;
+    // legenda (simbologia dos retratos: js/108 ESTILO_PERIM)
+    var lx = M; pdf.setFont(D.fonte, "normal"); pdf.setFontSize(6.4); cor(pdf, MUDO);
+    var leg = function(desenho, t){ desenho(lx, y); pdf.text(t, lx + 6.8, y + .8); lx += 8.6 + pdf.getTextWidth(t) + 3.6; };
     var cc = /^#?([0-9a-f]{6})$/i.exec((mapas && mapas.cor) || "#00e5ff"), cr = cc ? [0, 2, 4].map(function(k){ return parseInt(cc[1].substr(k, 2), 16); }) : [0, 229, 255];
-    leg(function(x, yy){ pdf.setFillColor(Math.round(cr[0] * .3 + 178), Math.round(cr[1] * .3 + 178), Math.round(cr[2] * .3 + 178)); pdf.setDrawColor(cr[0], cr[1], cr[2]); pdf.setLineWidth(.6); pdf.rect(x, yy - 1.4, 5, 2.8, "FD"); }, "Área desapropriada");
-    leg(function(x, yy){ pdf.setDrawColor(255, 212, 0); pdf.setLineWidth(.8); pdf.setLineDashPattern([.4, 1], 0); pdf.line(x, yy, x + 5, yy); pdf.setLineDashPattern([], 0); }, "Perímetro total do imóvel");
-    leg(function(x, yy){ pdf.setFillColor(255, 140, 26); pdf.rect(x, yy - 1.4, 1.7, 2.8, "F"); pdf.setFillColor(224, 85, 155); pdf.rect(x + 1.7, yy - 1.4, 1.6, 2.8, "F"); pdf.setFillColor(139, 90, 43); pdf.rect(x + 3.3, yy - 1.4, 1.7, 2.8, "F"); }, "Projeto revisado");
+    leg(function(x, yy){ pdf.setFillColor(Math.round(cr[0] * .3 + 178), Math.round(cr[1] * .3 + 178), Math.round(cr[2] * .3 + 178)); pdf.setDrawColor(cr[0], cr[1], cr[2]); pdf.setLineWidth(.6); pdf.rect(x, yy - 1.2, 5, 2.4, "FD"); }, "Área desapropriada");
+    leg(function(x, yy){ pdf.setDrawColor(170, 177, 185); pdf.setLineWidth(.8); pdf.line(x + .6, yy + .7, x + 5.6, yy + .7); pdf.setDrawColor(0, 0, 0); pdf.setLineWidth(.7); pdf.line(x, yy - .1, x + 5, yy - .1); }, "Perímetro total do imóvel");
+    leg(function(x, yy){ pdf.setFillColor(255, 140, 26); pdf.rect(x, yy - 1.2, 1.7, 2.4, "F"); pdf.setFillColor(224, 85, 155); pdf.rect(x + 1.7, yy - 1.2, 1.6, 2.4, "F"); pdf.setFillColor(139, 90, 43); pdf.rect(x + 3.3, yy - 1.2, 1.7, 2.4, "F"); }, "Projeto revisado");
     leg(function(x, yy){ pdf.setDrawColor(255, 140, 26); pdf.setLineWidth(.5); pdf.line(x, yy, x + 5, yy); pdf.line(x + 1, yy - 1, x + 1, yy + 1); pdf.line(x + 4, yy - 1, x + 4, yy + 1); }, "Faixa, eixo e estacas");
-    pdf.setFont(D.fonte, "italic"); pdf.text("Fonte: Mapa Geral do sistema", M + cw, y + .9, {align:"right"});
-    y += 3.6;
-    // identificação do imóvel: nome, município/SPS e o KM (pode ter várias áreas, uma por linha) — altura pelo conteúdo
-    var q = cw / 4, mun = [c.fb_prop_mun || c.fb_municipio, c.fb_prop_uf].filter(Boolean).join("/");
-    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(12); var nomeL = pdf.splitTextToSize(txt(c.fb_prop_id), cw - 4).slice(0, 2);
-    pdf.setFont(D.fonte, "normal"); pdf.setFontSize(7.5);
-    var km = String(it.km_abrangido || "").split(/\r?\n/).map(function(s){ return s.trim(); }).filter(Boolean);
-    var kmL = []; km.forEach(function(s){ kmL = kmL.concat(pdf.splitTextToSize(/KM/i.test(s) ? s : "KM " + s, cw - 4)); });
-    var subL = [[mun, sps].filter(Boolean).join(" · ")].concat(kmL.slice(0, 4));
-    var hId = 5.6 + nomeL.length * 5 + subL.length * 3.3 + 1;
+    pdf.setFont(D.fonte, "italic"); pdf.text("Fonte: Mapa Geral do sistema", M + cw, y + .8, {align:"right"});
+    y += 2.6;
+    // identificação do imóvel: nome e município à esquerda, KM (um trecho por linha) à direita; a altura acompanha o conteúdo
+    var q = cw / 4, mun = [c.fb_prop_mun || c.fb_municipio, c.fb_prop_uf].filter(Boolean).join("/"), wn = cw / 2;
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(10.5); var nomeL = pdf.splitTextToSize(txt(c.fb_prop_id), wn - 4).slice(0, 2);
+    pdf.setFont(D.fonte, "normal"); pdf.setFontSize(6.6);
+    var kmL = []; String(it.km_abrangido || "").split(/\r?\n/).map(function(s){ return s.trim(); }).filter(Boolean).forEach(function(s){ kmL = kmL.concat(pdf.splitTextToSize(/KM/i.test(s) ? s : "KM " + s, cw - wn - 4)); });
+    if(kmL.length > 6){ kmL = kmL.slice(0, 6); kmL[5] += " …"; }
+    var hId = Math.max(4.4 + nomeL.length * 4.2 + 3.2, 4 + Math.max(1, kmL.length) * 2.7 + .9);
     pdf.setFillColor(CINZA_BG[0], CINZA_BG[1], CINZA_BG[2]); pdf.rect(M, y, cw, hId, "F");
-    pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.25); pdf.rect(M, y, cw, hId);
-    rotulo(pdf, D, M + 2, y + 3.4, "Identificação do imóvel rural");
-    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(12); pdf.setTextColor(INK[0], INK[1], INK[2]);
-    nomeL.forEach(function(l, i){ pdf.text(l, M + 2, y + 8.4 + i * 5); });
-    pdf.setFont(D.fonte, "normal"); pdf.setFontSize(7.5); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]);
-    var ys = y + 8.4 + (nomeL.length - 1) * 5 + 4;
-    subL.forEach(function(l, i){ pdf.text(l, M + 2, ys + i * 3.3); });
+    pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.2); pdf.rect(M, y, cw, hId); pdf.line(M + wn, y, M + wn, y + hId);
+    rotulo(pdf, D, M + 1.8, y + 2.9, "Identificação do imóvel rural"); rotulo(pdf, D, M + wn + 1.8, y + 2.9, "KM abrangido");
+    pdf.setFont(D.fonte, "bold"); pdf.setFontSize(10.5); cor(pdf, INK); nomeL.forEach(function(l, i){ pdf.text(l, M + 1.8, y + 7.2 + i * 4.2); });
+    pdf.setFont(D.fonte, "normal"); pdf.setFontSize(6.6); cor(pdf, MUDO);
+    pdf.text([mun, sps].filter(Boolean).join(" · "), M + 1.8, y + 7.2 + (nomeL.length - 1) * 4.2 + 3.1);
+    cor(pdf, TXT); (kmL.length ? kmL : ["—"]).forEach(function(l, i){ pdf.text(l, M + wn + 1.8, y + 5.9 + i * 2.7); });
     y += hId;
-    var informante = String(c.fb_inf_nome || "").trim();
-    celula(pdf, D, M, y, 2 * q, 11, "Proprietário", it.proprietario || c.fb_nome);
-    celula(pdf, D, M + 2 * q, y, 2 * q, 11, "Possuidor", it.posseiro);
-    y += 11;
-    celula(pdf, D, M, y, 2 * q, 11, "Informante", informante || (/^1/.test(String(c.fb_ocup_e_prop || "")) ? "O próprio proprietário" : ""));
-    celula(pdf, D, M + 2 * q, y, 2 * q, 11, "Telefone", it.telefone || it.telefone_ocupante || c.fb_telefone);
-    y += 11;
-    celula(pdf, D, M, y, q, 11, "Matrícula", it.matricula);
-    celula(pdf, D, M + q, y, q, 11, "Área de matrícula", c.fb_area_total ? haCampo(f, c.fb_area_total) : "");
-    celula(pdf, D, M + 2 * q, y, q, 11, "Área desapropriada", haCampo(f, c.fb_area_desap || it.area_desapropriada), { fundo: [231, 237, 244], tam: 11 });
-    celula(pdf, D, M + 3 * q, y, q, 11, "Data da visita de campo", c.fb_data);
-    y += 11 + 4.2;
-    // registro fotográfico: as 4 fotos dividem o espaço que sobra na página
-    rotulo(pdf, D, M, y, "Registro fotográfico");
-    y += 2;
-    var fotos = fotosDo(p), wf = (cw - 4) / 2, botY = 297 - 9, hf = (botY - y - 2 * 6.2 - 3) / 2;
+    // pessoas: nome e CPF na mesma célula; informante só quando é outra pessoa
+    var hc = 8.2, fone = it.telefone || it.telefone_ocupante || c.fb_telefone;
+    celula(pdf, D, M, y, 2 * q, hc, "Proprietário", G.dono.nome, { cpf: G.dono.cpf });
+    celula(pdf, D, M + 2 * q, y, 2 * q, hc, "Possuidor", G.poss.nome, G.poss.cpf || !/^O próprio/.test(G.poss.nome) ? { cpf: G.poss.cpf } : {});
+    y += hc;
+    if(G.inf){ celula(pdf, D, M, y, 2 * q, hc, "Informante", G.inf.nome, { cpf: G.inf.cpf }); celula(pdf, D, M + 2 * q, y, 2 * q, hc, "Telefone", fone); y += hc; }
+    var cel = [["Matrícula", it.matricula, 1.25], ["Área de matrícula", c.fb_area_total ? haCampo(f, c.fb_area_total) : "", 1], ["Área desapropriada", haCampo(f, c.fb_area_desap || it.area_desapropriada), 1, { fundo: [222, 232, 242], tam: 9.6 }], ["Data da visita de campo", c.fb_data, .95]];
+    if(!G.inf) cel.push(["Telefone", fone, 1]);
+    var sw = cel.reduce(function(s, a){ return s + a[2]; }, 0), xx = M;
+    cel.forEach(function(a){ var w = cw * a[2] / sw; celula(pdf, D, xx, y, w, hc, a[0], a[1], a[3]); xx += w; });
+    y += hc + 1.8;
+    // avaliação (DESP 3)
+    var hv = 26;
+    painelValores(pdf, D, M, y, wm, hv, A); painelVtn(pdf, D, M + wm + 4, y, wm, hv, A);
+    y += hv + 1.8;
+    // benfeitorias, textos e fotos dividem o que sobra
+    var R = ajustar(pdf, D, A, 297 - 8.6 - y, wm, cod);
+    y = bloco(pdf, D, M, y, cw, "Benfeitorias calculadas" + (A.benf.length ? " (" + A.benf.length + ")" : ""), A.benf.length ? "verde: reprodutiva · ocre: não reprodutiva · valores em R$" : "");
+    R.b.desenhar(y); y += R.b.h + 1.6;
+    y = bloco(pdf, D, M, y, cw, "Aspectos gerais e terra nua", "textos da DESP 3");
+    R.t.desenhar(y); y += R.t.h + 1.4;
+    if(!R.foto) return;
+    y = bloco(pdf, D, M, y, cw, "Registro fotográfico", "");
+    // uma fila de quatro; com muita sobra, duas filas de duas (fotos maiores)
+    var fotos = fotosDo(p), duas = R.foto >= 76, nc = duas ? 2 : 4, gap = 2.4, wf = (cw - (nc - 1) * gap) / nc, hf = duas ? (R.foto - 4.6) / 2 : R.foto;
     for(var i = 0; i < 4; i++){
-      var fx = M + (i % 2) * (wf + 4), fy = y + Math.floor(i / 2) * (hf + 6.2 + 3), F = fotos[i];
+      var fx = M + (i % nc) * (wf + gap), fy = y + Math.floor(i / nc) * (hf + 4.6), F = fotos[i];
       var im = F.s ? await recorte(F.s, wf, hf) : null;
       if(im) try{ pdf.addImage(im, "JPEG", fx, fy, wf, hf, "ft" + idx + "_" + i, "FAST"); }catch(e){ im = null; }
-      if(!im){ pdf.setFillColor(231, 237, 244); pdf.rect(fx, fy, wf, hf, "F"); pdf.setFont(D.fonte, "italic"); pdf.setFontSize(8); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]); pdf.text("Foto não disponível no cadastro", fx + wf / 2, fy + hf / 2, {align:"center"}); }
-      pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.25); pdf.rect(fx, fy, wf, hf);
-      pdf.setFont(D.fonte, "bold"); pdf.setFontSize(7.6); pdf.setTextColor(INK[0], INK[1], INK[2]); pdf.text(F.t, fx, fy + hf + 3.6);
-      pdf.setFont(D.fonte, "normal"); pdf.setFontSize(6.8); pdf.setTextColor(MUDO[0], MUDO[1], MUDO[2]); if(F.s) pdf.text("Fonte: " + F.o, fx + wf, fy + hf + 3.6, {align:"right"});
+      if(!im){ pdf.setFillColor(231, 237, 244); pdf.rect(fx, fy, wf, hf, "F"); pdf.setFont(D.fonte, "italic"); pdf.setFontSize(6.6); cor(pdf, MUDO); pdf.text("Foto não disponível no cadastro", fx + wf / 2, fy + hf / 2, {align:"center"}); }
+      pdf.setDrawColor(LINHA[0], LINHA[1], LINHA[2]); pdf.setLineWidth(.2); pdf.rect(fx, fy, wf, hf);
+      pdf.setFont(D.fonte, "bold"); cor(pdf, INK); justo(pdf, F.t, fx, fy + hf + 2.9, wf, 6.6);
     }
   }
 
@@ -77718,7 +77988,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
       b.onclick = function(){ fechar(); fn(); }; m.appendChild(b);
     };
     item("Planilha da visão atual (CSV)", "Abre no Excel", window.PGX_exportar);
-    item("Relatório gerencial (PDF)", "Tabela, valores e uma ficha por cadastro", window.RGER_gerarPDF);
+    item("Relatório gerencial (PDF)", "Tabela, valores e uma ficha por cadastro, com a avaliação da DESP 3", window.RGER_gerarPDF);
     if(window.APR_iniciar) item("Apresentação em tela cheia", "O relatório gerencial em slides, sobre o Mapa Geral", window.APR_iniciar);
     document.body.appendChild(m);
     var r = btn.getBoundingClientRect();
@@ -78818,6 +79088,59 @@ html.apr-ativa #appver-selo{ display:none !important; }
 @keyframes aprKen{ from{ transform:scale(1.16); } to{ transform:scale(1); } }
 @keyframes aprBrilho{ to{ background-position:-300% 0; } }
 
+/* perímetro total do imóvel em preto, com sombra projetada (14/12/2026; a cor vem do js/108 perimetroEscuro) */
+.pgm.apr-on path.pgm-perim{ filter:drop-shadow(0 0 1px rgba(255,255,255,.95)) drop-shadow(6px 8px 4px rgba(0,0,0,.95)); }
+.apr-cpf{ margin:5px 0 0; font-size:13px; letter-spacing:.06em; color:var(--mu); }
+.apr-cpf .mn,.apr-poss .mn{ color:#cfe2e9; }
+
+/* ---------- avaliação da DESP 3 ---------- */
+.apr-av-t{ position:absolute; left:6vw; right:6vw; top:92px; }
+.apr-av-t h2{ margin:8px 0 0; font-family:var(--f-s); font-style:italic; font-weight:400; font-size:clamp(22px, 2vw, 36px); line-height:1.1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.apr-av-g{ position:absolute; left:6vw; right:6vw; top:clamp(172px, 20.5vh, 216px); bottom:88px; display:grid; grid-template-columns:minmax(0, 1.02fr) minmax(0, .95fr) minmax(0, 1.2fr); gap:0 2.6vw; }
+.apr-av-g.sem-b{ grid-template-columns:minmax(0, 1.02fr) minmax(0, .55fr) minmax(0, 1.6fr); }
+.apr-av-g > section{ min-height:0; min-width:0; display:flex; flex-direction:column; }
+.apr-av-g > section + section{ border-left:1px solid rgba(232,244,248,.14); padding-left:2.6vw; }
+.apr-av-esp{ grid-column:1 / -1; align-self:center; justify-self:center; color:var(--mu); letter-spacing:.06em; }
+.apr-av h3{ margin:0 0 10px; font-size:12px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--mu); }
+.apr-av h3 small{ margin-left:6px; padding:1px 7px; border-radius:3px; font-size:11px; letter-spacing:.06em; color:var(--ink); background:var(--c); }
+.apr-av-v{ justify-content:space-between; gap:1.1vh; }
+.apr-av-v .tot span,.apr-av-v .vt span{ display:block; font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--mu); font-weight:600; }
+.apr-av-v .tot b{ display:block; margin-top:4px; font-weight:400; font-stretch:75%; font-size:clamp(38px, min(4vw, 7.4vh), 78px); line-height:.95; color:var(--am); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.apr-av-v .bb{ display:flex; flex:0 0 auto; height:clamp(10px, 1.8vh, 18px); border-radius:3px; overflow:hidden; background:rgba(255,255,255,.08); }
+.apr-av-v .bb i{ display:block; min-width:0; }
+.apr-av-v .pc{ list-style:none; margin:0; padding:0; }
+.apr-av-v .pc li{ display:flex; align-items:baseline; gap:10px; padding:clamp(2px, .5vh, 6px) 0; font-size:clamp(13px, .92vw, 17px); border-bottom:1px solid rgba(232,244,248,.08); }
+.apr-av-v .pc i{ flex:0 0 10px; height:10px; border-radius:2px; }
+.apr-av-v .pc span{ flex:1; color:#cfe2e9; } .apr-av-v .pc b{ font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.apr-av-v .pc .so{ border-bottom:0; padding-left:20px; } .apr-av-v .pc .so span{ color:var(--mu); }
+.apr-av-v .vt b{ font-weight:400; font-stretch:75%; font-size:clamp(26px, min(2.5vw, 4.8vh), 46px); line-height:1.05; color:var(--cy); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.apr-av-v .vt em{ display:block; font-style:normal; font-size:13px; color:var(--mu); }
+.apr-av-v .cp > div{ display:grid; grid-template-columns:1fr auto; gap:2px 12px; margin-bottom:.8vh; font-size:13px; }
+.apr-av-v .cp span{ color:#cfe2e9; } .apr-av-v .cp u{ text-decoration:none; color:var(--cy); font-weight:700; }
+.apr-av-v .cp b{ font-weight:600; font-variant-numeric:tabular-nums; }
+.apr-av-v .cp i{ grid-column:1 / -1; grid-row:2; height:6px; width:var(--w); border-radius:2px; background:#7f98a5; transform-origin:left; animation:aprBarra 1.3s cubic-bezier(.16,1,.3,1) .9s both; }
+.apr-av-v .cp i.at{ background:var(--cy); }
+.apr-av-v .cp p{ margin:0; font-size:13px; color:var(--mu); }
+.apr-av-v .vr h3{ margin-bottom:6px; }
+.apr-av-v dl{ display:grid; grid-template-columns:1fr 1fr; gap:.7vh 18px; margin:0; }
+.apr-av-v dt{ font-size:12px; color:var(--mu); }
+.apr-av-v dd{ margin:0; font-size:clamp(14px, 1vw, 18px); font-weight:600; font-variant-numeric:tabular-nums; }
+.apr-av-v dd small{ font-size:12px; font-weight:400; color:var(--mu); }
+.apr-av .rol{ flex:1 1 auto; min-height:0; overflow:hidden; }
+.apr-av .rol.rola{ overflow-y:auto; scrollbar-width:none; padding-bottom:12px; -webkit-mask:linear-gradient(#000 calc(100% - 34px), transparent); mask:linear-gradient(#000 calc(100% - 34px), transparent); }
+.apr-av .rol.rola .dentro{ padding-bottom:30px; }
+.apr-av .dentro{ --z:1; font-size:calc(clamp(13.5px, .9vw, 17px) * var(--z)); }
+.apr-av-b ol{ list-style:none; margin:0; padding:0; }
+.apr-av-b li{ display:flex; gap:10px; padding:.48em 0; border-bottom:1px solid rgba(232,244,248,.08); line-height:1.25; animation:aprLinha .8s cubic-bezier(.16,1,.3,1) both; animation-delay:var(--dd); }
+.apr-av-b li i{ flex:0 0 10px; height:10px; margin-top:.28em; border-radius:2px; }
+.apr-av-b li span{ flex:1; min-width:0; overflow-wrap:anywhere; } .apr-av-b li small{ display:block; font-size:.88em; color:var(--mu); }
+.apr-av-b li b{ font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.apr-av-b .nd{ margin:0; color:var(--mu); }
+.apr-av-x article{ margin:0 0 .95em; font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+.apr-av-x h4{ margin:0 0 .2em; font-size:1em; font-weight:600; color:var(--am); }
+.apr-av-x p{ margin:0; line-height:1.42; color:#dcebf0; }
+.apr-av-x .vz{ display:flex; gap:10px; align-items:baseline; } .apr-av-x .vz h4{ color:#cfe2e9; } .apr-av-x .vz p{ color:var(--mu); font-style:italic; }
+
 /* mira de levantamento sobre o cadastro, com as coordenadas do centro */
 .apr-alvo{ position:absolute; left:0; top:0; z-index:1; width:0; height:0; pointer-events:none; }
 .apr-alvo[hidden]{ display:none; }
@@ -78842,7 +79165,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
 .apr-linha{ flex:1 1 auto; display:flex; gap:3px; height:36px; align-items:center; padding:0 6px; min-width:0; }
 .apr-linha .sg{ flex:1 1 0; min-width:3px; height:18px; padding:0; border:0; border-radius:2px; background:none; cursor:pointer; position:relative; -webkit-backdrop-filter:none; backdrop-filter:none; }
 .apr-linha .sg::before{ content:""; position:absolute; left:0; right:0; top:7px; height:4px; border-radius:2px; background:rgba(232,244,248,.2); transition:top .2s, height .2s; }
-.apr-linha .sg-cad::before{ background:color-mix(in srgb, var(--c) 35%, rgba(232,244,248,.12)); }
+.apr-linha .sg-cad::before,.apr-linha .sg-aval::before{ background:color-mix(in srgb, var(--c) 35%, rgba(232,244,248,.12)); }
 .apr-linha .sg:hover::before{ top:3px; height:12px; }
 .apr-linha .sg i{ position:absolute; left:0; right:0; top:7px; height:4px; border-radius:2px; background:var(--c); transform:scaleX(0); transform-origin:left; }
 .apr-linha .sg.feito i{ transform:scaleX(1); opacity:.85; }
@@ -78851,6 +79174,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
 .apr-linha .sg.atual i{ top:5px; height:8px; }
 .apr.parado .apr-linha .sg.atual i{ animation-play-state:paused; }
 .apr-linha .sg-capa,.apr-linha .sg-fim{ flex-grow:2; }
+.apr-linha .sg-aval{ flex-grow:.55; margin-left:-1px; }
 @keyframes aprFill{ to{ transform:scaleX(1); } }
 
 /* ---------- abertura (enquanto o mapa carrega) ---------- */
@@ -78878,10 +79202,11 @@ html.apr-ativa #appver-selo{ display:none !important; }
    e Painel Geral › Exportar › "Apresentação em tela cheia".
    O relatório gerencial (js/213) em slides, em paisagem e tela cheia, com o próprio Mapa Geral ao vivo como fundo:
      capa (totais da seleção) → Painel Geral (tabela, paginada) → Valores (barras, só com R$ no cadastro) →
-     um slide por cadastro (o mapa voa até a área desapropriada e depois abre para o perímetro total, com a ficha resumo
-     e as quatro fotos do relatório) → encerramento.
+     dois slides por cadastro: a ficha resumo com as quatro fotos (o mapa voa até a área desapropriada e depois abre para o
+     perímetro total, em preto com sombra) e a avaliação da DESP 3 (valores, VTN/ha atual × laudo anterior, variáveis do RGV,
+     benfeitorias calculadas e textos; 14/12/2026 — pulada quando o cadastro não tem nada na DESP 3) → encerramento.
    Seleção = a mesma do relatório (PGX_dadosRelatorio: filtros e ordem da tabela). O mapa é o do js/108 (PGM2_api): nada é
-   redesenhado aqui, só enquadrado. Fotos e campos do cadastro: RGER_lerCadastro / RGER_fotosDo (js/213), sob demanda e
+   redesenhado aqui, só enquadrado. Fotos e campos do cadastro: RGER_lerCadastro / RGER_fotosDo / RGER_avaliacao / RGER_pessoas (js/213), sob demanda e
    com o próximo cadastro já pedido. Só leitura: a apresentação não grava nada.
    Teclas: → / Espaço / PgDn avança · ← / PgUp volta · P pausa · Home/End · Esc sai. Clique na linha do tempo para pular. */
 (function(){
@@ -78947,7 +79272,11 @@ html.apr-ativa #appver-selo{ display:none !important; }
       var pv = Math.max(5, Math.min(14, Math.floor((window.innerHeight - 380) / 40))), pgv = Math.ceil(comV.length / pv), mx = +comV[0].valor_total || 1;
       for(var v = 0; v < pgv; v++) sl.push({ tipo:"valores", lista:comV.slice(v * pv, (v + 1) * pv), ini:v * pv, max:mx, pag:v + 1, pags:pgv, rot:"Valores " + (v + 1) + "/" + pgv });
     }
-    R.itens.forEach(function(it, i){ sl.push({ tipo:"cad", it:it, i:i, rot:"CTD " + R.fmt.ctd(it.ctd) + (it.proprietario ? " · " + it.proprietario : "") }); });
+    R.itens.forEach(function(it, i){ 
+      var rot = "CTD " + R.fmt.ctd(it.ctd) + (it.proprietario ? " · " + it.proprietario : "");
+      sl.push({ tipo:"cad", it:it, i:i, rot:rot });
+      if(window.RGER_avaliacao) sl.push({ tipo:"aval", it:it, i:i, rot:"Avaliação · " + rot });
+    });
     sl.push({ tipo:"fim", rot:"Encerramento" });
     return sl;
   }
@@ -78956,7 +79285,10 @@ html.apr-ativa #appver-selo{ display:none !important; }
     var k = it.secao + "/" + it.ctd;
     if(S.cache[k]) return S.cache[k];
     return (S.cache[k] = (window.RGER_lerCadastro ? window.RGER_lerCadastro(it) : Promise.reject(new Error("sem leitor")))
-      .then(function(p){ return { c:(p && p.campos) || {}, fotos: window.RGER_fotosDo ? window.RGER_fotosDo(p || {}).filter(function(f){ return f.s; }) : [] }; })
+      .then(function(p){
+        var av = window.RGER_avaliacao ? window.RGER_avaliacao(it, p || {}, S ? S.R.fmt.rgv(it.lote) : null) : null;
+        if(av && av.vazia && S) S.semAval[k] = true;
+        return { c:(p && p.campos) || {}, av:av, fotos: window.RGER_fotosDo ? window.RGER_fotosDo(p || {}).filter(function(f){ return f.s; }) : [] }; })
       .catch(function(){ return { c:{}, fotos:[], erro:true }; }));
   }
 
@@ -78981,7 +79313,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
   function linhaDoTempo(){
     var A = api();
     $("aprLinha").innerHTML = S.sl.map(function(s, i){
-      var c = s.tipo === "cad" && A ? A.cor(s.it) : (s.tipo === "valores" ? "#ffc247" : "#e8f4f8");
+      var c = (s.tipo === "cad" || s.tipo === "aval") && A ? A.cor(s.it) : (s.tipo === "valores" ? "#ffc247" : "#e8f4f8");
       return '<button type="button" role="tab" class="sg sg-' + s.tipo + '" style="--c:' + c + '" data-i="' + i + '" title="' + esc(s.rot) + '" aria-label="' + esc(s.rot) + '"><i></i></button>';
     }).join("");
   }
@@ -79064,7 +79396,9 @@ html.apr-ativa #appver-selo{ display:none !important; }
         '<div class="apr-kick r" style="--d:0"><span class="tag">SPS-' + sps2(it.lote) + '</span>' + (it.laudo_origem ? "Laudo " + esc(f.laudo(it.laudo_origem)) : "") + (it.sei ? ' <i>·</i> SEI <span class="mn">' + esc(it.sei) + "</span>" : "") + "</div>" +
         '<div class="apr-ctd" aria-label="Cadastro ' + esc(cod) + '"><small class="r" style="--d:60">CTD</small><b>' + letras + "</b></div>" +
         '<h2 class="apr-nome r" style="--d:280">' + esc(it.proprietario || "Proprietário não informado") + "</h2>" +
-        (it.posseiro ? '<p class="apr-poss r" style="--d:330">Possuidor · ' + esc(it.posseiro) + "</p>" : "") +
+        (it.proprietario_cpf ? '<p class="apr-cpf r" style="--d:300">CPF/CNPJ <span class="mn">' + esc(it.proprietario_cpf) + "</span></p>" : "") +
+        (it.posseiro ? '<p class="apr-poss r" style="--d:330">Possuidor · ' + esc(it.posseiro) + (it.posseiro_cpf ? ' <span class="mn">' + esc(it.posseiro_cpf) + "</span>" : "") + "</p>" : "") +
+        '<p class="apr-poss r" style="--d:345" data-slot="inf" hidden></p>' +
         '<p class="apr-imov r" style="--d:360" data-slot="imov">&nbsp;</p>' +
         '<div class="apr-chips r" style="--d:400">' + chipsSituacao(it) + "</div>" +
         '<div class="apr-nums r" style="--d:460"><div><b data-k="ha">—</b><span>ha desapropriados</span></div>' + (it.valor_total != null ? '<div><b data-k="rs">—</b><span>valor total</span></div>' : "") + "</div>" + comp +
@@ -79095,6 +79429,8 @@ html.apr-ativa #appver-selo{ display:none !important; }
       var mun = [c.fb_prop_mun || c.fb_municipio, c.fb_prop_uf].filter(Boolean).join("/");
       var imov = [c.fb_prop_id, mun].filter(function(x){ return String(x || "").trim(); }).join(" · ");
       var e1 = el.querySelector('[data-slot="imov"]'); if(e1){ e1.textContent = imov || " "; e1.title = imov; e1.classList.add("ok"); }
+      var e3 = el.querySelector('[data-slot="inf"]'), inf = window.RGER_pessoas ? window.RGER_pessoas(s.it, c).inf : null;   // só se for outra pessoa
+      if(e3 && inf){ e3.hidden = false; e3.innerHTML = "Informante · " + esc(inf.nome) + (inf.cpf ? ' <span class="mn">' + esc(inf.cpf) + "</span>" : ""); }
       var e2 = el.querySelector('[data-slot="visita"]'); if(e2) e2.textContent = txt(c.fb_data);
       var box = el.querySelector("#aprFotos"); if(!box) return;
       var fs = d.fotos.slice(0, 4);
@@ -79103,6 +79439,77 @@ html.apr-ativa #appver-selo{ display:none !important; }
         return '<figure style="--dd:' + (i * 120) + 'ms;--ox:' + (i % 2 ? "70%" : "30%") + '"><div class="im"><img alt="" src="' + esc(F.s) + '"></div><figcaption><b>' + esc(String(F.t).replace(/^Foto \d+ · /, "")) + "</b>" + esc(F.o) + "</figcaption></figure>";
       }).join("");
       box.classList.add("ok");
+    });
+  }
+
+  /* avaliação da DESP 3: "balança" do valor à esquerda (total, composição, VTN/ha × laudo anterior, variáveis), benfeitorias no
+     meio e textos à direita. Os números vêm da linha do Painel (na hora); benfeitorias e textos, do cadastro (pedido antes do slide). */
+  function slAval(s){
+    var it = s.it, R = S.R, A = api(), cor = A ? A.cor(it) : "#00e5ff", cod = R.fmt.ctd(it.ctd);
+    var h = '<div class="apr-sl apr-av" style="--c:' + cor + '">' +
+      '<header class="apr-av-t"><div class="apr-kick r" style="--d:0"><span class="tag">CTD ' + esc(cod) + '</span>Avaliação · DESP 3</div>' +
+        '<h2 class="r" style="--d:80">' + esc(it.proprietario || "Proprietário não informado") + '</h2></header>' +
+      '<div class="apr-av-g" data-slot="av"><p class="apr-av-esp">Lendo a avaliação…</p></div></div>';
+    return { html:h, denso:true,
+      mapa:function(){ esconderAlvo(); if(A && A.tem(it.secao, it.ctd)) A.focar(it.secao, it.ctd, { vista:"total", tl:[80, 110], br:[70, 120], maxZoom:17, dur: REDUZ ? 0 : 2 }); },
+      depois:function(el){
+        var ger = S.ger;
+        dadosCad(it).then(function(d){
+          if(!S || S.ger !== ger) return;
+          var box = el.querySelector('[data-slot="av"]');
+          if(d.erro || !d.av){ box.innerHTML = '<p class="apr-av-esp">Não foi possível ler o cadastro agora.</p>'; return; }
+          box.classList.toggle("sem-b", !d.av.benf.length); box.innerHTML = avalHtml(d.av, R.fmt); avalContar(box, d.av); avalCaber(box);
+        });
+      } };
+  }
+  function avalHtml(a, f){
+    var P = [["Terra nua", a.tn, "tn"], ["Benf. reprodutivas", a.br, "br"], ["Benf. não reprodutivas", a.bn, "bn"]];
+    var soma = P.reduce(function(t, p){ return t + (p[1] || 0); }, 0), mx = Math.max(a.ant || 0, a.vtn || 0) || 1;
+    var esq = '<section class="apr-av-v">' +
+      '<div class="tot r" style="--d:160"><span>Total de desapropriação</span><b data-n="total">—</b></div>' +
+      '<div class="bb r" style="--d:240">' + (soma > 0 ? P.map(function(p){ return '<i class="' + p[2] + '" style="flex:' + (p[1] || 0) + '"></i>'; }).join("") : "") + '</div>' +
+      '<ul class="pc">' + P.map(function(p, i){ return '<li class="r" style="--d:' + (300 + i * 70) + '"><i class="' + p[2] + '"></i><span>' + p[0] + '</span><b>' + esc(brl(p[1])) + '</b></li>'; }).join("") +
+        '<li class="r so" style="--d:510"><span>Benfeitorias, total</span><b>' + esc(brl(a.bt)) + '</b></li></ul>' +
+      '<div class="vt r" style="--d:580"><span>VTN/ha</span><b data-n="vtn">—</b>' +
+        (a.areaDesap != null && a.vtn != null ? '<em>× ' + num(a.areaDesap, 4) + ' ha desapropriados = terra nua</em>' : "") + '</div>' +
+      '<div class="cp r" style="--d:650">' + (a.ant != null
+        ? '<div><span>Laudo anterior' + (a.laudoAnt ? " nº " + esc(f.laudo(a.laudoAnt)) : "") + '</span><i class="an" style="--w:' + (a.ant / mx * 100).toFixed(1) + '%"></i><b>' + esc(brl(a.ant)) + '</b></div>' +
+          (a.vtn != null ? '<div><span>Atual' + (a.dif != null ? ' <u>' + (a.dif >= 0 ? "+" : "−") + num(Math.abs(a.dif), 1) + '%</u>' : "") + '</span><i class="at" style="--w:' + (a.vtn / mx * 100).toFixed(1) + '%"></i><b>' + esc(brl(a.vtn)) + '</b></div>' : "")
+        : '<p>VTN/ha do laudo anterior não informado no cadastro.</p>') + '</div>' +
+      '<div class="vr r" style="--d:720"><h3>Variáveis consideradas <small>' + a.rgv + '</small></h3><dl>' + a.vars.map(function(v){
+        return '<div><dt>' + esc(v.k) + '</dt><dd>' + (v.v ? (v.u === "R$" ? "R$ " : "") + esc(v.v) + (v.u && v.u !== "R$" ? " " + esc(v.u) : "") : "—") + (v.v && v.nota ? ' <small>' + esc(v.nota) + '</small>' : "") + '</dd></div>'; }).join("") + '</dl></div></section>';
+    var meio = '<section class="apr-av-b r" style="--d:300"><h3>Benfeitorias calculadas' + (a.benf.length ? ' <small>' + a.benf.length + '</small>' : "") + '</h3><div class="rol"><div class="dentro">' +
+      (a.benf.length ? '<ol>' + a.benf.map(function(b, i){
+        return '<li style="--dd:' + (420 + Math.min(i, 14) * 45) + 'ms"><i class="' + (b.rep ? "br" : "bn") + '"></i><span>' + esc(b.nome) + '<small>' + esc([b.qtd, b.unid].filter(Boolean).join(" ")) + '</small></span><b>' + (b.fora ? "não soma" : esc(brl(b.total))) + '</b></li>'; }).join("") + '</ol>'
+        : '<p class="nd">Nenhuma benfeitoria calculada.</p>') + '</div></div></section>';
+    var dir = '<section class="apr-av-x r" style="--d:400"><h3>Aspectos gerais e terra nua</h3><div class="rol"><div class="dentro">' + a.textos.map(function(t){
+      return '<article' + (t.x ? "" : ' class="vz"') + '><h4>' + esc(t.t) + '</h4><p>' + (t.x ? esc(t.x) : "não preenchido") + '</p></article>'; }).join("") + '</div></div></section>';
+    return esq + meio + dir;
+  }
+  function avalContar(box, a){
+    if(a.total != null) contar(box.querySelector('[data-n="total"]'), a.total, brl, 400);
+    if(a.vtn != null) contar(box.querySelector('[data-n="vtn"]'), a.vtn, brl, 700);
+  }
+  // diminui a letra da coluna até caber; se nem assim, ela rola devagar durante o tempo do slide (e à mão, com a roda do mouse)
+  function avalCaber(box){
+    Array.prototype.forEach.call(box.querySelectorAll(".rol"), function(r){
+      var d = r.firstChild, z = 1;
+      while(d.offsetHeight > r.clientHeight + 1 && z > .82){ z -= .03; d.style.setProperty("--z", z.toFixed(2)); }
+      if(d.offsetHeight > r.clientHeight + 1) d.style.setProperty("--z", ".92");      // vai rolar: letra quase cheia
+      var sobra = d.offsetHeight - r.clientHeight;
+      if(sobra <= 1) return;
+      r.classList.add("rola"); sobra = r.scrollHeight - r.clientHeight;
+      var ger = S.ger, dur = Math.max(6000, duracao(S.sl[S.i]) - 5000), t0 = 0;
+      if(!REDUZ) setTimeout(function passo0(){
+        requestAnimationFrame(function passo(t){
+          if(!S || S.ger !== ger || r.__mao) return;
+          if(!S.toca){ t0 = 0; setTimeout(function(){ requestAnimationFrame(passo); }, 200); return; }
+          if(!t0) t0 = t - (r.scrollTop / sobra) * dur;
+          r.scrollTop = Math.min(1, (t - t0) / dur) * sobra;
+          if(t - t0 < dur) requestAnimationFrame(passo);
+        });
+      }, 2500);
+      r.addEventListener("wheel", function(){ r.__mao = true; }, { passive:true });
     });
   }
 
@@ -79157,7 +79564,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
     if(!S) return;
     i = Math.max(0, Math.min(S.sl.length - 1, i));
     S.i = i; S.ger++;
-    var s = S.sl[i], b = s.tipo === "capa" ? slCapa() : s.tipo === "tabela" ? slTabela(s) : s.tipo === "valores" ? slValores(s) : s.tipo === "cad" ? slCad(s) : slFim();
+    var s = S.sl[i], b = s.tipo === "capa" ? slCapa() : s.tipo === "tabela" ? slTabela(s) : s.tipo === "valores" ? slValores(s) : s.tipo === "cad" ? slCad(s) : s.tipo === "aval" ? slAval(s) : slFim();
     var palco = $("aprPalco");
     Array.prototype.forEach.call(palco.children, function(v){ v.classList.add("sai"); setTimeout(function(){ if(v.parentNode) v.parentNode.removeChild(v); }, 900); });
     var w = document.createElement("div"); w.innerHTML = b.html; var el = w.firstChild; palco.appendChild(el);
@@ -79169,10 +79576,10 @@ html.apr-ativa #appver-selo{ display:none !important; }
     if(!b.cad) esconderAlvo();
     requestAnimationFrame(function(){ if(b.mapa) b.mapa(el); if(b.depois) b.depois(el); });
     // pede já o próximo cadastro (fotos chegam antes do slide)
-    for(var k = i + 1; k < Math.min(S.sl.length, i + 3); k++) if(S.sl[k].tipo === "cad") dadosCad(S.sl[k].it);
+    for(var k = i + 1; k < Math.min(S.sl.length, i + 4); k++) if(S.sl[k].tipo === "cad") dadosCad(S.sl[k].it);
     relogio(s);
   }
-  function duracao(s){ return s.tipo === "fim" ? 0 : s.tipo === "cad" ? S.ritmo : DUR[s.tipo]; }
+  function duracao(s){ return s.tipo === "fim" ? 0 : s.tipo === "cad" ? S.ritmo : s.tipo === "aval" ? Math.round(S.ritmo * 1.5) : DUR[s.tipo]; }
   function relogio(s){
     clearTimeout(S.t);
     var d = duracao(s), sg = $("aprLinha").children[S.i];
@@ -79181,8 +79588,10 @@ html.apr-ativa #appver-selo{ display:none !important; }
     S.box.classList.toggle("parado", !S.toca || !d);
     if(S.toca && d) S.t = setTimeout(proximo, d);
   }
-  function proximo(){ if(S && S.i < S.sl.length - 1) ir(S.i + 1); }
-  function anterior(){ if(S && S.i > 0) ir(S.i - 1); }
+  // slide de avaliação de cadastro sem nada na DESP 3 é pulado (dá para abrir pela linha do tempo)
+  function pulavel(i){ var s = S.sl[i]; return s && s.tipo === "aval" && S.semAval[s.it.secao + "/" + s.it.ctd]; }
+  function proximo(){ if(!S) return; var i = S.i + 1; while(pulavel(i)) i++; if(i < S.sl.length) ir(i); }
+  function anterior(){ if(!S) return; var i = S.i - 1; while(i > 0 && pulavel(i)) i--; if(i >= 0) ir(i); }
   function alternar(){
     if(!S) return; S.toca = !S.toca;
     var b = $("aprPlay"); b.textContent = S.toca ? "❚❚" : "▶"; b.setAttribute("aria-label", S.toca ? "Pausar" : "Continuar");
@@ -79221,7 +79630,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
     var R = window.PGX_dadosRelatorio();
     if(!R.itens.length){ alert("Nenhum cadastro na visão atual: ajuste os filtros do Painel Geral."); return; }
     var estavaAberto = A.aberto(), d0 = A.desenhos();
-    S = { R:R, i:0, ger:0, toca:true, ritmo:DUR.cad, cache:{}, t:0, tq:0, estavaAberto:estavaAberto, fs:false };
+    S = { R:R, i:0, ger:0, toca:true, ritmo:DUR.cad, cache:{}, semAval:{}, t:0, tq:0, estavaAberto:estavaAberto, fs:false };
     var box = document.createElement("div"); box.className = "apr"; box.id = "aprBox"; box.tabIndex = -1;
     box.setAttribute("role", "region"); box.setAttribute("aria-roledescription", "apresentação"); box.setAttribute("aria-label", "Apresentação dos cadastros selecionados");
     box.innerHTML = cascaHtml(); S.box = box;
@@ -79238,7 +79647,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
     $("aprAnt").onclick = anterior; $("aprProx").onclick = proximo; $("aprPlay").onclick = alternar; $("aprSair").onclick = function(){ fechar(); };
     $("aprRitmo").onclick = function(){
       var j = 0; RITMOS.forEach(function(r, n){ if(r[0] === S.ritmo) j = n; }); var r = RITMOS[(j + 1) % RITMOS.length];
-      S.ritmo = r[0]; this.textContent = "Ritmo · " + r[1]; if(S.sl[S.i].tipo === "cad") relogio(S.sl[S.i]);
+      S.ritmo = r[0]; this.textContent = "Ritmo · " + r[1]; if(S.sl[S.i].tipo === "cad" || S.sl[S.i].tipo === "aval") relogio(S.sl[S.i]);
     };
     $("aprLinha").addEventListener("click", function(ev){ var b = ev.target.closest(".sg"); if(b) ir(+b.getAttribute("data-i")); });
     // espera o mapa desenhar a seleção atual (como o relatório gerencial)
@@ -79254,6 +79663,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
     if(!S) return;
     S.T = totais(R); S.sl = montarSlides(R); linhaDoTempo();
     var m = A.mapa(); S.mover = function(){ posAlvo(); }; if(m) m.on("move zoom", S.mover);
+    if(A.perimetroEscuro) A.perimetroEscuro(true);      // perímetro total em preto com sombra, como no relatório
     box.classList.add("pronta");
     ir(0);
   };
@@ -79274,6 +79684,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
       var cheia = (document.fullscreenElement || document.webkitFullscreenElement) === painel || (painel && painel.classList.contains("pgm-fs-css"));
       if(cheia) window.PG_telaCheia("pgMapaPainel");
     }
+    if(A && A.perimetroEscuro) A.perimetroEscuro(false);
     if(A){ A.soltarSelecao(); if(!st.estavaAberto && window.PG_mapaFechar) window.PG_mapaFechar(); }
   }
   window.APR_fechar = function(){ fechar(); };
@@ -81965,7 +82376,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.14-2';
+window.APP_VERSAO = '2026.12.14-3';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.14-2';
