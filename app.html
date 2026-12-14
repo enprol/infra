@@ -5385,9 +5385,9 @@ body.modal-aberto .app-header{ pointer-events:none !important; opacity:.45 !impo
 /* foco visivel por teclado (so :focus-visible, nao afeta clique do mouse) */
 button:focus-visible,a[href]:focus-visible,summary:focus-visible,[role="tab"]:focus-visible,[tabindex]:not([tabindex="-1"]):focus-visible{outline:2px solid var(--marca-azul,#1F6FC0)!important;outline-offset:2px}
 /* transicoes suaves em controles (classes existentes continuam prevalecendo) */
-button,a,select,input,textarea{transition:background-color .15s ease,border-color .15s ease,box-shadow .15s ease,color .15s ease,transform .08s ease}
+button,a,select,input,textarea{transition:background-color .15s ease,border-color .15s ease,box-shadow .15s ease,color .15s ease,transform .08s ease,translate .08s ease}
 /* retorno fisico ao pressionar */
-button:not(:disabled):active{transform:translateY(1px)}
+button:not(:disabled):active{translate:0 1px}  /* 14/12/2026: "translate" soma ao transform do botão; com "transform", a seta centrada por translateY(-50%) pulava ~40 px a cada clique */
 /* numeros alinhados em colunas */
 table,input[type="number"]{font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
@@ -54376,7 +54376,7 @@ window.DRL_gerarPDF=async function(opts){
 
   window.CAMPO_getFicha = function(){ return CAMPO; };
   window.CAMPO_setFicha = function(o){
-    MIGROU_BENF = 0; CAMPO = (o && o.geral) ? garantirEstrutura(o) : null; CAMPO_render();
+    MIGROU_BENF = 0; CAMPO = (o && o.geral) ? garantirEstrutura(o) : null; CAMPO_render(); avisarFotos();
     if(MIGROU_BENF) setTimeout(marcarSujo, 0);                              // fotos das abas antigas foram para Benfeitorias: falta salvar
   };
 
@@ -54459,6 +54459,9 @@ window.DRL_gerarPDF=async function(opts){
      ===================================================================== */
   var _ = function(id){ return document.getElementById(id); };
   function clone(x){ return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); }
+  /* 14/12/2026: toda mudança nas fotos (daqui ou de fora da Mesa: envio de imagens, leitura do carimbo, ficha trocada) avisa quem
+     estiver mostrando as fotos (js/221). Sem isto a Mesa ficava com a lista velha até o F5, e a posição guardada apontava outra foto. */
+  function avisarFotos(){ try{ document.dispatchEvent(new CustomEvent("campo-fotos")); }catch(e){} }
   function marcarSujo(){ try{ if(window.CAD_marcarSujo) window.CAD_marcarSujo(); }catch(e){} }
 
   /* ---------- acesso por caminho: "geral.processo", "campos.fb_nome", "tecnico.nome" ---------- */
@@ -55471,7 +55474,9 @@ window.DRL_gerarPDF=async function(opts){
     mover: function(gid, i, dest, pos){
       var c = ctxFoto(gid, i), d = CAMPO && galeriaPorId(CAMPO, dest); if(!c || !d) return false;
       c.g.arr.splice(i, 1);
-      if(pos == null || pos > d.arr.length) pos = d.arr.length;
+      // pos conta só as fotos que aparecem na tela (registro sem imagem não conta)
+      var vis = []; d.arr.forEach(function(p, j){ if(p && p.src) vis.push(j); });
+      pos = (pos == null || pos >= vis.length) ? d.arr.length : vis[Math.max(0, pos)];
       d.arr.splice(pos, 0, c.p);
       if(gid !== dest){ c.p.galManual = 1; if(dest === GAL_MORTO) aoArquivar(c.p); }
       renderFotos(); marcarSujo();
@@ -55508,6 +55513,7 @@ window.DRL_gerarPDF=async function(opts){
       renderFotos(); marcarSujo();
       return true;
     },
+    adicionar: function(gid, files, passo){ return adicionarArquivos(gid, files, passo); },
     legenda: function(gid, i, v){ var c = ctxFoto(gid, i); if(c){ c.p.leg = v; marcarSujo(); } },
     coord: function(gid, i, z, E, N){ var c = ctxFoto(gid, i); return c ? editarCoordFoto(c.p, z, E, N) : { ok:false, erro:"foto não encontrada" }; },
     lerCoordenadas: function(forcar){ return lerCoordenadas(!!forcar); },
@@ -55517,30 +55523,40 @@ window.DRL_gerarPDF=async function(opts){
     if(!confirm("Excluir esta foto? Ela sai também da Ficha de Vistoria, da DESP 2 e da benfeitoria ligada a ela.")) return;
     window.CAMPO_mesa.excluir([{ gid:gid, i:i }]);
   };
+  // devolve a imagem reduzida, ou null quando o arquivo não abre como imagem (corrompido, HEIC do iPhone…)
   function lerArquivoImagem(file){
     return new Promise(function(ok){
       var rd = new FileReader();
       rd.onload = function(){
-        (window.AV_normalizarImagem ? window.AV_normalizarImagem(rd.result, { maxLado:1600, q:0.82 }) : Promise.resolve(rd.result)).then(ok);
+        Promise.resolve(window.AV_normalizarImagem ? window.AV_normalizarImagem(rd.result, { maxLado:1600, q:0.82 }) : rd.result).then(function(src){
+          if(src !== rd.result) return ok(src);                                  // recomprimida: abriu
+          var im = new Image(); im.onload = function(){ ok(src); }; im.onerror = function(){ ok(null); }; im.src = src;
+        }).catch(function(){ ok(null); });
       };
       rd.onerror = function(){ ok(null); };
       rd.readAsDataURL(file);
     });
   }
-  function adicionarArquivos(gid, files){
-    var g = CAMPO && galeriaPorId(CAMPO, gid); if(!g) return Promise.resolve();
-    var lista = Array.prototype.filter.call(files || [], function(f){ return /^image\//.test(f.type); });
-    if(!lista.length) return Promise.resolve();
-    var cadeia = Promise.resolve();
+  /* 14/12/2026: cada foto aparece assim que fica pronta; arquivo que não abre não trava os seguintes; a mesma imagem não entra
+     duas vezes no mesmo tópico. passo(feitas, total) = andamento. Devolve { ok, repetidas, falhas:[nomes] }. */
+  function adicionarArquivos(gid, files, passo){
+    var r = { ok:0, repetidas:0, falhas:[] }, cadeia = Promise.resolve(), feitas = 0;
+    var lista = Array.prototype.slice.call(files || []);                         // cópia: o campo de arquivo pode ser limpo no meio
+    if(!CAMPO || !galeriaPorId(CAMPO, gid)) return Promise.resolve(r);
     lista.forEach(function(file){
-      cadeia = cadeia.then(function(){ return lerArquivoImagem(file); }).then(function(src){
-        if(src) g.arr.push({ src:src, leg:"", em:new Date().toISOString() });
+      cadeia = cadeia.then(function(){ if(passo) passo(feitas, lista.length); return lerArquivoImagem(file); }).then(function(src){
+        feitas++;
+        if(!src){ r.falhas.push(file.name || "arquivo"); return; }
+        var g = CAMPO && galeriaPorId(CAMPO, gid), k = chaveFoto(src); if(!g){ r.falhas.push(file.name || "arquivo"); return; }
+        if(g.arr.some(function(p){ return p && p.src && chaveFoto(p.src) === k; })){ r.repetidas++; return; }
+        g.arr.push({ src:src, leg:"", em:new Date().toISOString() }); r.ok++;
+        marcarSujo(); renderFotos();
       });
     });
-    return cadeia.then(function(){ renderFotos(); marcarSujo(); });
+    return cadeia.then(function(){ return r; });
   }
   window.CAMPO_fotoAdd = function(input, gid){
-    var fs = input.files; adicionarArquivos(gid, fs).then(function(){ input.value = ""; });
+    var fs = input.files; adicionarArquivos(gid, fs).then(function(r){ input.value = ""; if(r.falhas.length) alert("Não consegui abrir como imagem: " + r.falhas.join(", ") + ".\nUse JPG ou PNG."); });
   };
 
   // arrastar e soltar (dentro da galeria, entre galerias, e arquivos vindos do computador)
@@ -55586,6 +55602,7 @@ window.DRL_gerarPDF=async function(opts){
     });
   }
   function renderFotos(){
+    avisarFotos();
     var box = _("campo_fotos_box"); if(!box || !CAMPO) return;
     var gs = galerias(CAMPO), n = 0, h = "", total = 0;
     gs.forEach(function(g){ total += g.arr.filter(function(p){ return p && p.src; }).length; });
@@ -56634,6 +56651,7 @@ window.DRL_gerarPDF=async function(opts){
   }
   var _lendoP = null;                                  // leitura em andamento (o PDF espera por ela)
   function relStatus(txt){
+    if(txt) try{ document.dispatchEvent(new CustomEvent("campo-leitura", { detail:{ txt:String(txt).replace(/<[^>]*>/g, ""), erro:/^<span/.test(txt) } })); }catch(e){}   // a Mesa de fotos mostra o andamento
     var el = _("cm_stat"); if(!el) return;
     if(txt){ el.innerHTML = txt; return; }
     if(!CAMPO) return;
@@ -56690,7 +56708,7 @@ window.DRL_gerarPDF=async function(opts){
       if(nMov) alert(nMov + " foto(s) com coordenada dentro da área abrangida pelo projeto foram movidas para “Área abrangida pelo projeto” no Relatório Fotográfico.");
       marcarSujo();
       relAtualizarMapa();
-      if(_("campo_fotos_box")) renderFotos();
+      renderFotos();
     }catch(e){
       relStatus('<span style="color:#b03a2e">Não consegui ler as coordenadas: ' + esc(e && e.message || e) + '. Tente de novo (precisa de internet na primeira vez).</span>');
     }finally{
@@ -56967,7 +56985,7 @@ window.DRL_gerarPDF=async function(opts){
       moveu = moverParaAreaDesap(mesmas);
     }
     marcarSujo(); relAtualizarMapa();
-    if(_("campo_fotos_box")) renderFotos();
+    renderFotos();
     return { ok:true, moveu:moveu };
   }
 
@@ -82708,7 +82726,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.14-7';
+window.APP_VERSAO = '2026.12.14-8';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.14-6';
@@ -84204,30 +84222,31 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
    Satélite em tela cheia; cartão de vidro escuro à esquerda (bandejas por tópico do relatório); a foto escolhida
    aparece presa no alfinete como uma cópia impressa. Cores dos tópicos = cores dos alfinetes (corGaleria, js/130). */
 body.mf-aberta{overflow:hidden}
-.mf-ov{position:fixed; inset:0; z-index:9000; background:#0a1a2c; font-family:"Segoe UI",system-ui,sans-serif; color:#e9f0f7;
+.mf-ov{--mf-larg:clamp(560px, 42vw, 760px); --mf-apoio:#a9bccf; position:fixed; inset:0; z-index:9000; background:#0a1a2c; font-family:"Segoe UI",system-ui,sans-serif; color:#e9f0f7;
   animation:mf-entra .28s cubic-bezier(.2,.8,.2,1)}
 @keyframes mf-entra{from{opacity:0; transform:scale(1.015)}to{opacity:1; transform:none}}
+@keyframes mf-aparece{from{opacity:0}to{opacity:1}}
 .mf-mapa{position:absolute; inset:0; background:#0a1a2c}
-.mf-carregando{position:absolute; inset:0; display:grid; place-items:center; color:#8fa6bd; font-size:14px}
+.mf-carregando{position:absolute; inset:0; display:grid; place-items:center; color:var(--mf-apoio); font-size:14px}
 
 /* ---- cartão ---- */
-.mf-card{position:absolute; z-index:1000; top:16px; left:16px; bottom:16px; width:min(560px, calc(100vw - 32px));
+.mf-card{position:absolute; z-index:1000; top:16px; left:16px; bottom:16px; width:var(--mf-larg);
   display:flex; flex-direction:column; border-radius:18px; overflow:hidden;
   background:rgba(9,27,48,.84); backdrop-filter:blur(16px) saturate(1.3); -webkit-backdrop-filter:blur(16px) saturate(1.3);
   border:1px solid rgba(255,255,255,.12); box-shadow:0 24px 60px rgba(0,0,0,.45)}
 .mf-top{display:flex; align-items:center; gap:10px; padding:16px 18px 10px}
 .mf-tit{flex:1; min-width:0}
 .mf-tit h2{margin:0; font:600 21px/1.1 Bahnschrift,"Segoe UI",sans-serif; letter-spacing:.01em; color:#fff}
-.mf-tit p{margin:3px 0 0; font-size:12.5px; color:#9db3c9; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.mf-tit p{margin:3px 0 0; font-size:12.5px; color:var(--mf-apoio); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .mf-ler,.mf-fim{border:0; border-radius:10px; padding:8px 13px; font:600 13px "Segoe UI",sans-serif; cursor:pointer; white-space:nowrap}
 .mf-ler{background:rgba(255,255,255,.08); color:#dce7f2; border:1px solid rgba(255,255,255,.14)}
 .mf-ler:hover{background:rgba(255,255,255,.14)}
 .mf-fim{background:#f2c230; color:#0b2f55}
 .mf-fim:hover{background:#ffd34d}
-.mf-dica{padding:0 18px 10px; font-size:12.5px; line-height:1.45; color:#8fa6bd; border-bottom:1px solid rgba(255,255,255,.08)}
+.mf-dica{padding:0 18px 10px; font-size:12.5px; line-height:1.45; color:var(--mf-apoio); border-bottom:1px solid rgba(255,255,255,.08)}
 
 .mf-bandejas{flex:1; overflow:auto; padding:6px 12px 14px; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.2) transparent}
-.mf-bandeja{margin:8px 0; padding:10px 10px 12px; border-radius:14px; background:rgba(255,255,255,.035); border:1px solid transparent; transition:background .15s,border-color .15s}
+.mf-bandeja{position:relative; margin:8px 0; padding:10px 10px 12px; border-radius:14px; background:rgba(255,255,255,.035); border:1px solid transparent; transition:background .15s,border-color .15s}
 .mf-bandeja.alvo{background:rgba(242,194,48,.08); border-color:rgba(242,194,48,.55)}
 .mf-bandeja h3,.mf-bandeja summary{display:flex; align-items:center; gap:8px; margin:0 0 9px; font:600 14px/1.2 "Segoe UI",sans-serif; color:#fff}
 .mf-bandeja summary{cursor:pointer; list-style:none; margin:0}
@@ -84235,34 +84254,34 @@ body.mf-aberta{overflow:hidden}
 .mf-bandeja.morto[open] summary{margin-bottom:9px}
 .mf-bandeja.morto{background:transparent; border:1px dashed rgba(255,255,255,.16)}
 .mf-bandeja .pin{width:13px; height:13px; flex:none; border-radius:50% 50% 50% 0; transform:rotate(-45deg); background:var(--c); box-shadow:0 0 0 2px rgba(255,255,255,.85)}
-.mf-bandeja .q{font:600 12px Bahnschrift,sans-serif; color:#9db3c9; background:rgba(255,255,255,.07); border-radius:20px; padding:2px 8px}
-.mf-bandeja .nota{font-weight:400; font-size:12px; color:#7d93a9}
+.mf-bandeja .q{font:600 12px Bahnschrift,sans-serif; color:var(--mf-apoio); background:rgba(255,255,255,.07); border-radius:20px; padding:2px 8px}
+.mf-bandeja .nota{font-weight:400; font-size:12px; color:var(--mf-apoio)}
 .mf-add{margin-left:auto; width:28px; height:28px; display:grid; place-items:center; border-radius:8px; cursor:pointer; color:#cfe0f0; font-size:17px; background:rgba(255,255,255,.07)}
 .mf-add:hover{background:rgba(255,255,255,.15)}
 .mf-add input{position:absolute; width:1px; height:1px; opacity:0}
 .mf-add:focus-within{outline:2px solid #f2c230; outline-offset:2px}
 
-.mf-grade{display:grid; grid-template-columns:repeat(auto-fill, minmax(118px, 1fr)); gap:9px; min-height:58px}
-.mf-vazia{grid-column:1/-1; display:grid; place-items:center; height:58px; border-radius:10px; border:1px dashed rgba(255,255,255,.18); color:#7d93a9; font-size:12.5px}
-.mf-marca{width:4px; border-radius:3px; background:#f2c230; box-shadow:0 0 12px #f2c230; margin:0 -6px; justify-self:center; min-height:96px}
+.mf-grade{display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:9px; min-height:58px}   /* sempre 4 por linha (Fernando, 14/12/2026) */
+.mf-vazia{grid-column:1/-1; display:grid; place-items:center; height:58px; border-radius:10px; border:1px dashed rgba(255,255,255,.18); color:var(--mf-apoio); font-size:12.5px}
+.mf-marca{position:absolute; z-index:3; width:4px; border-radius:3px; background:#f2c230; box-shadow:0 0 12px #f2c230; pointer-events:none}   /* flutua no vão: não empurra as fotos */
 
 /* ---- miniatura ---- */
-.mf-ft{position:relative; display:flex; flex-direction:column; padding:0; margin:0; border:0; border-radius:10px; overflow:hidden; cursor:grab; text-align:left;
-  background:#12304f; color:#dce7f2; box-shadow:inset 0 -3px 0 var(--c); transition:transform .12s, box-shadow .12s}
-.mf-ft:hover{transform:translateY(-2px)}
-.mf-ft:focus-visible{outline:2px solid #f2c230; outline-offset:2px}
-.mf-ft.on{box-shadow:inset 0 -3px 0 var(--c), 0 0 0 2px #f2c230; transform:none}
+.mf-ft{position:relative; border-radius:10px; cursor:grab; background:#12304f; color:#dce7f2; box-shadow:inset 0 -3px 0 var(--c); transition:translate .12s, box-shadow .12s}
+.mf-ft-b{display:block; width:100%; height:100%; padding:0; margin:0; border:0; border-radius:10px; overflow:hidden; background:none; color:inherit; text-align:left; cursor:inherit}
+.mf-ft:hover{translate:0 -2px}
+.mf-ft.on{box-shadow:inset 0 -3px 0 var(--c), 0 0 0 2px #f2c230; translate:none}
 .mf-ft.arrastando{opacity:.35}
 .mf-ft.chegou{animation:mf-chegou .7s ease-out}
 @keyframes mf-chegou{0%{box-shadow:inset 0 -3px 0 var(--c), 0 0 0 6px rgba(242,194,48,.8)}100%{box-shadow:inset 0 -3px 0 var(--c), 0 0 0 2px #f2c230}}
 .mf-ft .im{display:block; aspect-ratio:4/3; overflow:hidden; background:#0a1a2c}
+.mf-ft img:not([src]){visibility:hidden}
 .mf-ft img{width:100%; height:100%; object-fit:cover; display:block; pointer-events:none}
 .mf-ft .n{position:absolute; top:6px; left:6px; min-width:22px; height:22px; padding:0 5px; box-sizing:border-box; border-radius:11px;
   display:grid; place-items:center; background:var(--c); color:#fff; font:700 12px/1 Bahnschrift,sans-serif; box-shadow:0 0 0 2px rgba(255,255,255,.9), 0 2px 5px rgba(0,0,0,.4)}
-.mf-ft .xy{position:absolute; top:6px; right:6px; font:600 10.5px/1 "Segoe UI",sans-serif; font-style:normal; padding:3px 6px; border-radius:6px; background:rgba(10,26,44,.82); color:#ffcf6b}
+.mf-ft .xy{position:absolute; top:6px; right:6px; font:600 11px/1 "Segoe UI",sans-serif; font-style:normal; padding:3px 6px; border-radius:6px; background:rgba(10,26,44,.88); color:#ffcf6b}
 .mf-ft .bf{position:absolute; top:32px; left:6px; font:700 10.5px/1 Bahnschrift,sans-serif; font-style:normal; padding:3px 6px; border-radius:6px; background:#f2c230; color:#0b2f55}
-.mf-ft .lg{display:block; padding:0; margin:6px 8px 8px; font-size:11.5px; line-height:1.3; box-sizing:content-box; height:2.6em; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical}
-.mf-ft .lg em{color:#7d93a9}
+.mf-ft .lg{display:block; padding:0; margin:6px 8px 8px; font-size:12px; line-height:1.3; box-sizing:content-box; height:2.6em; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical}
+.mf-ft .lg em{color:var(--mf-apoio)}
 
 /* ---- inspetor da foto escolhida (rodapé do cartão) ---- */
 .mf-insp{position:relative; display:grid; grid-template-columns:132px 1fr; gap:12px; padding:14px 16px 16px; border-top:1px solid rgba(255,255,255,.1);
@@ -84276,41 +84295,53 @@ body.mf-aberta{overflow:hidden}
 .mf-i-c{min-width:0}
 .mf-i-h{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; padding-right:26px}
 .mf-i-h b{font:600 17px/1 Bahnschrift,sans-serif; color:#fff; border-left:4px solid var(--c); padding-left:7px}
-.mf-i-h span{font-size:12px; color:#9db3c9}
+.mf-i-h span{font-size:12px; color:var(--mf-apoio)}
 .mf-ord{margin-left:auto; display:flex; gap:4px}
 .mf-ord button,.mf-i-x{border:0; border-radius:7px; background:rgba(255,255,255,.08); color:#dce7f2; cursor:pointer; padding:4px 8px; font-size:12px}
 .mf-ord button:hover,.mf-i-x:hover{background:rgba(255,255,255,.16)}
 .mf-i-x{position:absolute; top:10px; right:10px}
 .mf-i-bf{margin-top:7px; font-size:12px; line-height:1.4; color:#ffe7a3}
 .mf-i-lg{display:block; margin-top:9px}
-.mf-i-lg span{display:block; font-size:12px; color:#9db3c9; margin-bottom:3px}
+.mf-i-lg span{display:block; font-size:12px; color:var(--mf-apoio); margin-bottom:3px}
 .mf-i-lg select,.mf-i-outro{width:100%; box-sizing:border-box; border:1px solid rgba(255,255,255,.18); border-radius:9px; background:rgba(255,255,255,.07); color:#fff; padding:8px 10px; font:14px "Segoe UI",sans-serif}
 .mf-i-lg select:focus,.mf-i-outro:focus{outline:none; border-color:#f2c230; background:rgba(255,255,255,.1)}
-.mf-mv{display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-top:9px; font-size:12px; color:#9db3c9}
+.mf-mv{display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-top:9px; font-size:12px; color:var(--mf-apoio)}
 .mf-mv button{display:inline-flex; align-items:center; gap:5px; border:0; border-radius:7px; background:rgba(255,255,255,.07); color:#dce7f2; padding:4px 9px; font:12px "Segoe UI",sans-serif; cursor:pointer}
 .mf-mv button:hover{background:rgba(255,255,255,.15)}
 .mf-mv button i{width:9px; height:9px; border-radius:50%; background:var(--c)}
-.mf-ov button:focus-visible,.mf-ov input:focus-visible{outline:2px solid #f2c230; outline-offset:2px}
+/* a regra geral do app pinta o foco de azul (some neste fundo escuro) */
+.mf-ov :is(button,input,select,summary,a,[tabindex]):focus-visible{outline:2px solid #f2c230 !important; outline-offset:2px}
+.mf-ft-b:focus-visible{outline-offset:3px !important}
+.mf-tela .mf-t-p:focus-visible{outline:none !important} .mf-tela .mf-t-p:focus-visible span{outline:2px solid #f2c230; outline-offset:2px}
+.mf-so-leitor{position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+.mf-ov button[aria-disabled=true]:not(.mf-t-p){opacity:.4; cursor:default}
+/* arrastando uma foto, o rodapé do cartão vira lixeira */
+.mf-lixo{position:absolute; z-index:5; left:12px; right:12px; bottom:12px; height:74px; display:flex; align-items:center; justify-content:center; gap:10px; border-radius:14px; border:2px dashed #ff8d7e; background:rgba(46,16,18,.95); color:#ffb3a8; font:600 14.5px "Segoe UI",sans-serif;
+  opacity:0; visibility:hidden; translate:0 12px; transition:opacity .15s, translate .15s, visibility .15s}
+.mf-lixo svg{width:20px; height:20px; pointer-events:none} .mf-lixo span{pointer-events:none}
+.mf-card.arrastando .mf-lixo{opacity:1; visibility:visible; translate:none}
+.mf-lixo.alvo{background:#ff8d7e; color:#3a0d07; border-style:solid}
 
 .mf-i-outro{margin-top:6px}
 .mf-i-lg select option{background:#0f2b4a; color:#fff}
 
 /* ---- abas Fotos | Coordenadas ---- */
-.mf-abas{display:flex; align-items:center; gap:4px; padding:0 14px 10px}
-.mf-abas [data-mf-aba]{border:0; border-radius:9px; padding:7px 12px; background:transparent; color:#9db3c9; font:600 13px "Segoe UI",sans-serif; cursor:pointer}
+.mf-abas,.mf-abas [role=tablist]{display:flex; align-items:center; gap:4px}
+.mf-abas{padding:0 14px 10px}
+.mf-abas [data-mf-aba]{border:0; border-radius:9px; padding:7px 12px; background:transparent; color:var(--mf-apoio); font:600 13px "Segoe UI",sans-serif; cursor:pointer}
 .mf-abas [data-mf-aba]:hover{color:#fff; background:rgba(255,255,255,.06)}
 .mf-abas [data-mf-aba].on{background:rgba(255,255,255,.12); color:#fff; box-shadow:inset 0 -2px 0 #f2c230}
 
 /* ---- aba Coordenadas ---- */
 .mf-coords{flex:1; overflow:auto; padding:4px 12px 14px; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.2) transparent}
-.mf-c-bar{display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:6px 2px 10px; font-size:12.5px; color:#9db3c9}
+.mf-c-bar{display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:6px 2px 10px; font-size:12.5px; color:var(--mf-apoio)}
 .mf-c-bar b{font:600 14px Bahnschrift,sans-serif; color:#fff}
 .mf-c-bar > span{flex:1; min-width:150px}
 .mf-c-bar button{display:inline-flex; align-items:center; gap:5px}
 .mf-c-bar button{border:1px solid rgba(255,255,255,.14); border-radius:9px; background:rgba(255,255,255,.07); color:#dce7f2; padding:6px 10px; font:600 12px "Segoe UI",sans-serif; cursor:pointer}
 .mf-c-bar button:hover{background:rgba(255,255,255,.14)}
 .mf-c-tab{width:100%; border-collapse:separate; border-spacing:0 3px; font-size:13px}
-.mf-c-tab thead th{position:sticky; top:0; z-index:1; background:rgba(9,27,48,.97); text-align:left; font:600 11.5px "Segoe UI",sans-serif; color:#8fa6bd; padding:6px 6px}
+.mf-c-tab thead th{position:sticky; top:0; z-index:1; background:rgba(9,27,48,.97); text-align:left; font:600 11.5px "Segoe UI",sans-serif; color:var(--mf-apoio); padding:6px 6px}
 .mf-c-tab .c-g th{padding:12px 4px 4px; text-align:left; font:600 13px "Segoe UI",sans-serif; color:#fff}
 .mf-c-tab .c-g .pin{display:inline-block; width:11px; height:11px; margin-right:7px; border-radius:50% 50% 50% 0; transform:rotate(-45deg); background:var(--c); box-shadow:0 0 0 2px rgba(255,255,255,.85)}
 .mf-c-tab tbody.morto{opacity:.7}
@@ -84333,21 +84364,27 @@ body.mf-aberta{overflow:hidden}
 .mf-c-tab .st-nao,.mf-c-tab .st-pend{color:#ffb0a8} .mf-c-tab .st-erro{color:#ffb0a8; background:rgba(255,92,92,.18) !important}
 
 /* ---- tela cheia ---- */
-.mf-tela{position:absolute; inset:0; z-index:3000; background:rgba(3,10,18,.96); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:16px 0; box-sizing:border-box; animation:mf-entra .2s ease-out}
-.mf-tela img{max-width:calc(100vw - 140px); max-height:calc(100vh - 150px); min-height:0; object-fit:contain; box-shadow:0 20px 60px rgba(0,0,0,.6)}
-.mf-t-leg{flex:none; max-width:min(900px, calc(100vw - 40px)); display:flex; flex-wrap:wrap; align-items:baseline; justify-content:center; gap:4px 10px; padding:9px 16px; border-radius:12px; background:rgba(9,27,48,.85); text-align:center}
-.mf-t-leg b{font:600 16px Bahnschrift,sans-serif; color:#fff; border-left:4px solid var(--c); padding-left:8px}
-.mf-t-leg span{font-size:14.5px; color:#e9f0f7} .mf-t-leg span.vaz{color:#8fa6bd; font-style:italic}
-.mf-t-leg small{flex-basis:100%; font-size:12px; color:#8fa6bd}
-.mf-t-x,.mf-t-p{position:absolute; border:0; border-radius:12px; background:rgba(255,255,255,.1); color:#fff; cursor:pointer}
-.mf-t-x{top:16px; right:16px; width:42px; height:42px; font-size:18px}
-.mf-t-p{top:50%; transform:translateY(-50%); width:52px; height:80px; font-size:40px; line-height:1}
-.mf-t-p.ant{left:16px} .mf-t-p.prox{right:16px}
-.mf-t-x:hover,.mf-t-p:hover:not(:disabled){background:#f2c230; color:#0b2f55}
-.mf-t-p:disabled{opacity:.25; cursor:default}
+.mf-tela{position:absolute; inset:0; z-index:3000; background:rgba(3,10,18,.97); display:grid; grid-template:minmax(0, 1fr) auto / minmax(0, 1fr); animation:mf-aparece .15s ease-out}
+/* tudo tem lugar fixo: trocar de foto (deitada, em pé, com ou sem legenda) não mexe em nenhum controle */
+.mf-t-palco{position:relative; margin:16px 92px 12px; touch-action:pan-y}
+.mf-t-palco img{position:absolute; inset:0; width:100%; height:100%; object-fit:contain; user-select:none}
+.mf-t-leg{justify-self:center; box-sizing:border-box; width:min(820px, calc(100vw - 24px)); margin-bottom:14px; padding:10px 16px 11px; border-radius:12px; background:rgba(9,27,48,.9); text-align:center}
+.mf-t-l1{display:flex; align-items:baseline; justify-content:center; gap:10px; height:22px}
+.mf-t-l1 b{flex:none; font:600 16px/22px Bahnschrift,sans-serif; color:#fff; border-left:4px solid var(--c); padding-left:8px; font-variant-numeric:tabular-nums}
+.mf-t-l1 span{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14.5px; line-height:22px; color:#e9f0f7} .mf-t-l1 span.vaz{color:var(--mf-apoio); font-style:italic}
+.mf-t-leg small{display:block; margin-top:2px; font-size:12.5px; line-height:18px; color:var(--mf-apoio); font-variant-numeric:tabular-nums}
+.mf-t-x,.mf-t-p{position:absolute; border:0; color:#fff; cursor:pointer}
+.mf-t-x{top:16px; right:22px; width:44px; height:44px; border-radius:12px; background:rgba(255,255,255,.1); font-size:18px}
+/* a faixa lateral inteira passa a foto: o ponteiro pode ficar parado em qualquer altura */
+.mf-t-p{top:130px; bottom:130px; width:88px; padding:0; display:grid; place-items:center; background:none}
+.mf-t-p span{width:52px; height:80px; display:grid; place-items:center; border-radius:12px; background:rgba(255,255,255,.12)}
+.mf-t-p.ant{left:0} .mf-t-p.prox{right:0}
+.mf-t-x:hover,.mf-t-p:hover:not([aria-disabled=true]) span{background:#f2c230; color:#0b2f55}
+.mf-t-p[aria-disabled=true]{cursor:default} .mf-t-p[aria-disabled=true] span{opacity:.25}
+.mf-tela button:active{translate:none !important}
 
-.mf-t-xy{flex-basis:100%; display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:8px; margin-top:4px}
-.mf-t-xy label{display:inline-flex; align-items:center; gap:5px; font-size:12px; color:#9db3c9}
+.mf-t-xy{display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:8px; margin-top:7px}
+.mf-t-xy label{display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--mf-apoio)}
 .mf-t-xy input{width:74px; box-sizing:border-box; border:1px solid rgba(255,255,255,.2); border-radius:7px; background:rgba(0,0,0,.25); color:#fff; padding:5px 7px; font:600 14px Bahnschrift,"Segoe UI",sans-serif; font-variant-numeric:tabular-nums}
 .mf-t-xy label:first-child input{width:40px}
 .mf-t-xy input:focus{outline:none; border-color:#f2c230}
@@ -84362,10 +84399,9 @@ body.mf-aberta{overflow:hidden}
 .mf-varias[aria-pressed=true]{background:#f2c230; border-color:#f2c230; color:#0b2f55}
 .mf-varias[hidden],.mf-insp[hidden],.mf-lote[hidden],.mf-aviso[hidden]{display:none}
 .mf-ft .im{position:relative}
-.mf-ft .del{position:absolute; right:6px; bottom:6px; width:28px; height:28px; display:grid; place-items:center; border-radius:8px; background:rgba(10,26,44,.86); color:#e9f0f7; cursor:pointer; opacity:0; transition:opacity .12s, background .12s, color .12s}
-.mf-ft:hover .del,.mf-ft:focus-visible .del,.mf-ft.on .del{opacity:1}
-.mf-ft .del:hover{background:var(--mf-del); color:#3a0d07}
-@media (hover:none){ .mf-ft .del{opacity:1} }
+.mf-ft .del{position:absolute; right:5px; bottom:51px; width:28px; height:28px; padding:0; display:grid; place-items:center; border:0; border-radius:8px; background:rgba(10,26,44,.8); color:#e9f0f7; cursor:pointer; transition:background .12s, color .12s}
+.mf-ft .del[hidden],.mf-card:not(.varias) .mf-ft .mk{display:none}
+.mf-ft .del:hover,.mf-ft .del:focus-visible{background:var(--mf-del); color:#3a0d07}
 .mf-card.varias .mf-ft{cursor:pointer}
 .mf-ft .mk{position:absolute; right:6px; bottom:6px; width:24px; height:24px; box-sizing:border-box; border-radius:50%; border:2px solid #fff; background:rgba(10,26,44,.55); box-shadow:0 1px 4px rgba(0,0,0,.5)}
 .mf-ft.marc{box-shadow:inset 0 -3px 0 var(--c), 0 0 0 2px #f2c230}
@@ -84379,18 +84415,18 @@ body.mf-aberta{overflow:hidden}
 .mf-i-del,.mf-lote .del,.mf-t-del{display:inline-flex; align-items:center; justify-content:center; gap:7px; border:1px solid rgba(255,141,126,.42); border-radius:9px; background:rgba(255,141,126,.1); color:var(--mf-del); font:600 12.5px "Segoe UI",sans-serif; cursor:pointer}
 .mf-i-del{padding:7px 8px}
 .mf-i-del:hover,.mf-lote .del:hover:not(:disabled),.mf-t-del:hover{background:var(--mf-del); border-color:var(--mf-del); color:#3a0d07}
-.mf-t-del{position:absolute; top:68px; right:16px; width:42px; height:42px; padding:0; border-radius:12px}   /* na margem, embaixo do fechar: não cobre a foto */
+.mf-t-del{position:absolute; top:70px; right:22px; width:44px; height:44px; padding:0; border-radius:12px}   /* na margem, embaixo do fechar: não cobre a foto */
 .mf-ov:has(.mf-tela) .mf-aviso{top:18px; bottom:auto; left:50%; max-width:min(460px, calc(100vw - 160px))}   /* não cobre a legenda nem as coordenadas */
 
 .mf-lote{display:flex; align-items:center; gap:8px; padding:13px 16px; border-top:1px solid rgba(255,255,255,.1); background:rgba(4,16,30,.55); animation:mf-sobe .22s ease-out}
-.mf-lote span{flex:1; font-size:13px; color:#9db3c9}
+.mf-lote span{flex:1; font-size:13px; color:var(--mf-apoio)}
 .mf-lote span b{font:600 19px/1 Bahnschrift,sans-serif; color:#fff; margin-right:2px}
 .mf-lote button{padding:9px 14px; font:600 13px "Segoe UI",sans-serif; cursor:pointer}
 .mf-lote button:not(.del){border:1px solid rgba(255,255,255,.14); border-radius:9px; background:rgba(255,255,255,.07); color:#dce7f2}
 .mf-lote button:not(.del):hover:not(:disabled){background:rgba(255,255,255,.15)}
 .mf-lote button:disabled{opacity:.4; cursor:default}
 
-.mf-aviso{position:absolute; z-index:3100; left:calc(50% + 288px); bottom:26px; transform:translateX(-50%); display:flex; align-items:center; gap:18px; max-width:min(460px, calc(100vw - 660px)); box-sizing:border-box; padding:12px 12px 12px 17px;
+.mf-aviso{position:absolute; z-index:3100; left:calc(50% + var(--mf-larg) / 2 + 8px); bottom:26px; transform:translateX(-50%); display:flex; align-items:center; gap:18px; max-width:min(460px, calc(100vw - var(--mf-larg) - 100px)); box-sizing:border-box; padding:12px 12px 12px 17px;
   border-radius:13px; background:#fbfaf6; color:#1d2b3a; box-shadow:0 18px 44px rgba(0,0,0,.5); animation:mf-aviso .26s cubic-bezier(.2,.8,.2,1)}
 @keyframes mf-aviso{from{opacity:0; transform:translate(-50%, 14px)}to{opacity:1; transform:translate(-50%, 0)}}
 .mf-aviso b{display:block; font:600 15px/1.25 Bahnschrift,"Segoe UI",sans-serif}
@@ -84399,7 +84435,7 @@ body.mf-aberta{overflow:hidden}
 .mf-aviso button:hover{background:#17497d}
 
 /* ---- camadas (canto superior direito do mapa) ---- */
-.mf-cams{position:absolute; z-index:1000; top:16px; right:16px; display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; max-width:calc(100vw - 620px)}
+.mf-cams{position:absolute; z-index:1000; top:16px; right:16px; display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; max-width:calc(100vw - var(--mf-larg) - 60px)}
 .mf-cams label,.mf-cams button{display:inline-flex; align-items:center; gap:7px; padding:7px 11px; border-radius:10px; border:1px solid rgba(255,255,255,.14);
   background:rgba(9,27,48,.8); backdrop-filter:blur(10px); color:#e9f0f7; font:12.5px "Segoe UI",sans-serif; cursor:pointer}
 .mf-cams input{accent-color:#f2c230; margin:0}
@@ -84446,14 +84482,23 @@ body.mf-aberta{overflow:hidden}
 .mf-lanca button:focus-visible{outline:2px solid #f2c230; outline-offset:2px}
 
 @media (max-width:900px){
+  .mf-ov{--mf-larg:auto}
+  .mf-aviso{left:50%}
   .mf-card{top:auto; height:62vh; width:auto; right:10px; left:10px; bottom:10px}
   .mf-cams{max-width:calc(100vw - 32px)}
   .mf-aviso{left:50%; bottom:20px; width:calc(100vw - 32px); max-width:460px}
   #panel-desp1-campo .mf-lanca{grid-template-columns:1fr}
 }
+@media (max-width:560px){
+  .mf-grade{gap:6px}
+  .mf-ft .lg{margin:5px 5px 7px; font-size:11px} .mf-ft .del{bottom:46px}
+  .mf-ft .xy{display:none}   /* a falta de coordenada continua no rótulo da foto e na aba Coordenadas */
+  .mf-insp{grid-template-columns:1fr} .mf-i-e{flex-direction:row; width:auto; align-items:end}
+  .mf-t-palco{margin:70px 8px 8px} .mf-t-del{top:16px; right:74px} .mf-t-p{width:60px}
+}
 @media (prefers-reduced-motion: reduce){
   .mf-aviso,.mf-lote,.mf-tela,.mf-ov,.mf-insp,.mf-pola-f,.mf-ft.chegou{animation:none}
-  .mf-ft,.mf-ov .cm-pin{transition:none}
+  .mf-ft,.mf-ov .cm-pin,.mf-lixo{transition:none}
 }
 @media print{ .mf-ov,.mf-lanca{display:none !important} }
 </style><script>/* ===== Mesa de fotos (DESP 1 › Campo) — 12/12/2026 (Fernando) =====
@@ -84463,7 +84508,10 @@ body.mf-aberta{overflow:hidden}
    Escolher uma foto voa o mapa até o alfinete e mostra a foto presa nele. Tudo grava pelo Campo (CAMPO_mesa, js/130).
    12/12/2026 (2ª rodada): aba Coordenadas (fuso/E/N editáveis, a leitura do carimbo erra às vezes), fotos em tela cheia e
    escolha de quais tópicos saem no PDF; os tópicos 5 e 6 antigos não existem mais na tela (só no PDF).
-   14/12/2026: excluir foto (miniatura, foto escolhida, tela cheia, tecla Delete ou várias com "Selecionar"), com Desfazer. */
+   14/12/2026: excluir foto (miniatura, foto escolhida, tela cheia, tecla Delete ou várias com "Selecionar"), com Desfazer.
+   14/12/2026 (2ª rodada): 4 fotos por linha; a tela só muda o que mudou (cada foto tem um elemento fixo e uma miniatura leve, em
+   vez de 20–60 MB de imagem redesenhados a cada gesto) e acompanha o Campo pelo aviso "campo-fotos"; tela cheia com controles
+   parados; lixeira ao arrastar, Ctrl/Shift+clique; teclado e leitor de tela. */
 (function(){
   "use strict";
   function $(id){ return document.getElementById(id); }
@@ -84475,15 +84523,58 @@ body.mf-aberta{overflow:hidden}
     "Benfeitoria reprodutiva dentro da faixa de domínio", "Benfeitoria reprodutiva fora da faixa de domínio",
     "Benfeitoria não reprodutiva dentro da faixa de domínio", "Benfeitoria não reprodutiva fora da faixa de domínio",
     "Imagem panorâmica da propriedade", "Porteira de acesso", "Galinheiro", "Criação de gado", "Curral", "Curso d'água", "Rio", "Poço"];
-  var M = { ov:null, mapa:null, pins:{}, cam:{}, sel:null, D:null, arr:null, vis:{ desap:true, total:true }, voltar:null, aba:"fotos", tela:-1, varias:false, marc:{}, desf:[] };
+  var M = { ov:null, mapa:null, pins:{}, cam:{}, tl:{}, sec:{}, pola:null, ancora:null, lendo:"", sel:null, D:null, arr:null, vis:{ desap:true, total:true }, voltar:null, aba:"fotos", tela:-1, varias:false, marc:{}, desf:[] };
   var LIXO = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 4.2h11M6.2 4V2.6h3.6V4M4 4.2l.6 9.2h6.8l.6-9.2M6.7 6.8v4.2M9.3 6.8v4.2" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var SIT = { ok:"lida", corr:"corrigida", dist:"distante, confira", man:"digitada", nao:"sem leitura" };
 
   function ehCampoAtivo(){ var P = $("panel-desp1-campo"); return P && P.classList.contains("ativa"); }
-  function chaveSel(f){ return f ? f.gid + "#" + f.src.length + ":" + f.src.slice(-40) : ""; }
+  function chaveSel(f){ return f ? f.k : ""; }
+  /* a chave vem da imagem, não do tópico: continua a mesma quando a foto muda de lugar (imagem repetida ganha ~2, ~3…) */
+  function impressao(src){ return src.length + ":" + src.substr(src.length >> 1, 16) + src.slice(-40); }
+  function ler(){
+    var D = window.CAMPO_mesa.dados(), vistas = {}; if(!D) return null;
+    D.galerias.forEach(function(g){ g.fotos.forEach(function(f){
+      var b = impressao(f.src); vistas[b] = (vistas[b] || 0) + 1;
+      f.k = b + (vistas[b] > 1 ? "~" + vistas[b] : "");
+    }); });
+    return D;
+  }
   function todas(){ var out = []; (M.D ? M.D.galerias : []).forEach(function(g){ g.fotos.forEach(function(f){ out.push(f); }); }); return out; }
-  function achar(k){ return todas().filter(function(f){ return chaveSel(f) === k; })[0] || null; }
+  function achar(k){ return k ? todas().filter(function(f){ return f.k === k; })[0] || null : null; }
+  // antes de gravar: relê o Campo, para a posição (gid, i) ser a de agora mesmo que algo tenha mudado por fora
+  function fresca(f){ if(!f) return null; M.D = ler() || M.D; return achar(f.k); }
   function gal(id){ return (M.D ? M.D.galerias : []).filter(function(g){ return g.id === id; })[0]; }
+  function nome(f){ return f.n ? "Foto " + f.n : "Foto do arquivo morto"; }
+  function calmo(){ return window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  function falar(txt){ var e = M.ov && M.ov.querySelector("[data-mf=fala]"); if(!e) return; e.textContent = ""; setTimeout(function(){ e.textContent = txt; }, 40); }   // leitor de tela
+
+  /* ---------------- miniaturas: a foto inteira (1600 px, ~500 KB) só é usada na tela cheia e na cópia do mapa ---------------- */
+  var MINI = {}, fila = [], fazendo = 0;
+  function mini(src, pronto){
+    if(!/^data:/.test(src)) return pronto(src);
+    var k = impressao(src), m = MINI[k];
+    if(m && m.url) return pronto(m.url);
+    if(m){ m.quem.push(pronto); return; }
+    MINI[k] = { quem:[pronto] }; fila.push([k, src]); fazerMinis();
+  }
+  function fazerMinis(){
+    while(fazendo < 3 && fila.length) (function(x){
+      fazendo++;
+      var im = new Image(), fim = function(url){ var m = MINI[x[0]]; m.url = url; m.quem.splice(0).forEach(function(q){ q(url); }); fazendo--; fazerMinis(); };
+      im.onload = function(){
+        try{
+          var e = Math.min(1, 400 / Math.min(im.naturalWidth, im.naturalHeight * 4 / 3)), c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round(im.naturalWidth * e)); c.height = Math.max(1, Math.round(im.naturalHeight * e));
+          var g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(im, 0, 0, c.width, c.height);
+          c.toBlob(function(b){ fim(b ? URL.createObjectURL(b) : x[1]); }, "image/jpeg", .82);
+        }catch(err){ fim(x[1]); }
+      };
+      im.onerror = function(){ fim(x[1]); };
+      im.src = x[1];
+    })(fila.shift());
+  }
+  // põe a miniatura num <img>; se a imagem pedida mudar no caminho, vale a última
+  function porMini(img, src){ if(img._src === src) return; img._src = src; mini(src, function(u){ if(img._src === src) img.src = u; }); }
   function vinculo(src){ try{ return window.BNF_fotoVinculo ? window.BNF_fotoVinculo(src) : null; }catch(e){ return null; } }
 
   function legendaSai(f){ var v = vinculo(f.src); return v && window.BNF_legendaFoto ? window.BNF_legendaFoto(v, f.leg) : f.leg; }   // a que sai no relatório
@@ -84503,25 +84594,30 @@ body.mf-aberta{overflow:hidden}
     M.voltar = origem || document.activeElement;
     var ctd = ""; try{ ctd = window.__CAD_ATUAL && window.__CAD_ATUAL.ctd ? String(window.__CAD_ATUAL.ctd).split(" - ")[0] : ""; }catch(e){}
     var ov = M.ov = document.createElement("div"); ov.className = "mf-ov"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-label", "Mesa de fotos");
-    ov.innerHTML = '<div class="mf-mapa" id="mf_mapa"><div class="mf-carregando">Carregando o satélite…</div></div>'
+    ov.innerHTML = '<div class="mf-mapa" id="mf_mapa" role="region" aria-label="Mapa com os alfinetes das fotos"><div class="mf-carregando">Carregando o satélite…</div></div>'
       + '<section class="mf-card">'
       +   '<header class="mf-top"><div class="mf-tit"><h2>Mesa de fotos</h2><p>' + esc(ctd ? (/^CTD/i.test(ctd) ? ctd : "CTD " + ctd) : "Fotografias de campo") + ' <span data-mf="resumo"></span></p></div>'
       +   '<button type="button" class="mf-fim" data-mf-a="fechar">Concluir</button></header>'
-      +   '<div class="mf-abas" role="tablist"><button type="button" role="tab" data-mf-aba="fotos">Fotos e legendas</button><button type="button" role="tab" data-mf-aba="coord">Coordenadas</button>'
+      +   '<div class="mf-abas"><div role="tablist" aria-label="Mesa de fotos"><button type="button" role="tab" id="mf_tab_fotos" aria-controls="mf_pn_fotos" data-mf-aba="fotos">Fotos e legendas</button><button type="button" role="tab" id="mf_tab_coord" aria-controls="mf_pn_coord" data-mf-aba="coord">Coordenadas</button></div>'
       +   '<button type="button" class="mf-varias" data-mf-a="varias" aria-pressed="false">Selecionar várias</button></div>'
       +   '<div class="mf-dica" data-mf="dica"></div>'
-      +   '<div class="mf-bandejas" data-mf="bandejas"></div>'
-      +   '<div class="mf-coords" data-mf="coords" hidden></div>'
-      +   '<div class="mf-insp" data-mf="insp" hidden></div>'
-      +   '<div class="mf-lote" data-mf="lote" hidden></div>'
+      +   '<div class="mf-bandejas" data-mf="bandejas" id="mf_pn_fotos" role="tabpanel" aria-labelledby="mf_tab_fotos"></div>'
+      +   '<div class="mf-coords" data-mf="coords" id="mf_pn_coord" role="tabpanel" aria-labelledby="mf_tab_coord" hidden></div>'
+      +   '<div class="mf-insp" data-mf="insp" role="group" aria-label="Foto escolhida" hidden></div>'
+      +   '<div class="mf-lote" data-mf="lote" role="group" aria-label="Fotos marcadas" hidden></div>'
+      +   '<div class="mf-lixo" data-mf="lixo" aria-hidden="true">' + LIXO + '<span>Solte aqui para excluir</span></div>'
       + '</section>'
-      + '<div class="mf-aviso" data-mf="aviso" role="status" aria-live="polite" hidden></div>'
+      + '<div class="mf-aviso" data-mf="aviso" hidden></div><div class="mf-so-leitor" data-mf="fala" role="status" aria-live="polite"></div>'
       + '<div class="mf-cams" data-mf="cams"></div>';
     document.body.appendChild(ov);
     document.body.classList.add("mf-aberta");
     document.addEventListener("keydown", tecla, true);
+    document.addEventListener("campo-fotos", mudouFora);
+    document.addEventListener("campo-leitura", lendoCarimbo);
     ov.addEventListener("click", clique);
     ov.addEventListener("dblclick", function(ev){ var b = ev.target.closest && ev.target.closest(".mf-ft"); if(b && !M.varias && !ev.target.closest("[data-mf-del]")) telaAbrir(b.dataset.k); });
+    ov.addEventListener("focusin", function(ev){ var b = ev.target.closest && ev.target.closest(".mf-ft"); if(b) paradaTab(b.parentNode, b); });
+    ligarArquivos(ov);
     ov.addEventListener("input", digitou);
     ov.addEventListener("change", mudou);
     ligarArrasto(ov.querySelector("[data-mf=bandejas]"));
@@ -84532,15 +84628,40 @@ body.mf-aberta{overflow:hidden}
   function fechar(){
     if(!M.ov) return;
     if(M.mapa){ try{ M.mapa.remove(); }catch(e){} }
-    M.ov.remove(); M.ov = null; M.mapa = null; M.pins = {}; M.cam = {}; M.sel = null; M.varias = false; M.marc = {}; M.desf = []; clearTimeout(tAviso);
+    M.ov.remove(); M.ov = null; M.mapa = null; M.pins = {}; M.cam = {}; M.tl = {}; M.sec = {}; M.pola = null; M.abrirPola = null; M.ancora = null; M.lendo = ""; M.tela = -1; M.sel = null; M.varias = false; M.marc = {}; M.desf = []; clearTimeout(tAviso);
     document.body.classList.remove("mf-aberta");
     document.removeEventListener("keydown", tecla, true);
+    document.removeEventListener("campo-fotos", mudouFora); document.removeEventListener("campo-leitura", lendoCarimbo);
     try{ if(window.CAMPO_render) window.CAMPO_render(); }catch(e){}
-    if(M.voltar && document.contains(M.voltar)) try{ M.voltar.focus(); }catch(e){}
+    lancador();
+    var v = M.voltar && document.contains(M.voltar) ? M.voltar : document.querySelector(".mf-l-abrir"); if(v) try{ v.focus(); }catch(e){}
+  }
+  /* o Campo mudou por fora da mesa (envio de fotos, leitura do carimbo em segundo plano, ficha trocada): acompanha sozinha */
+  var tFora = 0;
+  function mudouFora(){
+    clearTimeout(tFora);
+    tFora = setTimeout(function(){
+      if(!M.ov) return;
+      if(M.arrastou){ mudouFora(); return; }                                      // espera soltar a foto
+      var tl = M.ov.querySelector(".mf-tela"), k = tl && tl.dataset.k;
+      recarregar();
+      if(tl && M.ov){ var i = todas().findIndex(function(f){ return f.k === k; }); if(i >= 0) M.tela = i; telaDesenhar(); }
+    }, 60);
+  }
+  function lendoCarimbo(ev){ M.lendo = ev.detail.erro ? "" : ev.detail.txt; if(ev.detail.erro) avisar("Não deu para ler o carimbo", ev.detail.txt, false, 9000); barraCoords(); }
+  // Tab não sai da mesa (nem da tela cheia, quando ela está aberta)
+  function prenderTab(ev){
+    var raiz = M.ov.querySelector(".mf-tela") || M.ov;
+    var fs = Array.prototype.filter.call(raiz.querySelectorAll("button,input,select,summary,a[href],[tabindex]"), function(e){ return e.tabIndex >= 0 && !e.disabled && e.getClientRects().length && getComputedStyle(e).visibility !== "hidden"; });
+    if(!fs.length) return;
+    var i = fs.indexOf(document.activeElement);
+    if(i < 0 || (ev.shiftKey ? i === 0 : i === fs.length - 1)){ ev.preventDefault(); fs[ev.shiftKey ? fs.length - 1 : 0].focus(); }
   }
   function tecla(ev){
     if(!M.ov) return;
-    var digitando = /^(INPUT|TEXTAREA|SELECT)$/.test((ev.target || {}).tagName || "");
+    if(ev.target && ev.target !== document.body && ev.target !== document.documentElement && !M.ov.contains(ev.target)) return;   // outra janela do sistema está por cima
+    if(ev.key === "Tab"){ prenderTab(ev); return; }
+    var digitando = /^(INPUT|TEXTAREA|SELECT)$/.test((ev.target || {}).tagName || "") && !/^(checkbox|file)$/.test(ev.target.type || "");
     if(M.ov.querySelector(".mf-tela")){
       if(digitando){
         if(ev.key === "Enter"){ ev.preventDefault(); gravarCoordTela(ev.target.closest(".mf-t-xy")); }
@@ -84550,6 +84671,7 @@ body.mf-aberta{overflow:hidden}
       if(ev.key === "Escape"){ ev.stopPropagation(); ev.preventDefault(); telaFechar(); }
       else if(ev.key === "ArrowRight"){ ev.stopPropagation(); ev.preventDefault(); telaPassar(1); }
       else if(ev.key === "ArrowLeft"){ ev.stopPropagation(); ev.preventDefault(); telaPassar(-1); }
+      else if(ev.key === "Home" || ev.key === "End"){ ev.stopPropagation(); ev.preventDefault(); telaPassar(ev.key === "Home" ? -1e6 : 1e6); }
       else if(ev.key === "Delete"){ ev.stopPropagation(); ev.preventDefault(); excluir([telaLista()[M.tela]]); }
       else if(ehDesfazer(ev)){ ev.stopPropagation(); ev.preventDefault(); desfazer(); }
       return;
@@ -84563,45 +84685,73 @@ body.mf-aberta{overflow:hidden}
       if(alvoDel.length){ ev.preventDefault(); ev.stopPropagation(); excluir(alvoDel); }
       return;
     }
-    if(ev.key === "ArrowRight" || ev.key === "ArrowLeft"){
-      var l = todas().filter(function(f){ return f.n; }), i = l.findIndex(function(f){ return chaveSel(f) === M.sel; });
-      var j = i < 0 ? 0 : Math.max(0, Math.min(l.length - 1, i + (ev.key === "ArrowRight" ? 1 : -1)));
-      if(l[j]){ ev.preventDefault(); ev.stopPropagation(); selecionar(chaveSel(l[j]), true); }
+    var lado = { ArrowLeft:-1, ArrowRight:1, ArrowUp:-2, ArrowDown:2 }[ev.key]; if(!lado) return;
+    var t = ev.target, aba = t.closest && t.closest("[role=tab]");
+    if(aba){ if(Math.abs(lado) === 1){ ev.preventDefault(); trocarAba(M.aba === "fotos" ? "coord" : "fotos"); M.ov.querySelector('[data-mf-aba="' + M.aba + '"]').focus(); } return; }
+    if(t.closest && t.closest(".mf-mapa")) return;                                 // com o foco no mapa, as setas movem o mapa
+    if(M.aba !== "fotos") return;
+    var ft = t.closest && t.closest(".mf-ft"), k = ft ? ft.dataset.k : M.sel;
+    if(ev.shiftKey && !M.varias){ var fo = achar(k); if(fo && Math.abs(lado) === 1){ ev.preventDefault(); ev.stopPropagation(); passo(fo, lado); } return; }
+    var alvo = null;
+    if(Math.abs(lado) === 2){ if(!ft) return; alvo = vizinhaVertical(ft, lado > 0); }
+    else {
+      var l = todas().filter(function(f){ return f.n || M.mortoAberto; }), i = l.findIndex(function(f){ return f.k === k; });
+      alvo = l[i < 0 ? 0 : Math.max(0, Math.min(l.length - 1, i + lado))]; alvo = alvo && alvo.k;
     }
+    ev.preventDefault(); ev.stopPropagation();
+    if(!alvo || (alvo === k && M.sel === k)) return;
+    if(M.varias) focarFoto(alvo); else selecionar(alvo, true, false, true);
+  }
+  function vizinhaVertical(ft, desce){
+    var r = ft.getBoundingClientRect(), x = r.left + r.width / 2, melhor = null, nota = 1e9;
+    Array.prototype.forEach.call(M.ov.querySelectorAll(".mf-ft"), function(b){
+      var q = b.getBoundingClientRect(); if(!q.width) return;
+      var dy = desce ? q.top - r.top : r.top - q.top; if(dy < 8) return;
+      var n = dy * 10 + Math.abs(q.left + q.width / 2 - x); if(n < nota){ nota = n; melhor = b.dataset.k; }
+    });
+    return melhor;
+  }
+  function botaoFoto(k){ var t = M.tl[k]; return t && t.isConnected ? t.firstChild : null; }
+  function focarFoto(k){ var b = botaoFoto(k); if(b){ b.focus({ preventScroll:true }); M.tl[k].scrollIntoView({ block:"nearest" }); } }
+  // uma posição antes/depois, dentro do tópico
+  function passo(f, d){
+    var g = gal(f.gid), j = g.fotos.indexOf(f) + d;
+    if(j < 0 || j >= g.fotos.length){ falar("Já é a " + (d < 0 ? "primeira" : "última") + " de " + g.t); return; }
+    mover(f, f.gid, j);
   }
 
   /* ---------------- dados → cartão ---------------- */
   function recarregar(){
-    M.D = window.CAMPO_mesa.dados(); if(!M.D) return fechar();
+    M.D = ler(); if(!M.D) return fechar();
     if(M.sel && !achar(M.sel)) M.sel = null;
     Object.keys(M.marc).forEach(function(k){ if(!achar(k)) delete M.marc[k]; });
     desenharAba(); desenharBandejas(); desenharCoords(); desenharInsp(); desenharLote(); desenharPins(); desenharCams();
   }
   function desenharAba(){
-    Array.prototype.forEach.call(M.ov.querySelectorAll("[data-mf-aba]"), function(b){ var on = b.dataset.mfAba === M.aba; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+    Array.prototype.forEach.call(M.ov.querySelectorAll("[data-mf-aba]"), function(b){ var on = b.dataset.mfAba === M.aba; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; });
     M.ov.querySelector("[data-mf=bandejas]").hidden = M.aba !== "fotos";
     M.ov.querySelector("[data-mf=coords]").hidden = M.aba !== "coord";
     M.ov.querySelector(".mf-card").setAttribute("data-aba", M.aba);
     M.ov.querySelector(".mf-card").classList.toggle("varias", M.varias);
     var bv = M.ov.querySelector(".mf-varias"); bv.hidden = M.aba !== "fotos"; bv.setAttribute("aria-pressed", M.varias); bv.textContent = M.varias ? "Sair da seleção" : "Selecionar várias";
     M.ov.querySelector("[data-mf=dica]").textContent = M.aba === "fotos" && M.varias
-      ? "Clique nas fotos para marcar. Depois, embaixo, arquive ou exclua todas de uma vez."
+      ? "Clique nas fotos para marcar (Shift+clique marca a sequência). Depois, embaixo, arquive ou exclua todas de uma vez."
       : M.aba === "fotos"
-      ? "Arraste as fotos entre os tópicos, na ordem do Relatório Fotográfico. Clique numa foto para vê-la no mapa e legendar; ⤢ abre em tela cheia."
+      ? "Arraste para ordenar ou trocar de tópico, na ordem do Relatório Fotográfico. Clique para legendar; duplo clique abre em tela cheia. No teclado: setas passam, Shift+setas mudam a ordem, Delete exclui."
       : "Corrija o fuso, o Leste (6 dígitos) e o Norte (7 dígitos) quando a leitura do carimbo errar. Grava ao sair do campo ou com Enter; apagar os três tira a foto do mapa.";
   }
   function linhaCoord(f, g){
     var k = chaveSel(f), st = f.st || "";
     return '<tr data-k="' + esc(k) + '"' + (k === M.sel ? ' class="on"' : '') + '>'
       + '<td class="c-n"><b style="--c:' + g.cor + '">' + (f.n || "–") + '</b></td>'
-      + '<td class="c-im"><button type="button" data-mf-tela="' + esc(k) + '" title="Ver em tela cheia"><img src="' + f.src + '" alt="Foto ' + (f.n || "") + '" loading="lazy"></button></td>'
-      + '<td><input type="text" data-c="z" value="' + esc(f.z) + '" inputmode="numeric" maxlength="2" aria-label="Fuso da foto ' + f.n + '"></td>'
-      + '<td><input type="text" data-c="E" value="' + esc(f.E) + '" inputmode="numeric" maxlength="6" aria-label="Leste da foto ' + f.n + '"></td>'
-      + '<td><input type="text" data-c="N" value="' + esc(f.N) + '" inputmode="numeric" maxlength="7" aria-label="Norte da foto ' + f.n + '"></td>'
+      + '<td class="c-im"><button type="button" data-mf-tela="' + esc(k) + '" title="Ver em tela cheia"><img alt="' + esc(nome(f)) + ' em tela cheia"></button></td>'
+      + '<td><input type="text" data-c="z" value="' + esc(f.z) + '" inputmode="numeric" maxlength="2" aria-label="Fuso, ' + esc(nome(f)) + '"></td>'
+      + '<td><input type="text" data-c="E" value="' + esc(f.E) + '" inputmode="numeric" maxlength="6" aria-label="Leste, ' + esc(nome(f)) + '"></td>'
+      + '<td><input type="text" data-c="N" value="' + esc(f.N) + '" inputmode="numeric" maxlength="7" aria-label="Norte, ' + esc(nome(f)) + '"></td>'
       + '<td class="c-st"><span class="st-' + (st || "pend") + '">' + (SIT[st] || "pendente") + '</span></td></tr>';
   }
   function desenharCoords(){
-    var box = M.ov.querySelector("[data-mf=coords]"); if(!box) return;
+    var box = M.ov.querySelector("[data-mf=coords]"); if(!box || M.aba !== "coord") return;
     if(box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;   // não apaga o que está sendo digitado
     var st = box.scrollTop, total = 0, com = 0, h = "";
     M.D.galerias.forEach(function(g){
@@ -84613,20 +84763,30 @@ body.mf-aberta{overflow:hidden}
     box.innerHTML = '<div class="mf-c-bar"><span><b>' + com + '</b> de ' + total + ' fotos do relatório no mapa</span>'
       + '<button type="button" data-mf-a="ler" title="Lê o carimbo das fotos que ainda não têm coordenada">🔎 Ler as que faltam</button>'
       + '<button type="button" data-mf-a="reler" title="Lê de novo todas as fotos (mantém as que você digitou à mão)">↻ Reler todas</button></div>'
-      + '<table class="mf-c-tab"><thead><tr><th>Foto</th><th></th><th>Fuso</th><th>Leste (E)</th><th>Norte (N)</th><th>Situação</th></tr></thead>' + h + '</table>';
-    box.scrollTop = st;
+      + '<table class="mf-c-tab"><thead><tr><th>Foto</th><th><span class="mf-so-leitor">Imagem</span></th><th>Fuso</th><th>Leste (E)</th><th>Norte (N)</th><th>Situação</th></tr></thead>' + h + '</table>';
+    Array.prototype.forEach.call(box.querySelectorAll("tr[data-k]"), function(r){ var f = achar(r.dataset.k); if(f) porMini(r.querySelector("img"), f.src); });
+    box.scrollTop = st; barraCoords();
+  }
+  function barraCoords(){   // andamento da leitura do carimbo no próprio botão
+    Array.prototype.forEach.call(M.ov ? M.ov.querySelectorAll(".mf-c-bar button") : [], function(b){ if(!b._t) b._t = b.textContent; var x = M.lendo && b.dataset.mfA === "ler" ? M.lendo : b._t; b.disabled = !!M.lendo; if((b._u || b._t) !== x) b.textContent = x; b._u = x; });
+  }
+  function lerCarimbos(todasDeNovo){
+    if(M.lendo) return;
+    M.lendo = "Lendo o carimbo…"; barraCoords(); falar(M.lendo);
+    Promise.resolve(window.CAMPO_mesa.lerCoordenadas(todasDeNovo)).then(function(){ M.lendo = ""; if(!M.ov) return; recarregar(); barraCoords(); enquadrar(true); falar("Leitura do carimbo terminada"); });
   }
   function gravarCoord(tr){
-    var f = achar(tr.dataset.k); if(!f) return;
+    var f = fresca(achar(tr.dataset.k)); if(!f) return;
     var v = function(c){ return tr.querySelector('[data-c="' + c + '"]').value.trim(); };
     if(v("z") === f.z && v("E") === f.E && v("N") === f.N) return;
     var r = window.CAMPO_mesa.coord(f.gid, f.i, v("z"), v("E"), v("N"));
     tr.classList.toggle("erro", !r.ok);
     var stEl = tr.querySelector(".c-st span");
-    if(!r.ok){ stEl.className = "st-erro"; stEl.textContent = r.erro; return; }
-    M.D = window.CAMPO_mesa.dados();
-    var nova = achar(tr.dataset.k) || todas().filter(function(x){ return x.src === f.src; })[0];
-    if(nova){ tr.dataset.k = chaveSel(nova); stEl.className = "st-" + (nova.st || "pend"); stEl.textContent = SIT[nova.st] || "pendente"; if(M.sel === chaveSel(f)) M.sel = chaveSel(nova); }
+    Array.prototype.forEach.call(tr.querySelectorAll("input"), function(i){ i.setAttribute("aria-invalid", !r.ok); });
+    if(!r.ok){ stEl.className = "st-erro"; stEl.textContent = r.erro; falar(r.erro); return; }
+    M.D = ler();
+    var nova = achar(f.k);
+    if(nova){ stEl.className = "st-" + (nova.st || "pend"); stEl.textContent = SIT[nova.st] || "pendente"; }
     desenharBandejas(); desenharPins(); desenharInsp();
     if(r.moveu){ tr.classList.add("moveu"); stEl.textContent += " · foi para Área abrangida"; }
     if(nova && nova.lat != null && M.mapa){ selecionar(chaveSel(nova), true, true); }
@@ -84634,91 +84794,161 @@ body.mf-aberta{overflow:hidden}
 
   /* ---------------- tela cheia ---------------- */
   function telaLista(){ return todas(); }
+  /* 14/12/2026: a moldura é montada uma vez; passar de foto troca só a imagem e os textos. Setas, fechar e legenda não saem do lugar. */
   function telaAbrir(k){
-    var l = telaLista(), i = l.findIndex(function(f){ return chaveSel(f) === k; }); if(i < 0) return;
+    var i = telaLista().findIndex(function(f){ return f.k === k; }); if(i < 0) return;
     M.tela = i;
     var v = M.ov.querySelector(".mf-tela");
-    if(!v){ v = document.createElement("div"); v.className = "mf-tela"; v.setAttribute("role", "dialog"); v.setAttribute("aria-label", "Foto em tela cheia"); M.ov.appendChild(v); }
+    if(!v){
+      v = document.createElement("div"); v.className = "mf-tela"; v.setAttribute("role", "dialog"); v.setAttribute("aria-modal", "true"); v.setAttribute("aria-label", "Foto em tela cheia");
+      v.innerHTML = '<div class="mf-t-palco"><img alt=""></div>'
+        + '<button type="button" class="mf-t-p ant" data-mf-a="tela-ant" aria-label="Foto anterior"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30"><path d="M15 4l-8 8 8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>'
+        + '<button type="button" class="mf-t-p prox" data-mf-a="tela-prox" aria-label="Próxima foto"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30"><path d="M9 4l8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>'
+        + '<button type="button" class="mf-t-x" data-mf-a="tela-x" title="Fechar (Esc)" aria-label="Fechar a tela cheia">✕</button>'
+        + '<button type="button" class="mf-t-del" data-mf-a="tela-excluir" title="Excluir esta foto (Delete)" aria-label="Excluir esta foto">' + LIXO + '</button>'
+        + '<div class="mf-t-leg"><div class="mf-t-l1"><b></b><span></span></div><small></small>'
+        + '<div class="mf-t-xy" title="Confira com o carimbo da foto; grava com Enter ou ao sair do campo">'
+        + '<label>Fuso<input type="text" data-c="z" inputmode="numeric" maxlength="2"></label>'
+        + '<label>Leste<input type="text" data-c="E" inputmode="numeric" maxlength="6"></label>'
+        + '<label>Norte<input type="text" data-c="N" inputmode="numeric" maxlength="7"></label><em></em></div></div>';
+      M.ov.appendChild(v); ligarDeslize(v.querySelector(".mf-t-palco"));
+      M.ov.querySelectorAll(".mf-card,.mf-cams,.mf-mapa").forEach(function(e){ e.inert = true; });
+    }
     telaDesenhar();
+    v.querySelector(".mf-t-p.prox").focus({ preventScroll:true });
   }
   function telaDesenhar(){
     var v = M.ov && M.ov.querySelector(".mf-tela"); if(!v) return;
     var l = telaLista(), f = l[M.tela]; if(!f){ return telaFechar(); }
-    var g = gal(f.gid);
-    v.innerHTML = '<img src="' + f.src + '" alt="' + esc(f.n ? "Foto " + f.n : "Foto do arquivo morto") + '">'
-      + '<div class="mf-t-leg" style="--c:' + g.cor + '"><b>' + (f.n ? "Foto " + f.n : "Arquivo morto") + '</b>' + (legendaSai(f) ? '<span>' + esc(legendaSai(f)) + '</span>' : '<span class="vaz">sem legenda</span>')
-      + '<small>' + esc(g.t) + ' · ' + (M.tela + 1) + ' de ' + l.length + '</small>'
-      + '<span class="mf-t-xy" data-k="' + esc(chaveSel(f)) + '" title="Confira com o carimbo da foto; grava com Enter ou ao sair do campo">'
-      +   '<label>Fuso<input type="text" data-c="z" value="' + esc(f.z) + '" inputmode="numeric" maxlength="2"></label>'
-      +   '<label>Leste<input type="text" data-c="E" value="' + esc(f.E) + '" inputmode="numeric" maxlength="6"></label>'
-      +   '<label>Norte<input type="text" data-c="N" value="' + esc(f.N) + '" inputmode="numeric" maxlength="7"></label>'
-      +   '<em class="st-' + (f.st || "pend") + '">' + (SIT[f.st] || "pendente") + '</em></span></div>'
-      + '<button type="button" class="mf-t-del" data-mf-a="tela-excluir" title="Excluir esta foto (Delete)" aria-label="Excluir esta foto">' + LIXO + '</button>'
-      + '<button type="button" class="mf-t-x" data-mf-a="tela-x" aria-label="Fechar a tela cheia">✕</button>'
-      + '<button type="button" class="mf-t-p ant" data-mf-a="tela-ant" aria-label="Foto anterior"' + (M.tela ? "" : " disabled") + '>‹</button>'
-      + '<button type="button" class="mf-t-p prox" data-mf-a="tela-prox" aria-label="Próxima foto"' + (M.tela < l.length - 1 ? "" : " disabled") + '>›</button>';
-    var x = v.querySelector(".mf-t-x"); if(x) x.focus({ preventScroll:true });
+    var g = gal(f.gid), leg = legendaSai(f), im = v.querySelector(".mf-t-palco img"), sp = v.querySelector(".mf-t-l1 span"), xy = v.querySelector(".mf-t-xy");
+    var outra = v.dataset.k !== f.k; v.dataset.k = f.k;
+    if(outra){   // a foto anterior fica até a nova estar pronta: sem piscar
+      var nv = new Image(), troca = function(){ if(v.dataset.k === f.k) im.src = f.src; };
+      nv.src = f.src; if(im.getAttribute("src") && nv.decode) nv.decode().then(troca, troca); else troca();
+      [l[M.tela + 1], l[M.tela - 1]].forEach(function(x){ if(x) (new Image()).src = x.src; });
+    }
+    im.alt = nome(f) + (leg ? ": " + leg : "");
+    v.style.setProperty("--c", g.cor);
+    v.querySelector(".mf-t-l1 b").textContent = f.n ? "Foto " + f.n : "Arquivo morto";
+    sp.textContent = leg || "sem legenda"; sp.title = leg || ""; sp.classList.toggle("vaz", !leg);
+    v.querySelector("small").textContent = g.t + " · " + (M.tela + 1) + " de " + l.length;
+    xy.dataset.k = f.k;
+    ["z", "E", "N"].forEach(function(c){ var e = xy.querySelector('[data-c="' + c + '"]'); if(outra || e !== document.activeElement) e.value = f[c]; });
+    var em = xy.querySelector("em"); em.className = "st-" + (f.st || "pend"); em.textContent = SIT[f.st] || "pendente";
+    v.querySelector(".ant").setAttribute("aria-disabled", M.tela === 0);            // aria-disabled, não disabled: o foco continua na seta
+    v.querySelector(".prox").setAttribute("aria-disabled", M.tela >= l.length - 1);
+    if(outra) falar(nome(f) + ", " + (leg || "sem legenda") + ", " + (M.tela + 1) + " de " + l.length);
   }
   function telaFechar(){
     var v = M.ov && M.ov.querySelector(".mf-tela"); if(!v) return;
     var f = telaLista()[M.tela]; v.remove(); M.tela = -1;
-    if(f) selecionar(chaveSel(f), true, true);
+    M.ov.querySelectorAll(".mf-card,.mf-cams,.mf-mapa").forEach(function(e){ e.inert = false; });
+    if(f){ selecionar(f.k, true, true); if(M.aba === "fotos") focarFoto(f.k); else { var b = M.ov.querySelector('.mf-c-tab tr.on button'); if(b) b.focus(); } }
+  }
+  function ligarDeslize(p){   // toque: deslizar para o lado passa a foto
+    var x0 = null;
+    p.addEventListener("pointerdown", function(ev){ x0 = ev.pointerType === "mouse" ? null : ev.clientX; });
+    p.addEventListener("pointerup", function(ev){ if(x0 == null) return; var d = ev.clientX - x0; x0 = null; if(Math.abs(d) > 50) telaPassar(d < 0 ? 1 : -1); });
+    p.addEventListener("pointercancel", function(){ x0 = null; });
   }
   function gravarCoordTela(box){
     if(!box) return;
-    var f = achar(box.dataset.k); if(!f) return;
+    var f = fresca(achar(box.dataset.k)); if(!f) return;
     var v = function(c){ return box.querySelector('[data-c="' + c + '"]').value.trim(); };
     if(v("z") === f.z && v("E") === f.E && v("N") === f.N) return;
     var r = window.CAMPO_mesa.coord(f.gid, f.i, v("z"), v("E"), v("N")), em = box.querySelector("em");
-    if(!r.ok){ em.className = "st-erro"; em.textContent = r.erro; return; }
-    M.D = window.CAMPO_mesa.dados();
-    var nova = todas().filter(function(x){ return x.src === f.src; })[0];
-    if(nova){ box.dataset.k = chaveSel(nova); em.className = "st-" + (nova.st || "pend"); em.textContent = (SIT[nova.st] || "pendente") + (r.moveu ? " · foi para Área abrangida" : ""); }
+    if(!r.ok){ em.className = "st-erro"; em.textContent = r.erro; falar(r.erro); return; }
+    M.D = ler();
+    var nova = achar(f.k);
+    if(nova){ M.tela = todas().indexOf(nova); em.className = "st-" + (nova.st || "pend"); em.textContent = (SIT[nova.st] || "pendente") + (r.moveu ? " · foi para Área abrangida" : ""); }
     desenharBandejas(); desenharPins(); desenharInsp(); desenharCoords();
   }
-  function telaPassar(d){ var l = telaLista(); M.tela = Math.max(0, Math.min(l.length - 1, M.tela + d)); telaDesenhar(); }
+  function telaPassar(d){ var l = telaLista(), j = Math.max(0, Math.min(l.length - 1, M.tela + d)); if(j === M.tela){ falar(d < 0 ? "Primeira foto" : "Última foto"); return; } M.tela = j; telaDesenhar(); }
+
+  /* ---------------- bandejas: um elemento fixo por foto, atualizado no lugar ---------------- */
   function tile(f, g){
-    var v = vinculo(f.src), k = chaveSel(f), on = M.varias ? !!M.marc[k] : k === M.sel;
-    return '<button type="button" class="mf-ft' + (on ? (M.varias ? " marc" : " on") : "") + (f.lat == null ? " sem-xy" : "") + '" draggable="' + !M.varias + '" data-k="' + esc(k) + '" style="--c:' + g.cor + '"'
-      + ' aria-pressed="' + on + '" title="' + esc((f.n ? "Foto " + f.n : "Arquivo morto") + (f.leg ? " · " + f.leg : "")) + '">'
-      + '<span class="im"><img src="' + f.src + '" alt="" loading="lazy" draggable="false">'
-      + (M.varias ? '<i class="mk"></i>' : '<i class="del" data-mf-del title="Excluir a foto">' + LIXO + '</i>') + '</span>'
-      + (f.n ? '<b class="n">' + f.n + '</b>' : '')
+    var t = M.tl[f.k];
+    if(!t){
+      t = M.tl[f.k] = document.createElement("div"); t.className = "mf-ft"; t.dataset.k = f.k; t.setAttribute("role", "listitem");
+      t.innerHTML = '<button type="button" class="mf-ft-b" tabindex="-1"><span class="im"><img alt="" draggable="false"><i class="mk"></i></span><span class="sb"></span><span class="lg"></span></button>'
+        + '<button type="button" class="del" data-mf-del tabindex="-1" title="Excluir a foto">' + LIXO + '</button>';
+    }
+    var v = vinculo(f.src), leg = legendaSai(f), on = M.varias ? !!M.marc[f.k] : f.k === M.sel, b = t.firstChild;
+    porMini(t.querySelector("img"), f.src);
+    t.draggable = !M.varias; t.style.setProperty("--c", g.cor);
+    t.classList.toggle("on", on && !M.varias); t.classList.toggle("marc", on && M.varias);
+    var sb = (f.n ? '<b class="n">' + f.n + '</b>' : '')
       + (f.lat == null ? '<i class="xy" title="Sem coordenada: não aparece no mapa">sem alfinete</i>' : '')
-      + (v ? '<i class="bf" title="Benfeitoria ' + esc(v.item + " · " + v.nome) + '">' + esc(v.item) + '</i>' : '')
-      + '<span class="lg">' + (legendaSai(f) ? esc(legendaSai(f)) : '<em>sem legenda</em>') + '</span></button>';
+      + (v ? '<i class="bf" title="Benfeitoria ' + esc(v.item + " · " + v.nome) + '">' + esc(v.item) + '</i>' : '');
+    if(t._sb !== sb){ t._sb = sb; t.querySelector(".sb").innerHTML = sb; }
+    if(t._lg !== leg){ t._lg = leg; t.querySelector(".lg").innerHTML = leg ? esc(leg) : '<em>sem legenda</em>'; }
+    b.setAttribute("aria-pressed", on);
+    b.setAttribute("aria-label", nome(f) + ", " + (leg || "sem legenda") + (f.lat == null ? ", sem alfinete no mapa" : "") + (v ? ", benfeitoria " + v.item : ""));
+    b.title = (f.n ? "Foto " + f.n : "Arquivo morto") + (leg ? " · " + leg : "");
+    t.lastChild.setAttribute("aria-label", "Excluir: " + nome(f)); t.lastChild.hidden = M.varias;
+    return t;
+  }
+  function bandeja(g){
+    var s = M.sec[g.id]; if(s) return s;
+    s = M.sec[g.id] = document.createElement(g.morto ? "details" : "section"); s.className = "mf-bandeja" + (g.morto ? " morto" : "");
+    s.innerHTML = (g.morto ? '<summary></summary>' : '<h3></h3>') + '<div class="mf-grade" role="list"></div>';
+    var gr = s.lastChild; gr.dataset.gid = g.id; gr.setAttribute("aria-label", g.t);
+    if(g.morto){ s.open = !!M.mortoAberto; s.addEventListener("toggle", function(){ M.mortoAberto = s.open; }); }
+    return s;
+  }
+  // deixa os filhos de pai iguais a els, mexendo só no que está fora do lugar
+  function alinhar(pai, els){
+    var c = pai.firstElementChild;
+    els.forEach(function(e){ if(e === c) c = c.nextElementSibling; else pai.insertBefore(e, c); });
+    while(c){ var p = c.nextElementSibling; c.remove(); c = p; }
+  }
+  // um só ponto de Tab por tópico (as setas andam entre as fotos): a lixeira da foto acompanha
+  function paradaTab(grade, alvo){
+    Array.prototype.forEach.call(grade.children, function(t){ if(t.dataset.k) t.firstChild.tabIndex = t.lastChild.tabIndex = t === alvo ? 0 : -1; });
   }
   function desenharBandejas(){
-    var box = M.ov.querySelector("[data-mf=bandejas]"), st = box.scrollTop, nRel = 0, nMorto = 0;
-    box.innerHTML = M.D.galerias.map(function(g){
+    var box = M.ov.querySelector("[data-mf=bandejas]"), st = box.scrollTop, nRel = 0, nMorto = 0, foco = document.activeElement, antes = {}, vivos = {};
+    var anima = !calmo(); if(anima) Object.keys(M.tl).forEach(function(k){ var t = M.tl[k]; if(t.isConnected && t.offsetParent) antes[k] = t.getBoundingClientRect(); });
+    alinhar(box, M.D.galerias.map(function(g){
+      var s = bandeja(g), gr = s.querySelector(".mf-grade");
       if(g.morto) nMorto = g.fotos.length; else nRel += g.fotos.length;
-      var corpo = '<div class="mf-grade" data-gid="' + esc(g.id) + '">' + g.fotos.map(function(f){ return tile(f, g); }).join("")
-        + (g.fotos.length ? "" : '<div class="mf-vazia">Arraste fotos para cá</div>') + '</div>';
-      var todasM = g.fotos.length && g.fotos.every(function(f){ return M.marc[chaveSel(f)]; });
-      var cab = '<span class="pin" style="--c:' + g.cor + '"></span><b>' + esc(g.t) + '</b><span class="q">' + g.fotos.length + '</span>'
+      var todasM = g.fotos.length && g.fotos.every(function(f){ return M.marc[f.k]; });
+      var cab = '<span class="pin" style="--c:' + g.cor + '"></span><b>' + esc(g.t) + '</b><span class="q">' + g.fotos.length + '<span class="mf-so-leitor"> ' + (g.fotos.length === 1 ? "foto" : "fotos") + '</span></span>'
         + (g.morto ? '<span class="nota">fica fora dos relatórios</span>' : '')
         + (M.varias ? (g.fotos.length ? '<button type="button" class="mf-tds" data-mf-todas="' + esc(g.id) + '">' + (todasM ? "Desmarcar todas" : "Marcar todas") + '</button>' : '')
-           : g.morto ? '' : '<label class="mf-add" title="Adicionar imagens a este tópico">＋<input type="file" accept="image/*" multiple data-mf-add="' + esc(g.id) + '"></label>');
-      if(g.morto) return '<details class="mf-bandeja morto"' + (M.mortoAberto ? " open" : "") + '><summary>' + cab + '</summary>' + corpo + '</details>';
-      return '<section class="mf-bandeja"><h3>' + cab + '</h3>' + corpo + '</section>';
-    }).join("");
+           : g.morto ? '' : '<label class="mf-add" title="Adicionar imagens (ou solte os arquivos aqui)">＋<input type="file" accept="image/*" multiple data-mf-add="' + esc(g.id) + '" aria-label="Adicionar imagens a ' + esc(g.t) + '"></label>');
+      if(s._cab !== cab){ s._cab = cab; s.firstChild.innerHTML = cab; }
+      var els = g.fotos.map(function(f){ vivos[f.k] = 1; return tile(f, g); });
+      if(!els.length){ if(!s._vaz){ s._vaz = document.createElement("div"); s._vaz.className = "mf-vazia"; s._vaz.textContent = "Arraste fotos para cá"; } els = [s._vaz]; }
+      alinhar(gr, els);
+      if(g.fotos.length){ var zeros = gr.querySelectorAll('.mf-ft-b[tabindex="0"]'); if(zeros.length !== 1) paradaTab(gr, gr.querySelector(".mf-ft.on") || els[0]); }
+      return s;
+    }));
+    Object.keys(M.tl).forEach(function(k){ if(!vivos[k]) delete M.tl[k]; });
     box.scrollTop = st;
-    var d = box.querySelector("details.morto"); if(d) d.addEventListener("toggle", function(){ M.mortoAberto = d.open; });
+    if(foco && foco !== document.activeElement && foco.isConnected && box.contains(foco)) foco.focus({ preventScroll:true });   // mudar de lugar tira o foco
+    // as fotos deslizam até o lugar novo: dá para ver o que mudou
+    if(anima) Object.keys(antes).forEach(function(k){
+      var t = M.tl[k]; if(!t || !t.offsetParent) return; var r = t.getBoundingClientRect(), dx = antes[k].left - r.left, dy = antes[k].top - r.top;
+      if((dx || dy) && Math.abs(dy) < innerHeight) t.animate([{ transform:"translate(" + dx + "px," + dy + "px)" }, { transform:"none" }], { duration:220, easing:"cubic-bezier(.2,.8,.2,1)" });
+    });
     var r = M.ov.querySelector("[data-mf=resumo]"); if(r) r.textContent = "· " + nRel + " no relatório · " + nMorto + " no arquivo morto";
   }
   function desenharInsp(){
     var box = M.ov.querySelector("[data-mf=insp]"), f = M.varias ? null : achar(M.sel);
-    if(!f){ box.hidden = true; box.innerHTML = ""; return; }
+    if(!f){ box.hidden = true; box.innerHTML = ""; box._k = box._h = null; return; }
+    if(box._k === f.k && document.activeElement && document.activeElement.matches("[data-mf-leg]")) return;   // não interrompe quem está escrevendo a legenda
     var g = gal(f.gid), v = vinculo(f.src), pronta = LEGENDAS.indexOf(f.leg) >= 0;
     var outro = !pronta && (!!f.leg || M.outro === M.sel);
     // foto de benfeitoria: a lista mostra o tipo que vai sair (a discriminação é acrescentada sozinha)
     var escolhida = v ? window.BNF_legendaFoto(v, f.leg).split(" – ")[0] : (pronta ? f.leg : (outro ? OUTROS : ""));
     var opcoes = v ? LEGENDAS.filter(function(s){ return s.indexOf("Benfeitoria " + (String(v.item).indexOf("12") === 0 ? "reprodutiva" : "não reprodutiva")) === 0; }) : LEGENDAS.concat(OUTROS);
-    box.hidden = false;
-    box.innerHTML = '<div class="mf-i-e"><button type="button" class="mf-i-tela" data-mf-tela="' + esc(M.sel) + '" title="Ver em tela cheia (duplo clique na foto também abre)"><img class="mf-i-im" src="' + f.src + '" alt="Foto ' + (f.n || "") + ' em tamanho maior"><span>⤢</span></button>'
+    var pri = g.fotos[0] === f, ult = g.fotos[g.fotos.length - 1] === f;
+    box.hidden = false; box._k = f.k;
+    var h = '<div class="mf-i-e"><button type="button" class="mf-i-tela" data-mf-tela="' + esc(M.sel) + '" title="Ver em tela cheia (duplo clique na foto também abre)"><img class="mf-i-im" alt="Ver ' + esc(nome(f)) + ' em tela cheia"><span aria-hidden="true">⤢</span></button>'
       + '<button type="button" class="mf-i-del" data-mf-a="excluir" title="Excluir esta foto (Delete)">' + LIXO + ' Excluir foto</button></div>'
       + '<div class="mf-i-c"><div class="mf-i-h"><b style="--c:' + g.cor + '">' + (f.n ? "Foto " + f.n : "Arquivo morto") + '</b><span>' + esc(g.t) + (f.xy ? " · " + esc(f.xy) : " · sem coordenada") + '</span>'
-      + (f.n ? '<span class="mf-ord"><button type="button" data-mf-a="antes" title="Uma posição antes">◀</button><button type="button" data-mf-a="depois" title="Uma posição depois">▶</button></span>' : '') + '</div>'
+      + (f.n ? '<span class="mf-ord"><button type="button" data-mf-a="antes" title="Uma posição antes (Shift+←)" aria-label="Uma posição antes"' + (pri ? ' aria-disabled="true"' : '') + '>◀</button><button type="button" data-mf-a="depois" title="Uma posição depois (Shift+→)" aria-label="Uma posição depois"' + (ult ? ' aria-disabled="true"' : '') + '>▶</button></span>' : '') + '</div>'
       + '<label class="mf-i-lg"><span>Legenda</span><select data-mf-sel>' + (escolhida ? "" : '<option value="">Escolha a legenda…</option>')
       + opcoes.map(function(s){ return '<option' + (s === escolhida ? " selected" : "") + '>' + esc(s) + '</option>'; }).join("") + '</select></label>'
       + (!v && outro ? '<input class="mf-i-outro" type="text" data-mf-leg value="' + esc(f.leg) + '" placeholder="Escreva a legenda" maxlength="160" aria-label="Legenda">' : '')
@@ -84727,6 +84957,10 @@ body.mf-aberta{overflow:hidden}
       + '<div class="mf-mv"><span>Levar para</span>' + M.D.galerias.filter(function(x){ return x.id !== f.gid; }).map(function(x){
           return '<button type="button" data-mf-mv="' + esc(x.id) + '" style="--c:' + x.cor + '"><i></i>' + esc(x.t) + '</button>'; }).join("") + '</div></div>'
       + '<button type="button" class="mf-i-x" data-mf-a="desmarcar" aria-label="Fechar a foto">✕</button>';
+    if(box._h === h) return; box._h = h;
+    var ativo = box.contains(document.activeElement) ? document.activeElement.dataset.mfA : null;
+    box.innerHTML = h; porMini(box.querySelector(".mf-i-im"), f.src);
+    if(ativo){ var b = box.querySelector('[data-mf-a="' + ativo + '"]'); if(b) b.focus({ preventScroll:true }); }
   }
 
   /* ---------------- mapa ---------------- */
@@ -84756,38 +84990,45 @@ body.mf-aberta{overflow:hidden}
   }
   function desenharPins(){
     if(!M.mapa) return;
-    var L = window.L;
-    Object.keys(M.pins).forEach(function(k){ M.mapa.removeLayer(M.pins[k]); }); M.pins = {};
+    var L = window.L, vivos = {};
     M.D.galerias.forEach(function(g){
       if(g.morto) return;
       g.fotos.forEach(function(f){
         if(f.lat == null) return;
-        var k = chaveSel(f);
-        var mk = L.marker([f.lat, f.lon], { icon:L.divIcon({ className:"cm-pinwrap mf-pinw" + (k === M.sel ? " on" : ""), html:'<div class="cm-pin" style="--c:' + g.cor + '"><span>' + f.n + '</span></div>', iconSize:[28, 28], iconAnchor:[14, 34] }),
-          title:"Foto " + f.n, riseOnHover:true, zIndexOffset:k === M.sel ? 1000 : 0 }).addTo(M.mapa);
-        mk.on("click", function(){ selecionar(k, false, true); });
-        M.pins[k] = mk;
+        var k = f.k, p = M.pins[k], sig = [f.lat, f.lon, f.n, g.cor].join("|"); vivos[k] = 1;
+        if(p && p._sig === sig) return;                                            // alfinete que não mudou fica quieto
+        if(p) M.mapa.removeLayer(p);
+        var mk = M.pins[k] = L.marker([f.lat, f.lon], { icon:L.divIcon({ className:"cm-pinwrap mf-pinw" + (k === M.sel ? " on" : ""), html:'<div class="cm-pin" style="--c:' + g.cor + '"><span>' + f.n + '</span></div>', iconSize:[28, 28], iconAnchor:[14, 34] }),
+          title:"Foto " + f.n, alt:"Foto " + f.n, keyboard:false, riseOnHover:true, zIndexOffset:k === M.sel ? 1000 : 0 }).addTo(M.mapa);   // keyboard:false: no teclado, o caminho é a lista de fotos
+        mk._sig = sig; mk.on("click", function(){ selecionar(k, false, true); });
       });
     });
-    polaroide(false);
+    Object.keys(M.pins).forEach(function(k){ if(!vivos[k]){ M.mapa.removeLayer(M.pins[k]); delete M.pins[k]; } });
+    pintarPins(); polaroide(false);
   }
+  function pintarPins(){ Object.keys(M.pins).forEach(function(x){ var e = M.pins[x].getElement(); if(e) e.classList.toggle("on", x === M.sel); M.pins[x].setZIndexOffset(x === M.sel ? 1000 : 0); }); }
+  function tirarPola(){ if(M.mapa){ if(M.abrirPola) M.mapa.off("moveend", M.abrirPola); M.mapa.closePopup(); } M.abrirPola = null; M.pola = null; }
   // a foto escolhida aparece presa no alfinete, como uma cópia impressa sobre o mapa
   function polaroide(voar){
     if(!M.mapa) return;
-    M.mapa.closePopup();
-    var f = achar(M.sel); if(!f || f.lat == null || !f.n) return;
-    var L = window.L;
+    var f = achar(M.sel); if(!f || f.lat == null || !f.n) return tirarPola();
+    var L = window.L, leg = function(f){ var t = legendaSai(f); return '<b>Foto ' + f.n + '</b>' + (t ? " – " + esc(t) : ""); };
+    var ja = M.pola && M.pola.k === f.k && M.pola.lat === f.lat && M.pola.lon === f.lon && M.mapa.hasLayer(M.pola.pop);
+    if(ja){ var c = M.pola.pop.getElement(), fc = c && c.querySelector("figcaption"); if(fc){ fc.innerHTML = leg(f); c.querySelector("figure").style.setProperty("--c", gal(f.gid).cor); } if(!voar) return; }
+    else if(!voar && M.abrirPola) return;                                          // o mapa ainda voa até ela: abre ao chegar
+    else tirarPola();
     // o texto é montado na hora de abrir: a legenda pode mudar enquanto o mapa ainda voa
-    var abrir = function(){ if(!M.mapa) return; var f = achar(M.sel); if(!f || f.lat == null || !f.n) return;
-      var g = gal(f.gid), leg = legendaSai(f);
-      var h = '<figure class="mf-pola-f" style="--c:' + g.cor + '"><img src="' + f.src + '" alt="Foto ' + f.n + '" data-mf-tela="' + esc(chaveSel(f)) + '" title="Ver em tela cheia"><figcaption><b>Foto ' + f.n + '</b>' + (leg ? " – " + esc(leg) : "") + '</figcaption></figure>';
-      L.popup({ className:"mf-pola", closeButton:false, autoPan:false, offset:[0, -30], maxWidth:300, minWidth:240 }).setLatLng([f.lat, f.lon]).setContent(h).openOn(M.mapa); };
+    var abrir = function(){ M.abrirPola = null; if(!M.mapa) return; var f = achar(M.sel); if(!f || f.lat == null || !f.n) return;
+      if(M.pola && M.pola.k === f.k && M.mapa.hasLayer(M.pola.pop)) return;
+      var h = '<figure class="mf-pola-f" style="--c:' + gal(f.gid).cor + '"><img src="' + f.src + '" alt="Foto ' + f.n + '" data-mf-tela="' + esc(f.k) + '" title="Ver em tela cheia"><figcaption>' + leg(f) + '</figcaption></figure>';
+      var pop = L.popup({ className:"mf-pola", closeButton:false, autoPan:false, offset:[0, -30], maxWidth:300, minWidth:240 }).setLatLng([f.lat, f.lon]).setContent(h).openOn(M.mapa);
+      M.pola = { k:f.k, lat:f.lat, lon:f.lon, pop:pop }; };
     if(voar){
       var z = Math.max(M.mapa.getZoom(), 17), dx = (areaLivre() - 40) / 2;
       var alvo = M.mapa.unproject(M.mapa.project([f.lat, f.lon], z).subtract([dx, 110]), z);
-      M.mapa.off("moveend", M.abrirPola); M.abrirPola = abrir;
-      M.mapa.once("moveend", abrir);
-      M.mapa.flyTo(alvo, z, { duration:window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 0.9 });
+      if(M.abrirPola) M.mapa.off("moveend", M.abrirPola);
+      M.abrirPola = abrir; M.mapa.once("moveend", abrir);
+      if(calmo()) M.mapa.setView(alvo, z, { animate:false }); else M.mapa.flyTo(alvo, z, { duration:0.9 });
     } else abrir();
   }
   function desenharCams(){
@@ -84798,31 +85039,32 @@ body.mf-aberta{overflow:hidden}
   }
 
   /* ---------------- seleção e ações ---------------- */
-  function selecionar(k, voar, doMapa){
-    M.sel = (M.sel === k && !doMapa) ? null : k;
-    Array.prototype.forEach.call(M.ov.querySelectorAll(".mf-ft"), function(b){ var on = b.dataset.k === M.sel; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  function selecionar(k, voar, doMapa, teclado){
+    M.sel = (M.sel === k && !doMapa && !teclado) ? null : k; M.ancora = M.sel;
+    Object.keys(M.tl).forEach(function(x){ var on = !M.varias && x === M.sel, t = M.tl[x]; t.classList.toggle("on", on); if(!M.varias) t.firstChild.setAttribute("aria-pressed", on); });
     Array.prototype.forEach.call(M.ov.querySelectorAll(".mf-c-tab tr[data-k]"), function(r){ r.classList.toggle("on", r.dataset.k === M.sel); });
-    Object.keys(M.pins).forEach(function(x){ var e = M.pins[x].getElement(); if(e) e.classList.toggle("on", x === M.sel); M.pins[x].setZIndexOffset(x === M.sel ? 1000 : 0); });
+    pintarPins();
     desenharInsp();
     if(M.sel){
-      var b = M.ov.querySelector('.mf-ft[data-k="' + (window.CSS && CSS.escape ? CSS.escape(M.sel) : M.sel) + '"]');
-      if(b){ var det = b.closest("details"); if(det && !det.open){ det.open = true; M.mortoAberto = true; } b.scrollIntoView({ block:"nearest", behavior:"smooth" }); if(!doMapa) b.focus({ preventScroll:true }); }
+      var b = M.tl[M.sel];
+      if(b){ if(b.closest("details")) abrirMorto(); if(!doMapa) b.firstChild.focus({ preventScroll:true }); b.scrollIntoView({ block:"nearest", behavior:calmo() ? "auto" : "smooth" }); }
       polaroide(voar !== false);
-    } else if(M.mapa) M.mapa.closePopup();
+    } else tirarPola();
   }
+  function abrirMorto(){ M.mortoAberto = true; var d = M.ov.querySelector("details.morto"); if(d) d.open = true; }
   /* ---------------- excluir, desfazer e várias de uma vez (14/12/2026) ---------------- */
   var tAviso = 0;
   function ehDesfazer(ev){ return (ev.ctrlKey || ev.metaKey) && !ev.shiftKey && String(ev.key).toLowerCase() === "z"; }
   function marcadas(){ return todas().filter(function(f){ return M.marc[chaveSel(f)]; }); }
   function plural(n, um, mais){ return n + " " + (n === 1 ? um : mais); }
-  function avisar(txt, det, comDesfazer){
+  function avisar(txt, det, comDesfazer, tempo){
     var a = M.ov && M.ov.querySelector("[data-mf=aviso]"); if(!a) return;
     a.innerHTML = '<div><b>' + esc(txt) + '</b><small>' + esc(det) + '</small></div>' + (comDesfazer ? '<button type="button" data-mf-a="desfazer" title="Ctrl+Z">Desfazer</button>' : '');
-    a.hidden = true; void a.offsetWidth; a.hidden = false;
-    clearTimeout(tAviso); tAviso = setTimeout(function fim(){ if(a.matches(":hover") || a.contains(document.activeElement)){ tAviso = setTimeout(fim, 2000); return; } a.hidden = true; }, comDesfazer ? 12000 : 3500);
+    if(!tempo || a.hidden){ a.hidden = true; void a.offsetWidth; } a.hidden = false; falar(txt + ". " + det + (comDesfazer ? " Control Z desfaz." : ""));
+    clearTimeout(tAviso); tAviso = setTimeout(function fim(){ if(a.matches(":hover") || a.contains(document.activeElement)){ tAviso = setTimeout(fim, 2000); return; } a.hidden = true; }, tempo || (comDesfazer ? 12000 : 3500));
   }
   function excluir(fs){
-    fs = (fs || []).filter(Boolean); if(!fs.length) return;
+    M.D = ler() || M.D; fs = (fs || []).filter(Boolean).map(function(f){ return achar(f.k); }).filter(Boolean); if(!fs.length) return;   // posição de agora
     var tela = M.tela, emTela = !!M.ov.querySelector(".mf-tela"), um = fs[0], g = gal(um.gid);
     var viz = g.fotos.filter(function(f){ return fs.indexOf(f) < 0; }), pos = g.fotos.indexOf(um);   // quem herda a seleção
     var rec = window.CAMPO_mesa.excluir(fs.map(function(f){ return { gid:f.gid, i:f.i }; })); if(!rec) return;
@@ -84832,7 +85074,7 @@ body.mf-aberta{overflow:hidden}
     M.marc = {};
     recarregar();
     if(emTela){ if(todas().length){ M.tela = Math.min(tela, todas().length - 1); telaDesenhar(); } else telaFechar(); }
-    else { var p = M.sel && M.ov.querySelector(".mf-ft.on"); (p || M.ov.querySelector(".mf-varias")).focus({ preventScroll:true }); }
+    else if(M.sel && botaoFoto(M.sel)) focarFoto(M.sel); else M.ov.querySelector(".mf-varias").focus({ preventScroll:true });
     var tb = []; if(rec.outros) tb.push("saiu também dos outros relatórios"); if(rec.benf.length) tb.push("foi desligada da benfeitoria");
     avisar(fs.length === 1 ? (um.n ? "Foto " + um.n + " excluída" : "Foto do arquivo morto excluída") : fs.length + " fotos excluídas",
       (fs.length === 1 && tb.length ? "Ela " + tb.join(" e ") + ". " : "") + "A exclusão vale quando você salvar o cadastro.", true);
@@ -84840,17 +85082,18 @@ body.mf-aberta{overflow:hidden}
   function desfazer(){
     var rec = M.desf.pop(); if(!rec) return;
     window.CAMPO_mesa.desfazer(rec);
-    M.D = window.CAMPO_mesa.dados();
+    M.D = ler(); if(!M.D) return fechar();
     var x = rec.itens[0], volta = ((gal(x.gid) || { fotos:[] }).fotos).filter(function(f){ return f.src === x.p.src; })[0];
     if(rec.itens.length === 1 && volta) M.sel = chaveSel(volta);
     recarregar();
-    if(M.ov.querySelector(".mf-tela")){ if(volta) M.tela = todas().findIndex(function(f){ return chaveSel(f) === chaveSel(volta); }); telaDesenhar(); }
-    var b = M.ov.querySelector(".mf-ft.on"); if(b){ b.classList.add("chegou"); b.scrollIntoView({ block:"nearest" }); }
+    if(M.ov.querySelector(".mf-tela")){ if(volta) M.tela = todas().findIndex(function(f){ return f.k === volta.k; }); telaDesenhar(); }
+    else if(volta) chegou(volta.k);
     avisar(plural(rec.itens.length, "foto de volta", "fotos de volta"), "No mesmo tópico e na mesma ordem.", M.desf.length > 0);
   }
+  function chegou(k){ var t = M.tl[k]; if(!t) return; if(t.closest("details")) abrirMorto(); t.classList.remove("chegou"); void t.offsetWidth; t.classList.add("chegou"); focarFoto(k); }
   function modoVarias(on){
     M.varias = on; M.marc = {};
-    if(on){ if(M.sel && achar(M.sel)) M.marc[M.sel] = 1; M.sel = null; if(M.mapa) M.mapa.closePopup(); }
+    if(on){ if(M.sel && achar(M.sel)) M.marc[M.sel] = 1; M.sel = null; tirarPola(); }
     recarregar();
   }
   function desenharLote(){
@@ -84862,29 +85105,32 @@ body.mf-aberta{overflow:hidden}
   }
   function marcar(ks, on){
     ks.forEach(function(k){ if(on) M.marc[k] = 1; else delete M.marc[k]; });
-    var foco = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null;
-    desenharBandejas(); desenharLote();
-    if(foco){ var b = M.ov.querySelector('.mf-ft[data-k="' + (window.CSS && CSS.escape ? CSS.escape(foco) : foco) + '"]'); if(b) b.focus({ preventScroll:true }); }
+    desenharBandejas(); desenharLote(); falar(plural(marcadas().length, "foto marcada", "fotos marcadas"));
+  }
+  // Ctrl+clique marca uma; Shift+clique marca da última até esta
+  function marcarClique(k, ev){
+    var anc = M.ancora; if(!M.varias) modoVarias(true);
+    var l = todas().map(chaveSel), a = l.indexOf(anc), b = l.indexOf(k);
+    if(ev.shiftKey && a >= 0 && b >= 0) marcar(l.slice(Math.min(a, b), Math.max(a, b) + 1), true);
+    else marcar([k], !M.marc[k]);
+    M.ancora = k;
   }
   function arquivarMarcadas(){
+    M.D = ler() || M.D;
     var fs = marcadas().filter(function(f){ return f.n; }), morto = M.D.galerias.filter(function(g){ return g.morto; })[0]; if(!fs.length) return;
     fs.slice().sort(function(a, b){ return b.i - a.i; }).forEach(function(f){ window.CAMPO_mesa.mover(f.gid, f.i, morto.id); });
     M.desf = []; M.varias = false; M.marc = {}; recarregar();
     avisar(plural(fs.length, "foto no arquivo morto", "fotos no arquivo morto"), "Continuam no cadastro, fora dos relatórios.", false);
   }
   function mover(f, dest, pos){
-    if(!f) return;
-    var ok = window.CAMPO_mesa.mover(f.gid, f.i, dest, pos);
-    if(!ok) return;
+    f = fresca(f); if(!f) return;
+    var de = f.gid; if(!window.CAMPO_mesa.mover(f.gid, f.i, dest, pos)) return;
     if(M.desf.length){ M.desf = []; var av = M.ov.querySelector("[data-mf=aviso]"); if(av) av.hidden = true; }   // a ordem mudou: a posição guardada não vale mais
-    var g = gal(dest), alvo = null; M.D = window.CAMPO_mesa.dados();
-    // a mesma foto agora mora em dest: reencontra pela imagem
-    var nova = (M.D.galerias.filter(function(x){ return x.id === dest; })[0] || { fotos:[] }).fotos.filter(function(x){ return x.src === f.src; })[0];
-    if(nova) alvo = chaveSel(nova);
-    M.sel = alvo; recarregar();
-    if(alvo){ var b = M.ov.querySelector('.mf-ft[data-k="' + (window.CSS && CSS.escape ? CSS.escape(alvo) : alvo) + '"]'); if(b){ b.classList.add("chegou"); b.scrollIntoView({ block:"nearest" }); } }
-    if(g) polaroide(false);
+    M.sel = f.k; recarregar(); chegou(f.k);
+    var nv = achar(f.k), g = gal(dest);
+    if(nv && g) falar(nome(nv) + (de === dest ? "" : ", agora em " + g.t) + ", posição " + (g.fotos.indexOf(nv) + 1) + " de " + g.fotos.length);
   }
+  function trocarAba(a){ M.aba = a; desenharAba(); desenharCoords(); desenharLote(); }
   function clique(ev){
     var t = ev.target;
     var a = t.closest("[data-mf-a]"), ft = t.closest(".mf-ft"), mv = t.closest("[data-mf-mv]");
@@ -84893,7 +85139,7 @@ body.mf-aberta{overflow:hidden}
     if(tds){ ev.preventDefault(); var gt = gal(tds.dataset.mfTodas).fotos.map(chaveSel), falta = gt.some(function(k){ return !M.marc[k]; }); if(tds.closest("details")) M.mortoAberto = true; marcar(gt, falta); return; }
     if(t.closest("[data-mf-del]") && ft){ excluir([achar(ft.dataset.k)]); return; }
     if(tl){ telaAbrir(tl.dataset.mfTela); return; }
-    if(aba){ M.aba = aba.dataset.mfAba; desenharAba(); desenharCoords(); desenharLote(); return; }
+    if(aba){ trocarAba(aba.dataset.mfAba); return; }
     if(t.closest(".mf-tela") && !a){ return; }
     if(trc && !t.closest("input")){ selecionar(trc.dataset.k, true, true); return; }
     if(a){
@@ -84908,23 +85154,23 @@ body.mf-aberta{overflow:hidden}
       if(act === "desfazer") return desfazer();
       if(act === "tela-ant") return telaPassar(-1);
       if(act === "tela-prox") return telaPassar(1);
-      if(act === "reler"){ a.disabled = true; a.textContent = "Lendo…"; Promise.resolve(window.CAMPO_mesa.lerCoordenadas(true)).then(function(){ recarregar(); enquadrar(true); }); return; }
-      if(act === "desmarcar"){ M.sel = null; selecionar(null); return; }
+      if(act === "reler") return lerCarimbos(true);
+      if(act === "desmarcar"){ var ks = M.sel; selecionar(null, false, true); if(ks) focarFoto(ks); return; }
       if(act === "enquadrar") return enquadrar(true);
-      if(act === "ler"){ a.disabled = true; a.textContent = "Lendo…"; Promise.resolve(window.CAMPO_mesa.lerCoordenadas(false)).then(function(){ recarregar(); enquadrar(true); }); return; }
-      if((act === "antes" || act === "depois") && f){ var g = gal(f.gid), i = g.fotos.indexOf(f), j = i + (act === "antes" ? -1 : 1); if(j >= 0 && j < g.fotos.length) mover(f, f.gid, j); return; }
+      if(act === "ler") return lerCarimbos(false);
+      if((act === "antes" || act === "depois") && f){ passo(f, act === "antes" ? -1 : 1); var bo = M.ov.querySelector('[data-mf-a="' + act + '"]'); if(bo) bo.focus({ preventScroll:true }); return; }
     }
     if(mv){ mover(achar(M.sel), mv.dataset.mfMv); return; }
-    if(ft && M.varias){ marcar([ft.dataset.k], !M.marc[ft.dataset.k]); return; }
-    if(ft && !M.arrastou){ selecionar(ft.dataset.k, true); }
+    if(ft && (M.varias || ev.ctrlKey || ev.metaKey || ev.shiftKey)){ marcarClique(ft.dataset.k, ev); return; }
+    if(ft && !M.arrastou && ev.detail < 2){ selecionar(ft.dataset.k, true); }        // o 2º clique do duplo clique não desfaz a escolha
   }
   var tLeg = 0;
   function digitou(ev){
     if(!ev.target.matches("[data-mf-leg]")) return;
-    var f = achar(M.sel); if(!f) return;
+    var f = fresca(achar(M.sel)); if(!f) return;
     var v = ev.target.value;
     window.CAMPO_mesa.legenda(f.gid, f.i, v); f.leg = v;
-    var b = M.ov.querySelector('.mf-ft[data-k="' + (window.CSS && CSS.escape ? CSS.escape(M.sel) : M.sel) + '"] .lg'); if(b) b.innerHTML = v ? esc(v) : "<em>sem legenda</em>";
+    if(M.tl[f.k]) tile(f, gal(f.gid));
     clearTimeout(tLeg); tLeg = setTimeout(function(){ polaroide(false); }, 350);
   }
   function mudou(ev){
@@ -84932,7 +85178,7 @@ body.mf-aberta{overflow:hidden}
     if(t.matches(".mf-c-tab input")){ gravarCoord(t.closest("tr")); return; }
     if(t.matches(".mf-t-xy input")){ gravarCoordTela(t.closest(".mf-t-xy")); return; }
     if(t.matches("[data-mf-sel]")){
-      var fs = achar(M.sel); if(!fs) return;
+      var fs = fresca(achar(M.sel)); if(!fs) return;
       if(t.value === OUTROS){ M.outro = M.sel; if(LEGENDAS.indexOf(fs.leg) >= 0){ window.CAMPO_mesa.legenda(fs.gid, fs.i, ""); } }
       else { M.outro = null; window.CAMPO_mesa.legenda(fs.gid, fs.i, t.value); }
       recarregar();
@@ -84940,54 +85186,75 @@ body.mf-aberta{overflow:hidden}
       return;
     }
     if(t.matches("[data-mf-cam]")){ var k = t.dataset.mfCam; M.vis[k] = t.checked; if(M.mapa && M.cam[k]){ if(t.checked) M.cam[k].addTo(M.mapa); else M.mapa.removeLayer(M.cam[k]); } return; }
-    if(t.matches("[data-mf-add]") && window.CAMPO_fotoAdd){
-      var gid = t.dataset.mfAdd, n0 = (gal(gid) || { fotos:[] }).fotos.length;
-      window.CAMPO_fotoAdd(t, gid);
-      var tent = 0, iv = setInterval(function(){ tent++; var d = window.CAMPO_mesa.dados(), g = d && d.galerias.filter(function(x){ return x.id === gid; })[0];
-        if((g && g.fotos.length > n0) || tent > 40){ clearInterval(iv); recarregar(); } }, 250);
-    }
+    if(t.matches("[data-mf-add]")){ var arqs = Array.prototype.slice.call(t.files || []); t.value = ""; adicionar(t.dataset.mfAdd, arqs); }
+  }
+  function adicionar(gid, arqs){
+    if(!arqs.length) return;
+    var g = gal(gid), antes = {}; todas().forEach(function(f){ antes[f.k] = 1; });
+    window.CAMPO_mesa.adicionar(gid, arqs, function(i, n){ if(M.ov) avisar("Adicionando foto " + (i + 1) + " de " + n, "Em " + (g ? g.t : "") + ".", false, 60000); }).then(function(r){
+      if(!M.ov) return;
+      recarregar();
+      var nova = todas().filter(function(f){ return !antes[f.k] && f.gid === gid; })[0]; if(nova && !M.varias) chegou(nova.k);
+      var det = []; if(r.falhas.length) det.push("Não abriram como imagem (use JPG ou PNG): " + r.falhas.join(", ") + ".");
+      if(r.repetidas) det.push(plural(r.repetidas, "já estava neste tópico e não foi repetida.", "já estavam neste tópico e não foram repetidas."));
+      if(r.ok) det.push("Ficam gravadas quando você salvar o cadastro.");
+      avisar(r.ok ? plural(r.ok, "foto adicionada", "fotos adicionadas") : "Nenhuma foto adicionada", det.join(" "), false, r.falhas.length ? 12000 : 5000);
+    });
   }
 
   /* ---------------- arrastar entre bandejas (com a posição de chegada) ---------------- */
+  function gradeDe(ev){ var b = ev.target.closest && ev.target.closest(".mf-bandeja"); return b && b.querySelector(".mf-grade"); }
   function ligarArrasto(box){
-    var arr = null, marca = document.createElement("span"); marca.className = "mf-marca";
+    var arr = null, marca = document.createElement("span"), card = box.closest(".mf-card"), lixo = card.querySelector("[data-mf=lixo]"), tMorto = 0; marca.className = "mf-marca";
+    // posição de chegada, contada sem a própria foto; a marca flutua no vão (antes ocupava uma casa da grade e as fotos tremiam)
     function posicao(grade, x, y){
-      var fs = Array.prototype.filter.call(grade.querySelectorAll(".mf-ft"), function(b){ return b.dataset.k !== (arr && arr.k); });
-      for(var i = 0; i < fs.length; i++){ var r = fs[i].getBoundingClientRect(); if(y < r.top + r.height / 2 && (y < r.top || x < r.left + r.width / 2)) return { i:i, el:fs[i] }; if(y < r.bottom && x < r.left + r.width / 2) return { i:i, el:fs[i] }; }
-      return { i:fs.length, el:null };
+      var fs = Array.prototype.filter.call(grade.querySelectorAll(".mf-ft"), function(b){ return b.dataset.k !== arr.k; });
+      for(var i = 0; i < fs.length; i++){ var r = fs[i].getBoundingClientRect(); if(y < r.top - 5 || (y <= r.bottom + 5 && x < r.left + r.width / 2)) return { i:i, el:fs[i], antes:true }; }
+      return { i:fs.length, el:fs[fs.length - 1], antes:false };
     }
+    function marcarLugar(sec, p){
+      if(!p.el){ marca.remove(); return; }
+      if(marca.parentNode !== sec) sec.appendChild(marca);
+      var o = sec.getBoundingClientRect(), r = p.el.getBoundingClientRect();
+      marca.style.left = ((p.antes ? r.left - 6.5 : r.right + 2.5) - o.left - 1) + "px"; marca.style.top = (r.top - o.top - 1) + "px"; marca.style.height = r.height + "px";
+    }
+    function limpar(){ marca.remove(); lixo.classList.remove("alvo"); box.querySelectorAll(".mf-bandeja.alvo").forEach(function(e){ e.classList.remove("alvo"); }); }
+    function fimArrasto(){ if(!arr) return; arr.el.classList.remove("arrastando"); arr = null; clearTimeout(tMorto); tMorto = 0; limpar(); card.classList.remove("arrastando"); setTimeout(function(){ M.arrastou = false; }, 0); }
     box.addEventListener("dragstart", function(ev){
       var b = ev.target.closest && ev.target.closest(".mf-ft"); if(!b) return;
-      arr = { k:b.dataset.k }; M.arrastou = true; b.classList.add("arrastando");
+      arr = { k:b.dataset.k, el:b }; M.arrastou = true; b.classList.add("arrastando");
       try{ ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", "foto"); }catch(e){}
+      setTimeout(function(){ if(arr) card.classList.add("arrastando"); }, 0);       // mexer na tela dentro do dragstart cancela o arrasto no Chrome
     });
-    // a bandeja é redesenhada ao soltar: o dragend chega num elemento já fora da página, então o fim do arrasto é ouvido no documento
-    function fimArrasto(){ arr = null; marca.remove(); box.querySelectorAll(".arrastando,.alvo").forEach(function(e){ e.classList.remove("arrastando", "alvo"); }); setTimeout(function(){ M.arrastou = false; }, 0); }
-    box.addEventListener("dragend", fimArrasto);
-    document.addEventListener("dragend", fimArrasto, true);
-    box.addEventListener("pointerdown", function(){ if(!arr) M.arrastou = false; });
+    card.addEventListener("dragend", fimArrasto);
     box.addEventListener("dragover", function(ev){
       if(!arr) return;
-      var grade = ev.target.closest && (ev.target.closest(".mf-grade") || (ev.target.closest(".mf-bandeja") && ev.target.closest(".mf-bandeja").querySelector(".mf-grade")));
-      if(!grade) return;
-      ev.preventDefault();
-      box.querySelectorAll(".mf-bandeja.alvo").forEach(function(e){ e.classList.remove("alvo"); }); grade.closest(".mf-bandeja").classList.add("alvo");
-      var p = posicao(grade, ev.clientX, ev.clientY);
-      if(p.el) grade.insertBefore(marca, p.el); else grade.appendChild(marca);
+      var grade = gradeDe(ev); if(!grade) return;
+      ev.preventDefault(); ev.dataTransfer.dropEffect = "move";
+      var sec = grade.parentNode; box.querySelectorAll(".mf-bandeja.alvo").forEach(function(e){ if(e !== sec) e.classList.remove("alvo"); }); sec.classList.add("alvo"); lixo.classList.remove("alvo");
+      if(sec.tagName === "DETAILS" && !sec.open){ marca.remove(); if(!tMorto) tMorto = setTimeout(function(){ tMorto = 0; if(arr && sec.classList.contains("alvo")) abrirMorto(); }, 600); return; }   // parar em cima abre o arquivo morto
+      marcarLugar(sec, posicao(grade, ev.clientX, ev.clientY));
     });
     box.addEventListener("drop", function(ev){
       if(!arr) return;
-      var grade = ev.target.closest && (ev.target.closest(".mf-grade") || (ev.target.closest(".mf-bandeja") && ev.target.closest(".mf-bandeja").querySelector(".mf-grade")));
-      if(!grade) return;
+      var grade = gradeDe(ev); if(!grade) return;
       ev.preventDefault();
-      var p = posicao(grade, ev.clientX, ev.clientY), f = achar(arr.k), dest = grade.dataset.gid;
+      var fechada = grade.parentNode.tagName === "DETAILS" && !grade.parentNode.open, pos = fechada ? null : posicao(grade, ev.clientX, ev.clientY).i, f = achar(arr.k), dest = grade.dataset.gid;
       fimArrasto();
-      if(f){
-        var pos = p.i;                                                          // posição contada sem a própria foto: igual ao índice depois de tirá-la
-        if(f.gid === dest && pos === gal(dest).fotos.indexOf(f)) return;
-        mover(f, dest, pos);
-      }
+      if(!f || (f.gid === dest && (pos == null || pos === gal(dest).fotos.indexOf(f)))) return;
+      mover(f, dest, pos);
     });
+    lixo.addEventListener("dragover", function(ev){ if(!arr) return; ev.preventDefault(); limpar(); lixo.classList.add("alvo"); });
+    lixo.addEventListener("dragleave", function(){ lixo.classList.remove("alvo"); });
+    lixo.addEventListener("drop", function(ev){ if(!arr) return; ev.preventDefault(); var f = achar(arr.k); fimArrasto(); excluir([f]); });
+  }
+  /* arquivos do computador soltos sobre um tópico entram nele; soltos fora, nada acontece (antes o navegador abria a imagem e saía do sistema) */
+  function ligarArquivos(ov){
+    function ehArq(ev){ return ev.dataTransfer && Array.prototype.indexOf.call(ev.dataTransfer.types || [], "Files") >= 0; }
+    function limpar(){ ov.querySelectorAll(".mf-bandeja.alvo").forEach(function(e){ e.classList.remove("alvo"); }); }
+    ov.addEventListener("dragover", function(ev){ if(!ehArq(ev)) return; ev.preventDefault(); limpar(); var g = !ov.querySelector(".mf-tela") && gradeDe(ev); ev.dataTransfer.dropEffect = g ? "copy" : "none"; if(g) g.parentNode.classList.add("alvo"); });
+    ov.addEventListener("dragleave", function(ev){ if(ehArq(ev) && !ov.contains(ev.relatedTarget)) limpar(); });
+    ov.addEventListener("drop", function(ev){ if(!ehArq(ev)) return; ev.preventDefault(); limpar(); var g = !ov.querySelector(".mf-tela") && gradeDe(ev); if(g) adicionar(g.dataset.gid, Array.prototype.slice.call(ev.dataTransfer.files)); });
   }
 
   /* ---------------- na página: os tópicos 5 e 6 viram a entrada da mesa ---------------- */
@@ -85005,12 +85272,13 @@ body.mf-aberta{overflow:hidden}
     var sig = ativas.map(function(a){ return a.g.id + a.f.n + (a.f.leg || "").length + a.f.src.length; }).join(",") + "|" + morto + "|" + nXY;
     if(host._sig === sig) return; host._sig = sig;
     var mosaico = ativas.slice(0, 9);
-    host.innerHTML = '<div class="mf-l-mos" aria-hidden="true">' + mosaico.map(function(a, i){ return '<span style="--c:' + a.g.cor + ';--i:' + i + '"><img src="' + a.f.src + '" alt="" loading="lazy"><b>' + a.f.n + '</b></span>'; }).join("")
+    host.innerHTML = '<div class="mf-l-mos" aria-hidden="true">' + mosaico.map(function(a, i){ return '<span style="--c:' + a.g.cor + ';--i:' + i + '"><img alt=""><b>' + a.f.n + '</b></span>'; }).join("")
       + (ativas.length > 9 ? '<span class="mais">+' + (ativas.length - 9) + '</span>' : '') + '</div>'
       + '<div class="mf-l-c"><h3>Fotografias e localização</h3>'
       + '<p>' + ativas.length + ' fotos no relatório · ' + nXY + ' com alfinete no mapa · ' + morto + ' no arquivo morto</p>'
       + '<div class="mf-l-chips">' + D.galerias.filter(function(g){ return !g.morto; }).map(function(g){ return '<span style="--c:' + g.cor + '"><i></i>' + esc(g.t) + ' <b>' + g.fotos.length + '</b></span>'; }).join("") + '</div>'
       + '<div class="mf-l-bts"><button type="button" class="mf-l-abrir" onclick="MESAFOTOS_abrir(this)">Abrir a mesa de fotos</button></div></div>';
+    Array.prototype.forEach.call(host.querySelectorAll(".mf-l-mos img"), function(im, i){ porMini(im, mosaico[i].f.src); });
   }
   setInterval(lancador, 1200);
 })();
