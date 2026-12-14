@@ -22382,12 +22382,13 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
       if(window.CAMPO_OBS_MAPA){ doc.setFontSize(7.5); doc.text(window.CAMPO_OBS_MAPA, ctx.CX, ctx.y, {align:"center"}); ctx.y += 4; }   // 17/11/2026: alfinete = posição do observador
       ctx.y += 4; doc.setTextColor(30,40,55);
     }
-    const gap = 14, FS = 8, LH = 9.6, fwMax = (Lw - gap) / 2;
+    // 14/12/2026 (RCQ MED 22): 2 fotos por página, uma embaixo da outra (padrão da INFRA S.A.); eram 6 e saíam pequenas
+    const FS = 9, LH = 10.8, fwMax = Lw;
     const cap = function(i){ const n = i + 1; return "Foto " + (n < 10 ? "0" : "") + n + (itens[i].legenda ? " – " + itens[i].legenda : ""); };
     doc.setFont("helvetica","normal"); doc.setFontSize(FS);
-    let nCap = 1; itens.forEach(function(x, i){ nCap = Math.max(nCap, Math.min(4, doc.splitTextToSize(cap(i), fwMax).length)); });
+    let nCap = 1; itens.forEach(function(x, i){ nCap = Math.max(nCap, Math.min(4, doc.splitTextToSize(cap(i), Math.min(fwMax, 420)).length)); });
     const capH = 4 + nCap * LH, rowGap = 10;
-    const fh = Math.min(fwMax * 0.75, (ctx.MB - ctx.MT - 8) / 3 - capH - rowGap), fw = fh / 0.75 > fwMax ? fwMax : fh / 0.75, x0 = ctx.ML + (Lw - (fw * 2 + gap)) / 2;
+    const fh = Math.min(fwMax * 0.75, (ctx.MB - ctx.MT - 8 - 20) / 2 - capH - rowGap), fw = fh / 0.75 > fwMax ? fwMax : fh / 0.75, x0 = ctx.ML + (Lw - fw) / 2;   // 20 = título do tópico, que cabe na mesma página
     const rowH = fh + capH + rowGap;
     const grupos = []; itens.forEach(function(x, i){ const t = org.temTopicos ? (x.topico || "Demais fotografias") : ""; let g = grupos[grupos.length - 1]; if(!g || g.t !== t){ g = { t:t, idx:[], sub:org.temTopicos && subBenf(x) }; grupos.push(g); } g.idx.push(i); });
     grupos.forEach(function(g){
@@ -22398,10 +22399,10 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
         doc.setDrawColor(190,200,212); doc.setLineWidth(0.5); doc.line(xi, ctx.y + 12, ctx.MR, ctx.y + 12);
         doc.setTextColor(30,40,55); ctx.y += 20;
       }
-      for(let k = 0; k < g.idx.length; k += 2){
+      for(let k = 0; k < g.idx.length; k++){
         if(ctx.y + rowH - rowGap > ctx.MB) novaPagina(doc,ctx);
-        for(let c = 0; c < 2 && k + c < g.idx.length; c++){
-          const i = g.idx[k + c], fx = x0 + c * (fw + gap);
+        {
+          const i = g.idx[k], fx = x0;
           doc.setDrawColor(150,160,170); doc.setLineWidth(0.5); doc.rect(fx, ctx.y, fw, fh);
           try{ const pr = doc.getImageProperties(itens[i].src), e = Math.min(fw / pr.width, fh / pr.height), w = pr.width * e, h = pr.height * e;
             doc.addImage(itens[i].src, /^data:image\/png/i.test(itens[i].src) ? "PNG" : "JPEG", fx + (fw - w) / 2, ctx.y + (fh - h) / 2, w, h); }catch(e){}
@@ -37170,7 +37171,7 @@ function AV_gerarDescSituacao(){
   function blocos(){
     var c = doCadastro(), ex = extras(), lim = limites(G ? confrontantesMemorial() : null);
     return {
-      cad: c, ex: ex, lim: lim,
+      cad: c, ex: ex, lim: lim, nota: notaProjecao(c) ? "OBSERVAÇÃO SOBRE A MATRÍCULA: " + notaProjecao(c) : "",
       dados: [
         ["Nº DO PROCESSO", c.processo],
         ["DENOMINAÇÃO DO IMÓVEL INTERCEPTADO PELO PROJETO", c.denominacao],
@@ -37438,6 +37439,7 @@ function AV_gerarDescSituacao(){
 
     y += 4;
     b.fim.forEach(function(d){ rot(d[0], d[1]); });
+    if(b.nota) par(b.nota, { just:true });
 
     garantir(34); y += 16;
     var imgAss = assinaturaResp(c);                          // 15/10/2026: a assinatura (imagem) do responsável técnico sobre a linha
@@ -37544,6 +37546,7 @@ function AV_gerarDescSituacao(){
     K.push(lin([R("iv.  "), R("DESCRIÇÃO DA ÁREA OBJETO DO PROCESSO " + c.processo, {bold:true})], {after:80}));
     K.push(lin(memorialPartes().map(function(p){ return R(p.t, {bold:p.b}); }), {al:AL.JUSTIFIED, after:180}));
     b.fim.forEach(function(d){ rotW(d[0], d[1]); });
+    if(b.nota) K.push(lin([R(b.nota)], {al:AL.JUSTIFIED}));
     var imgAssW = assinaturaResp(c);
     if(imgAssW){
       try{
@@ -38477,7 +38480,7 @@ function AV_gerarDescSituacao(){
     ["cerca","Cerca"], ["com","Limite das propriedades com cerca"], ["sem","Limite das propriedades sem cerca"],
     ["divisa","Divisa entre propriedades"], ["fd_ant","Faixa de domínio anterior"], ["eixo_ant","Eixo da ferrovia anterior"],
     ["acesso","Acesso"], ["corrego","Córrego / lagoa"],
-    ["area_d","Área abrangida pelo projeto"], ["remanescente","Área remanescente a desapropriar"],
+    ["area_d","Área abrangida pelo projeto"], ["remanescente","Área remanescente abrangida pelo projeto"],
     ["pastagem","Pastagem"], ["app","Área da APP"], ["rl","Reserva legal"], ["benf","Benfeitoria"], ["mata","Área de mata"]
   ];
   var CORES = { fd:"#00c800", eixo:"#ff8c1a", vermelho:"#e60000", cerca:"#000000", ant:"#8a8f98", acesso:"#d97a00", corrego:"#19b8e6", area:"#1a2fd0",
@@ -40911,7 +40914,7 @@ function AV_gerarDescSituacao(){
       CAMDXF(P, "ENP_TABELA");
       P.ret(TAB.x, TAB.y, TAB.w, TAB.h, { peso:.3, fill:(COBRE ? "#ffffff" : null) });
       var y = TAB.y + 5.8;
-      P.texto(TAB.x + TAB.w/2, y, geral ? "RESUMO DAS ÁREAS A DESAPROPRIAR" : "TABELA DE DISTÂNCIA, COORDENADAS E AZIMUTES", { tam:6.4, bold:true, align:"center" }); y += 4.6;
+      P.texto(TAB.x + TAB.w/2, y, geral ? "RESUMO DAS ÁREAS ABRANGIDAS PELO PROJETO" : "TABELA DE DISTÂNCIA, COORDENADAS E AZIMUTES", { tam:6.4, bold:true, align:"center" }); y += 4.6;
       datumZona(P, TAB.x + 2, y, TAB.w - 4, 5.3); y += 2.4;
       // Colunas: distância e coordenadas ficaram mais estreitas para alargar a janela da planta.
       var larg = TAB.w - 4;
@@ -40978,8 +40981,8 @@ function AV_gerarDescSituacao(){
     ["divisa", ["DIVISA ENTRE","PROPRIEDADES"], 27.5], ["fd_ant", ["FAIXA DE DOMINIO","ANTERIOR"], 20.1], ["eixo_ant", ["EIXO DA FERROVIA","ANTERIOR"], 13.6]
   ];
   var LEG2 = [
-    ["acesso", ["ACESSO"], 62.9], ["corrego", ["CORRÉGO LAGOA"], 56.2], ["area_d", ["ÁREA A","DESAPROPRIAR"], 48.5],
-    ["remanescente", ["ÁREA REMANESCENTE","A DESAPROPRIAR"], 41.4], ["pastagem", ["PASTAGEM"], 34.5], ["app", ["ÁREA DA APP"], 29.3],
+    ["acesso", ["ACESSO"], 62.9], ["corrego", ["CORRÉGO LAGOA"], 56.2], ["area_d", ["ÁREA ABRANGIDA","PELO PROJETO"], 48.5],
+    ["remanescente", ["ÁREA REMANESCENTE","ABRANGIDA"], 41.4], ["pastagem", ["PASTAGEM"], 34.5], ["app", ["ÁREA DA APP"], 29.3],
     ["rl", ["RESERVA LEGAL"], 24.0], ["benf", ["BENFEITORIA"], 18.8], ["mata", ["ÁREA DE MATA"], 13.4]
   ];
   function amostraLegenda(P, tipo, x, cy, w){
@@ -41143,7 +41146,9 @@ function AV_gerarDescSituacao(){
   window.MDP_obsDE = function(ev){ OBS_ARR = null; ev.currentTarget.classList.remove("arrastando"); };
 
   // trecho do SPS-04 (Salgueiro → Suape): vale para todos os cadastros do lote enquanto o campo estiver em branco
-  var TRECHO_SPS04 = "Salgueiro/PE, km 178+800 AO km 252+214,196 - Suape/PE";   // 21/10/2026: corrigido (antes saía o km do SPS-07)
+  // 14/12/2026 (RCQ MED 22): o campo é o TRECHO da ferrovia; o km 178+800 ao 252+214 é do subtrecho do lote SPS-04, não do trecho
+  var TRECHO_SPS04 = "Salgueiro/PE ao Porto de Suape/PE";
+  var TRECHO_SPS04_ANT = "Salgueiro/PE, km 178+800 AO km 252+214,196 - Suape/PE";
   var TRECHO_SPS07 = "Cachoeirinha/PE, km 348+956,00 AO km 402+384,698 - São Joaquim do Monte/PE";
   /* Modelos de carimbo (05/10/2026). "padrao" = a disposição da planta aprovada do modelo geral; "sps04_006" = a que vinha
      sendo usada só nos CTD 006A a 006Z do SPS-04 (e é a escolhida sozinha para eles, enquanto nada for selecionado). */
@@ -41154,6 +41159,9 @@ function AV_gerarDescSituacao(){
     if(ex.carimbo_modelo === "padrao" || ex.carimbo_modelo === "sps04_006") return ex.carimbo_modelo;
     return (sps2(c.lote) === "04" && /^006[A-Z]$/i.test(ctdCurto(c.ctd))) ? "sps04_006" : "padrao";
   }
+  /* 14/12/2026 (RCQ MED 22): nos CTD 006A–Z do SPS-04 a área delimitada é só projeção das glebas A e B (não é desapropriada) — sai no fim do
+     quadro OBSERVAÇÃO da planta (depois das benfeitorias, para não mudar a numeração delas) e junto da matrícula no memorial */
+  function notaProjecao(c){ return (window.RS006 && sps2(c.lote) === "04" && /^006[A-Z]$/i.test(ctdCurto(c.ctd))) ? window.RS006.nota : ""; }
   window.MDP_carModelo = function(v){ setExtra("carimbo_modelo", v); renderCampos(); agendarPreview(150); };
   function numBr(s){ var tx = String(s == null ? "" : s).replace(/[^0-9,.-]/g, ""); if(tx.indexOf(",") >= 0) tx = tx.replace(/\./g, "").replace(",", "."); var n = parseFloat(tx); return isFinite(n) ? n : NaN; }
   function haTxt(s){ var tx = String(s == null ? "" : s).trim(); return tx ? (/ha\s*$/i.test(tx) ? tx : tx + " ha") : ""; }
@@ -41182,6 +41190,9 @@ function AV_gerarDescSituacao(){
     return s > 0 ? cm2(s)/10000 : NaN;
   }
   function areasParcela006(c){
+    // 14/12/2026 (fiscal): com SIGEF, total = parcelas certificadas e remanescente = certificada − sobreposição (js/223)
+    var a6 = window.AREAS_006 ? window.AREAS_006() : null;
+    if(a6) return { rem:br(a6.rem, 4) + " ha", parc:br(a6.total, 4) + " ha", sobre:a6.modo === "sigef" ? br(a6.sobre, 4) + " ha" : "" };
     var tot = totalImovelKmlHa(); if(!(tot > 0)) tot = numBr(gv("fb_area_ocupada"));
     if(!(tot > 0)) return { rem:"", parc:"" };
     var des = totalDesapHa(); if(!(des > 0)) des = numBr(c.areaDesap);
@@ -41295,7 +41306,7 @@ function AV_gerarDescSituacao(){
     P.linha(x, y + hcab, c1, y + hcab, { peso:.25 });
     var wReg = xAreas - x, ncol = largo ? Math.max(1, Math.floor(wReg/100)) : 1, wCol = wReg/ncol;
     var wObs = wCol - 3.6, oyIni = y + hcab + 4.2;
-    var itens = (ex.obs || []).filter(Boolean).map(function(t){ return { desc:t }; }).concat(obsBenfeitorias());
+    var itens = (ex.obs || []).filter(Boolean).map(function(t){ return { desc:t }; }).concat(obsBenfeitorias(), notaProjecao(c) ? [{ desc:notaProjecao(c) }] : []);
     var rodape = largo ? 2.5 : 14.6*V, fimObs = y + h - rodape;
     var oTam = 6.15, oLin = [], oLH = 0, oPos = [];
     for(;;){
@@ -41437,22 +41448,23 @@ function AV_gerarDescSituacao(){
     var areaProp = ex.area_total_prop || haTxt(c.areaTotal);
     if(modelo === "sps04_006"){ migrarAreas006(); ex = extras(); var ap6 = areasParcela006(c); }
     var row2 = (modelo === "sps04_006") ? [
-        { f:.20, l:"Área Total da Propriedade\nMatrícula:", v:areaProp },
-        { f:.16, l:"Área Total a Desapropriar:", v:totDesap },
+        { f:ap6.sobre ? .17 : .20, l:"Área Total da Propriedade\nMatrícula:", v:areaProp },
+        { f:ap6.sobre ? .14 : .16, l:"Área Total Abrangida\npelo Projeto:", v:totDesap },
         { f:.17, l:"Área Total da Propriedade\nParcela/Lote:", v:ex.area_parcela || ap6.parc },
-        { f:.16, l:"Área a Desapropriar:\n" + (geralC ? "Planta geral" : "Parcela/Lote:"), v:aDesap },
-        { f:.19, l:"Área Remanescente da\nPropriedade Parcela/Lote:", v:ex.area_remanescente || ap6.rem },
-        { f:.12, l:"Perímetro:", v:perimTxt } ] : carimboAlarg() ? carimboAlargLinha(c, ex, geralC, totDesap, perimTxt) : [
+        { f:ap6.sobre ? .14 : .16, l:"Área Abrangida pelo\nProjeto " + (geralC ? "Planta geral:" : "Parcela/Lote:"), v:aDesap }
+      ].concat(ap6.sobre ? [{ f:.11, l:"Sobreposição\nà Parcela/Lote:", v:ap6.sobre }] : [], [
+        { f:ap6.sobre ? .17 : .19, l:"Área Remanescente da\nPropriedade Parcela/Lote:", v:ex.area_remanescente || ap6.rem },
+        { f:ap6.sobre ? .10 : .12, l:"Perímetro:", v:perimTxt } ]) : carimboAlarg() ? carimboAlargLinha(c, ex, geralC, totDesap, perimTxt) : [
         // 03/11/2026 (Fernando): ordem do modelo padrão — registrada, ocupada, remanescente da propriedade, a desapropriar, total a desapropriar, perímetro
         { f:.18, l:"Área Total da Propriedade\n(registrada):", v:areaProp },
         { f:.18, l:"Área Total da Propriedade\n(ocupada):", v:haTxt(gv("fb_area_ocupada")) },
         { f:.20, l:"Área Remanescente da\nPropriedade:", v:ex.area_remanescente || remPropAuto(c) },
-        { f:.13, l:"Área a Desapropriar:" + (geralC ? "\nPlanta geral" : ""), v:aDesap },
-        { f:.17, l:"Área Total a Desapropriar:", v:totDesap },
+        { f:.15, l:"Área Abrangida pelo\nProjeto" + (geralC ? " (Planta geral):" : ":"), v:aDesap },
+        { f:.15, l:"Área Total Abrangida\npelo Projeto:", v:totDesap },
         { f:.14, l:"Perímetro:", v:perimTxt } ];
     // 25/11/2026 (Fernando): Trecho e Município longos quebram em até 2 linhas num corpo legível (antes saíam cortados com "…");
     // se algum dos dois não cabe numa linha, a 1ª faixa ganha altura para as duas linhas
-    var trechoV = ex.trecho || trechoAuto(c);
+    var trechoV = (ex.trecho && ex.trecho.trim() !== TRECHO_SPS04_ANT) ? ex.trecho : trechoAuto(c);
     var quebra1 =[[trechoV, .42], [mun, .13]].some(function(a){ return a[0] && P.largura(a[0], { tam:5.2, bold:true }) > tw*a[1] - 4; });
     var faixas = [
       { p:(quebra1 ? 1.40 : 1.00), cel:[
@@ -42497,9 +42509,9 @@ function AV_gerarDescSituacao(){
       carCel("area_total_desap", "Área total abrangida pelo projeto", au.area_total_desap, "somada do(s) KML da área abrangida pelo projeto");
     if(mod === "sps04_006"){
       migrarAreas006(); ex = extras();
-      h += carCel("area_parcela", "Área total da propriedade (parcela/lote)", au.parcela_006, "remanescente + área abrangida pelo projeto") + carCel("area_remanescente", "Área remanescente (parcela/lote)", au.rem_006, "área ocupada − sobreposição SIGEF + áreas vazias (mapas da DESP 2)");
+      h += carCel("area_parcela", "Área total da propriedade (parcela/lote)", au.parcela_006, "parcelas certificadas no SIGEF; sem SIGEF, KML da área total") + carCel("area_remanescente", "Área remanescente (parcela/lote)", au.rem_006, "certificada − sobreposição; sem SIGEF, área do imóvel − área abrangida pelo projeto");
     } else {
-      h += carCel("area_rem_desap", "Área remanescente a desapropriar", "0,0000 ha", "descreva se houver") + carCel("area_remanescente", "Área remanescente da propriedade", au.area_remanescente, "KML da área total − faixa de domínio do projeto");
+      h += carCel("area_rem_desap", "Área remanescente abrangida pelo projeto", "0,0000 ha", "descreva se houver") + carCel("area_remanescente", "Área remanescente da propriedade", au.area_remanescente, "KML da área total − faixa de domínio do projeto");
     }
     h += '</div></section>';
     }
@@ -42723,7 +42735,7 @@ function AV_gerarDescSituacao(){
     ]],
     ["Áreas temáticas — camadas extras, APP e reserva legal", [
       ["area_d",       "Área abrangida pelo projeto (camada extra)", ["cor","peso","tram","esp"]],
-      ["remanescente", "Área remanescente a desapropriar", ["cor","peso","tram","esp"]],
+      ["remanescente", "Área remanescente abrangida pelo projeto", ["cor","peso","tram","esp"]],
       ["pastagem",     "Pastagem", ["cor","peso","tram","esp"]],
       ["app",          "Área da APP (CAR)", ["cor","peso","tram","esp"]],
       ["app_est",      "APP estimada (KML do Imóvel)", ["cor","peso","tram","esp"]],
@@ -43737,14 +43749,14 @@ function AV_gerarDescSituacao(){
     else if(G && !(ex0.area_total_prop) && !au.area_total_prop) h += aviso("A área total do imóvel não está preenchida na Técnica (1.4 Propriedade): o carimbo sai sem ela e sem a área remanescente.");
     if(alg){ /* Alargamento: só área total e remanescente (acima) */ }
     else if(mod === "sps04_006"){
-      h += inputEx("area_parcela", "Área total da propriedade (parcela/lote)", ph(au.parcela_006, "remanescente + área abrangida pelo projeto"));
-      h += inputEx("area_remanescente", "Área remanescente da propriedade (parcela/lote)", ph(au.rem_006, "área ocupada − sobreposição SIGEF + áreas vazias (mapas da DESP 2)"));
+      h += inputEx("area_parcela", "Área total da propriedade (parcela/lote)", ph(au.parcela_006, "parcelas certificadas no SIGEF; sem SIGEF, KML da área total"));
+      h += inputEx("area_remanescente", "Área remanescente da propriedade (parcela/lote)", ph(au.rem_006, "certificada − sobreposição; sem SIGEF, área do imóvel − área abrangida pelo projeto"));
     } else {
-      h += inputEx("area_rem_desap", "Área remanescente a desapropriar", "automático: 0,0000 ha — descreva se houver");
+      h += inputEx("area_rem_desap", "Área remanescente abrangida pelo projeto", "automático: 0,0000 ha — descreva se houver");
       h += inputEx("area_remanescente", "Área remanescente da propriedade", ph(au.area_remanescente, "KML da área total − faixa de domínio do projeto"));
       // 25/11/2026 (Fernando): o quadro de áreas do imóvel (memorial do cálculo, js/205) sai na planta só quando pedido
       var qOk = !!(window.AREAS_quadro && window.AREAS_quadro(true));
-      h += '<label class="mdp-chk" style="flex:1 1 100%" title="Tabela com remanescentes, faixa do projeto, área a desapropriar e totais — a mesma da DESP 2">' +
+      h += '<label class="mdp-chk" style="flex:1 1 100%" title="Tabela com remanescentes, faixa do projeto, área abrangida pelo projeto e totais — a mesma da DESP 2">' +
         '<input type="checkbox"' + (ex0.quadro_areas ? " checked" : "") + (qOk ? "" : " disabled") + ' onchange="MDP_setEx(\'quadro_areas\', this.checked ? 1 : \'\')"> ' +
         'Quadro de áreas do imóvel na planta (embaixo da tabela de coordenadas)' + (qOk ? '' : ' — <i>sem o cálculo das áreas (Técnica) ou a área ocupada não bate com o KML</i>') + '</label>';
     }
@@ -47652,6 +47664,7 @@ function AV_gerarDescSituacao(){
     // retrato logo depois de montar a tela (antes de o usuário mexer): base da mesclagem por campo
     try{ window.__CAD_ATUAL.retrato = _retratoTela(); window.__CAD_ATUAL.retratoDisco = retratoDisco; }
     catch(e){ console.warn("retrato do cadastro falhou (salvar volta ao modo antigo):", e); }
+    try{ if (window.PAR_ajustarRegularidade) await window.PAR_ajustarRegularidade(); if (window.AVSG_ajustarSps04) await window.AVSG_ajustarSps04(); }catch(e){ console.warn("textos do RCQ MED 22:", e); }   // SPS-04 (14/12/2026)
     try{ if (window.D2M2_ajustarRoteiro) await window.D2M2_ajustarRoteiro(); }catch(e){ console.warn("ajuste do roteiro:", e); }   // CTD 006A–Z (automático)
     _iniciarPresenca();
     _buscarAdiados(pacote);
@@ -51770,7 +51783,17 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     "• **Resolução Normativa INFRASA nº 7/2023/DIREX-INFRASA/CONSAD-INFRASA/AG-INFRASA** – Que estabelece critérios de avaliação socioeconômica para definição de vulnerabilidade social de atingidos por empreendimento.\n"+
     "• **Resolução Normativa VALEC nº 10/DIREX-VALEC/PRESI-VALEC, de 9 de setembro de 2022** – A documentação do(a) proprietário(a) ou posseiro(a) será reunida conforme o art. 29, inciso I. Devem ser anexados aos processos todos os documentos relacionados às propriedades e às pessoas afetadas, incluindo ocupantes e inquilinos, além dos documentos administrativos necessários às avaliações e à análise jurídica, com autenticação cartorial quando exigida.";
   var TXT_OBJETIVO = "A desapropriação destina-se à constituição da faixa de domínio da Ferrovia Transnordestina (EF-232), sendo reconhecido o seu caráter de utilidade pública.";
-  var TXT_REGULARIDADE = "Em atendimento ao disposto no art. 29, incisos I, III e IV, da Resolução Normativa nº 10, de 09 de setembro de 2022, verifica-se que foram devidamente anexados ao produto todos os documentos relativos à identificação pessoal dos proprietários, bem como a documentação pertinente à propriedade, atendendo às exigências normativas aplicáveis.";
+  /* 14/12/2026 (RCQ MED 22): o texto antigo dizia que TODOS os documentos foram anexados, mesmo com pendência na relação do próprio Parecer */
+  var TXT_REGULARIDADE_ANT = "Em atendimento ao disposto no art. 29, incisos I, III e IV, da Resolução Normativa nº 10, de 09 de setembro de 2022, verifica-se que foram devidamente anexados ao produto todos os documentos relativos à identificação pessoal dos proprietários, bem como a documentação pertinente à propriedade, atendendo às exigências normativas aplicáveis.";
+  var TXT_REGULARIDADE = "Em atendimento ao disposto no art. 29, incisos I, III e IV, da Resolução Normativa nº 10, de 09 de setembro de 2022, foram anexados ao produto os documentos de identificação pessoal dos proprietários ou ocupantes e os documentos da propriedade apresentados até a data deste Parecer. Os documentos não apresentados, quando houver, estão indicados na relação de documentos e pendências deste Parecer e devem ser juntados ao processo para completar a sua instrução.";
+  // troca só o texto-padrão antigo, sem edição, nos cadastros do SPS-04 (os do RCQ); entra como automático para o Salvar
+  function trocarRegularidade(){
+    var a = window.__CAD_ATUAL, g = document.getElementById("fb_proc_preview"), m = String((a && a.ctd) || (g && g.value) || "").toUpperCase().match(/SPS\s*[-–]?\s*0*(\d+)/);
+    if(!m || m[1] !== "4" || pf("par_regularidade").replace(/\s+/g, " ").trim() !== TXT_REGULARIDADE_ANT) return;
+    var f = function(){ setPF("par_regularidade", TXT_REGULARIDADE); };
+    return window.CAD_automatico ? window.CAD_automatico(f) : f();
+  }
+  window.PAR_ajustarRegularidade = trocarRegularidade;   // chamado na abertura do cadastro (js/117)
 
   /* ---------------------------------------------------------------------
      TEXTO AUTOMÁTICO x EDIÇÃO À MÃO (02/10/2026)
@@ -58175,7 +58198,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
   }
   /* 25/11/2026 (Fernando): área remanescente = KML da área total − faixa de domínio do projeto (fonte única js/205, a mesma da
      planta e do Modelo 02); sem ela, a de antes: área total − área abrangida pelo projeto */
-  function d2remAuto(){ var ar=window.AREAS_remanescente?window.AREAS_remanescente():null; if(ar>0 && !D2_eh006()) return ar; return num(C("areaTotal"))-num(C("areaDesap")); }
+  function d2remAuto(){ var ar=window.AREAS_remanescente?window.AREAS_remanescente():null; if(ar>0) return ar; return num(C("areaTotal"))-num(C("areaDesap")); }
   window.D2_puxar=function(force){
     const s=seeds();
     // "Responsável técnico (assinatura)" e "Registro (CREA)" NUNCA vêm da DESP 1 — são definidos
@@ -58817,6 +58840,8 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
   function D2_desap006(){ return (gid("fb_area_desap")||C("areaDesap")||"").trim(); }
   function D2_paragrafoAreas006(){
     if(!D2_eh006()) return null;
+    var a6=window.AREAS_006?window.AREAS_006():null;   // 14/12/2026: total = certificada (ou imóvel, sem SIGEF) e remanescente da js/223
+    if(a6) return window.RS006_areas.paragrafos(a6).join(" ");
     var cert=D2_cert006(), des=D2_desap006();
     var nC=num(cert), nD=num(des);
     var soma=(isNaN(nC)||isNaN(nD)) ? "[área total do perímetro]" : (ha(nC+nD)+" ha");
@@ -58826,6 +58851,11 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
   // capítulo 3 editado à mão (D2DOC.ovr) nos 006: troca só o parágrafo antigo das áreas, mantendo o resto da edição
   window.D2_ajustarOvrAreas006=function(id, t){
     if(t==null || !D2_eh006()) return t;
+    var a6=window.AREAS_006?window.AREAS_006():null;
+    if(a6){   // remanescente citada em texto editado à mão: só o número muda
+      t=String(t).replace(/(isolando uma área remanescente de \*\*)[^*\n]+(\*\*)/, "$1"+ha(a6.rem)+" ha$2").replace(/(\(área remanescente de \*\*)[^*\n]+(\*\*\))/g, "$1"+ha(a6.rem)+" ha$2");
+      if(id==="conclus_o") return t;
+    }
     // conclusão editada à mão: mantém o texto, só a área remanescente passa a ser a área certificada (item 1.4)
     if(id==="conclus_o"){
       var cert=D2_cert006(); if(!cert) return t;
@@ -58833,7 +58863,8 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     }
     if(id!=="caracteriza_o_do_im_vel") return t;
     var p=D2_paragrafoAreas006(); if(!p) return t;
-    return String(t).replace(/Considerando a área total de[^\n]*?conforme os títulos de domínio disponibilizados\./, p);
+    return String(t).replace(/Considerando a área total de[^\n]*?conforme os títulos de domínio disponibilizados\./, p)
+      .replace(/Considerando a área (?:certificada no SIGEF|remanescente)[^\n]*?somatório[^\n]*?perímetro de \*{0,2}[\d.,]+ ha\*{0,2}\.?/, p);
   };
   function d2chk(id){ var e=document.getElementById(id); return !!(e&&e.checked); }
   // item c) — texto condicional conforme a Ficha de Vistoria (DESP-1), item 4.9.1 "Uso das terras":
@@ -60182,6 +60213,8 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
      Devolve { polys, codes, fonte:'incra'|'arquivo'|'', erro } */
   async function d2sigefBuscar(bb, refPolys, st){
     var acc={polys:[],codes:[]}, erro=null;
+    // 14/12/2026: nos 006A–Z com o arquivo das parcelas, vale o arquivo (o mesmo da conta das áreas, js/223), com ou sem o INCRA no ar
+    var a6s=window.AREAS_006?window.AREAS_006():null; if(a6s && a6s.modo==="sigef") return { polys:a6s.aneis.slice(), codes:[], fonte:'arquivo', erro:null };
     (st||function(){})('Buscando SIGEF…');
     try{ var uf=d2uf(), temas=['certificada_sigef_particular_'+uf,'certificada_sigef_publico_'+uf];
       for(var ti=0;ti<temas.length;ti++){ var gj=await d2fetchJSON('/api/mapa/sigef?tema='+encodeURIComponent(temas[ti])+'&bbox='+d2bboxStr(bb)); if(!gj||gj.erro) throw new Error((gj&&gj.erro)||'consulta ao INCRA indisponível'); var gg=d2geojson(gj,refPolys,['parcela_codigo','codigo','cod']); acc.polys=acc.polys.concat(gg.polys); gg.codes.forEach(function(c){ if(acc.codes.indexOf(c)<0) acc.codes.push(c); }); }
@@ -60448,10 +60481,25 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     var n4=Math.round(rem.norte.ha*alvo/soma*1e4)/1e4;
     rem.norte.ha=n4; rem.sul.ha=Math.round((a4-n4)*1e4)/1e4;
   }
+  /* 14/12/2026 (fiscal): nos 006A–Z com SIGEF a remanescente é a própria parcela certificada menos a área abrangida pelo projeto,
+     cada uma no seu lado da ferrovia, com a área da conta única (js/223). O lado sem parcela (posse: 006Y, 006Z) continua no mapa. */
+  function m2remCert(rem, a6, desap, fx){
+    var z=d2zonaDe(desap[0][0][0]), ori=function(p){ return ClipperLib.Clipper.Orientation(p)?p:p.slice().reverse(); };
+    var DU=desap.map(function(r){ return ori(m2U(r,z)); }), refU=((fx.eixos||[]).length?fx.eixos:(fx.limites||[])).map(function(l){ return m2U(l,z); });
+    var L={ norte:{ha:0,polys:[],maior:null}, sul:{ha:0,polys:[],maior:null} };
+    a6.aneis.forEach(function(r,i){
+      var ps=m2exec(ClipperLib.ClipType.ctDifference, [ori(m2U(r,z))], DU).filter(function(ex){ return m2haEx(ex)>=0.001; }); if(!ps.length) return;
+      ps.sort(function(a,b){ return m2haEx(b)-m2haEx(a); });
+      var x=L[m2lado(m2centro(ps[0].outer),refU)>0?'norte':'sul']; x.ha=Math.round((x.ha+a6.partes[i].rem)*1e4)/1e4;
+      ps.forEach(function(ex){ var h=m2haEx(ex), c=m2centro(ex.outer); x.polys.push(m2LL(ex.outer,z)); if(!x.maior||h>x.maior.ha) x.maior={ha:h, c:d2utmInv(c.X/100,c.Y/100,z,true)}; });
+    });
+    ['norte','sul'].forEach(function(k){ if(!L[k].polys.length && rem[k].posse){ L[k]=rem[k]; L[k].ha=Math.round(L[k].ha*1e4)/1e4; } });
+    return L;
+  }
   /* 25/11/2026: ferramentas de geometria para a fonte única das áreas do imóvel (js/205, AREAS_calcular) — a mesma projeção,
      o mesmo Clipper e o mesmo recorte norte/sul do mapa das áreas remanescentes */
   window.D2_geoAreas={ kml:function(cam){ return d2mapKML(d2mapFonteKML(cam)); }, fixo:d2fetchFixo, remanescentes:m2remanescentes,
-    exec:m2exec, U:m2U, haEx:m2haEx, faixa:m2faixaPoligonos, zona:d2zonaDe };
+    exec:m2exec, U:m2U, haEx:m2haEx, sobreposicoes:m2sobreposicoes, faixa:m2faixaPoligonos, zona:d2zonaDe };
   // linhas separadas pelo polígono: trechos dentro e fora (densifica ~2 m para cortar na borda)
   function m2pip(p, polys){ var d=false; polys.forEach(function(r){ for(var i=0,j=r.length-1;i<r.length;j=i++){ var xi=r[i][0],yi=r[i][1],xj=r[j][0],yj=r[j][1]; if(((yi>p[1])!==(yj>p[1]))&&(p[0]<(xj-xi)*(p[1]-yi)/(yj-yi)+xi)) d=!d; } }); return d; }
   function m2separar(lines, polys){
@@ -60582,7 +60630,8 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     if(aj.base==='sat'||aj.base==='orto') T.base=aj.base; if(aj.transp!=null && isFinite(aj.transp)) T.transp=+aj.transp; if(aj.locLado) T.locLado=aj.locLado;
     var need={}; (Array.isArray(aj.cams) ? d2camsMig(aj.cams) : sp.need).forEach(function(c){ need[c]=true; });   // 04/11/2026: ✎ Editar mapa pode trocar as camadas (aj.cams)
     var valores={}, voltaP=null;
-    var volta=m2est(Object.assign({ hidro:{ nome:'Curso hídrico identificado' } }, sp.car ? { car:{ nome:'Imóvel no CAR (SICAR)', op:.16, cor:'#ffd24a', peso:2.4, dash:'' }, appcar:{ nome:'APP (CAR)', cor:'#0b5a1c', op:.45 }, rl:{ nome:'Reserva Legal (CAR)' } } : {}));
+    var a6m=window.AREAS_006?window.AREAS_006():null; if(a6m && a6m.modo!=='sigef') a6m=null;   // 14/12/2026: nos 006 com SIGEF, a área total é a das parcelas certificadas
+    var volta=m2est(Object.assign({ hidro:{ nome:'Curso hídrico identificado' } }, a6m ? { area:{ nome:(id==='m2_sig'||id==='m2_sig2') ? 'Perímetro do conjunto (parcelas e faixa)' : 'Área total da propriedade (SIGEF)' } } : {}, sp.car ? { car:{ nome:'Imóvel no CAR (SICAR)', op:.16, cor:'#ffd24a', peso:2.4, dash:'' }, appcar:{ nome:'APP (CAR)', cor:'#0b5a1c', op:.45 }, rl:{ nome:'Reserva Legal (CAR)' } } : {}));
     try{
       // Imagem 4: o CAR (arquivo carregado na aba ou base estadual) é buscado ANTES de enquadrar, para o quadro pegar o perímetro inteiro do CAR
       var carPre=null, area0=null;
@@ -60599,7 +60648,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
         sigPre=await d2sigefBuscar(d2bboxDe([{polys:ref0,lines:[]}], 0.3), ref0, st);
         sobPre=sigPre.polys.length ? m2sobreposicoes(sigPre.polys, dsp0) : [];
         var vazPre=(sigPre.polys.length && ref0!==dsp0) ? m2vazios(sigPre.polys, dsp0, ref0) : [];   // vazias: só com SIGEF e com o KML da área total
-        var totS=sobPre.reduce(function(s,x){ return s+x.ha; }, 0), totV=vazPre.reduce(function(s,x){ return s+x.ha; }, 0);
+        var totS=sobPre.reduce(function(s,x){ return s+Math.round(x.ha*1e4)/1e4; }, 0), totV=vazPre.reduce(function(s,x){ return s+x.ha; }, 0);
         var vs={ n:sobPre.length, ha:+totS.toFixed(4), itens:sobPre.map(function(x){ return +x.ha.toFixed(4); }), vazio:+totV.toFixed(4), vazioItens:vazPre.map(function(x){ return +x.ha.toFixed(4); }), fonte:sigPre.fonte, erro:sigPre.erro||'' };
         if(!sigPre.polys.length){ var semSig={ ok:false, falhou:[sigPre.erro?'SIGEF ('+sigPre.erro+'; sem arquivo de parcelas no Formulário)':'SIGEF (nenhuma parcela certificada no imóvel)'], valores:{ sobrep:{ n:0, ha:0, itens:[], fonte:'', erro:sigPre.erro||'', semSigef:true } } };
           window.D2_m2Limpar(id); try{ if(window.D2M2_guardarValores) window.D2M2_guardarValores(id, semSig); }catch(e){} return semSig; }
@@ -60612,6 +60661,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       }
       var r=await d2mapGerar({ fid:id, regra:{}, rot:false, need:need, foco:'area', txt:T, st:st, enq:aj.enq||null, usr:aj.usr||[], leaders:aj.ldr||[], semLeaders:!!aj.previa, focoExtra:(!sp.focoArea && carPre && carPre.imovel) || null, focoSo:sobPre ? sobPre.concat(vazPre).map(function(x){ return x.outer; }) : null, extra:async function(c){
         var area=c.geom.area?c.geom.area.polys:d2mapKML(d2mapFonteKML('area')).polys;
+        if(a6m && c.geom.area && id!=='m2_sig' && id!=='m2_sig2') c.geom.area={ polys:a6m.aneis.slice(), lines:[], pts:[] };
         if(sobPre){
           c.geom.sigef={ polys:sigPre.polys, lines:[], pts:[] };
           var aneisS=[]; sobPre.forEach(function(x){ aneisS.push(x.outer); x.holes.forEach(function(h){ aneisS.push(h); }); });
@@ -60637,12 +60687,13 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
           var rem=fx?m2remanescentes(area, fx, sigR&&sigR.polys):null;
           if(!rem){ c.falhou.push('áreas remanescentes (faixa de domínio não encontrada)'); return; }
           var fmt=function(v){ return v.toLocaleString('pt-BR',{minimumFractionDigits:4,maximumFractionDigits:4}); };
-          m2ajustarRem(rem);
-          var rotRem=function(L, nome){ return L.posse ? [nome+' — POSSE','NÃO CERTIFICADA NO SIGEF','ÁREA = '+fmt(L.ha)+' ha'] : [nome,'ÁREA = '+fmt(L.ha)+' ha']; };
+          var a6r=window.AREAS_006?window.AREAS_006():null, dsR=a6r&&a6r.modo==='sigef'?d2mapKML(d2mapFonteKML('desap')).polys:[];
+          if(dsR.length) rem=m2remCert(rem, a6r, dsR, fx); else m2ajustarRem(rem);
+          var rotRem=function(L, nome){ return L.posse ? [(dsR.length?nome.replace('REMAN.','ÁREA A'):nome)+' — POSSE','NÃO CERTIFICADA NO SIGEF','ÁREA = '+fmt(L.ha)+' ha'] : [nome,'ÁREA = '+fmt(L.ha)+' ha']; };
           var remTodos=rem.norte.polys.concat(rem.sul.polys);   // o rótulo que sai do pedaço não cobre nenhuma das remanescentes
           if(rem.norte.polys.length){ c.geom.remN={polys:rem.norte.polys,lines:[],pts:[]}; c.rotulos.push({ lon:rem.norte.maior.c[0], lat:rem.norte.maior.c[1], linhas:rotRem(rem.norte,'REMAN. NORTE'), polys:rem.norte.polys, evitar:remTodos }); }
           if(rem.sul.polys.length){ c.geom.remS={polys:rem.sul.polys,lines:[],pts:[]}; c.rotulos.push({ lon:rem.sul.maior.c[0], lat:rem.sul.maior.c[1], linhas:rotRem(rem.sul,'REMAN. SUL'), polys:rem.sul.polys, evitar:remTodos }); }
-          var nomesP={}; if(rem.norte.posse) nomesP.remN={ nome:'Área remanescente norte — posse (não certificada no SIGEF)' }; if(rem.sul.posse) nomesP.remS={ nome:'Área remanescente sul — posse (não certificada no SIGEF)' };
+          var nomesP={}, preP=dsR.length?'Área a ':'Área remanescente '; if(rem.norte.posse) nomesP.remN={ nome:preP+'norte — posse (não certificada no SIGEF)' }; if(rem.sul.posse) nomesP.remS={ nome:preP+'sul — posse (não certificada no SIGEF)' };
           if(nomesP.remN || nomesP.remS) voltaP=m2est(nomesP);   // legenda (montada depois deste extra); desfeito no fim
           valores.remNorte=rem.norte.ha; valores.remSul=rem.sul.ha; valores.remPosse=(rem.norte.posse?'N':'')+(rem.sul.posse?'S':'');
         }
@@ -65694,6 +65745,7 @@ window.MG_motion={abertura:abertura,cadastro:cadastro,fichas:fichas};
     var b = $("tec_areas_avisos"); if(!b){ b = document.createElement("div"); b.id = "tec_areas_avisos"; b.className = "hint-inline"; b.style.cssText = "color:#8A5208;margin-top:4px;"; d.parentNode.insertBefore(b, d.nextSibling); }
     var a = areasRaw(), L = a ? (a.avisos || []).slice() : [];
     if(a && a.tipo !== "faixa") L.unshift("Alargamento: área ocupada de fato = remanescente " + fmt(a.rem) + " ha + abrangida " + fmt(a.desap) + " ha = " + fmt(a.ocupReal) + " ha (o KML total, " + fmt(a.ocupKml) + " ha, inclui a faixa desapropriada antes" + (isFinite(a.anterior) && a.anterior != null ? ", " + fmt(a.anterior) + " ha" : "") + ").");
+    var a6 = window.AREAS_006 ? window.AREAS_006() : null; if(a6) L = L.concat(a6.avisos);
     b.textContent = L.join(" "); b.style.display = L.length ? "" : "none";
     quadroAreas(b, a);
   }
@@ -65701,11 +65753,11 @@ window.MG_motion={abertura:abertura,cadastro:cadastro,fichas:fichas};
   function quadroAreas(depoisDe, a){
     var box = $("tec_areas_quadro");
     if(!box){ box = document.createElement("div"); box.id = "tec_areas_quadro"; box.style.cssText = "margin:8px 0 4px;max-width:720px;"; depoisDe.parentNode.insertBefore(box, depoisDe.nextSibling); }
-    var q = a && window.AREAS_quadro ? window.AREAS_quadro(false) : null;
+    var q = (a || eh006()) && window.AREAS_quadro ? window.AREAS_quadro(false) : null;
     if(!q){ box.innerHTML = ""; box.style.display = "none"; return; }
     var e = function(s){ return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); };
     var f = q.fontes || {}, dt = q.calculado ? new Date(q.calculado).toLocaleString("pt-BR") : "";
-    var velho = window.AREAS_atual && window.AREAS_atual() === false, semDoc = window.AREAS_remanescente && window.AREAS_remanescente() == null;
+    var velho = !eh006() && window.AREAS_atual && window.AREAS_atual() === false, semDoc = window.AREAS_remanescente && window.AREAS_remanescente() == null;
     box.style.display = "";
     // 12/12/2026 (Fernando): tópico retrátil (lembra aberto/fechado enquanto a aba está aberta) e com o aviso de conferir se o cálculo vale para o caso
     box.innerHTML = '<details class="tec-quadro-det"' + (quadroAberto ? ' open' : '') + '><summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:#14294a;margin-bottom:3px">' + e(q.titulo) + ' <span style="font-weight:400;color:#5a6473">— memorial do cálculo (sai igual na DESP 2 e, se ligado no Carimbo, na planta)</span></summary>' +
@@ -68650,6 +68702,38 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     };
     if(window.CAD_automatico) window.CAD_automatico(f); else f();
   }
+  /* 14/12/2026 (RCQ MED 22): textos da DESP-3 no SPS-04. Só troca texto-padrão antigo (nada digitado):
+     - 006A–006Z: pressupostos sugeridos pelo fiscal e, na descrição sumária, a nota de que a área é projeção das glebas A e B;
+     - 006: objetivo e pressupostos de benfeitorias em área do INCRA (os padrões falavam em desapropriar e em imóvel pronto para venda);
+     - demais do SPS-04: objetivo e pressupostos citam a Resolução Normativa VALEC nº 10/2022, norma de desapropriação da INFRA S.A. */
+  var RN10 = "Resolução Normativa VALEC nº 10/2022/DIREX-VALEC/PRESI-VALEC";
+  var OBJ_SPS04 = "Determinar o valor de mercado do imóvel para fins de desapropriação por utilidade pública, conforme a " + RN10 + ", de 09/09/2022. A avaliação busca a justa indenização, de modo que o desapropriado possa recompor o seu patrimônio e permaneça em situação equivalente à dos proprietários de imóveis vizinhos não atingidos.";
+  var PRESS_SPS04 = "A avaliação segue a " + RN10 + " e se baseia na documentação disponibilizada até a data do laudo, sem investigação quanto à sua correção. Ônus, restrições e pendências documentais do imóvel não foram considerados no valor e são tratados no cadastro documental (DESP-1). As informações prestadas por terceiros foram tomadas como confiáveis e de boa-fé.";
+  var OBJ_006 = "Determinar o valor das benfeitorias existentes na faixa de terras integrante do Projeto de Assentamento Riacho Seco, em Sertânia/PE, inserida na faixa de domínio da Ferrovia Transnordestina, obedecendo à Instrução Normativa INCRA nº 112, de 22 de dezembro de 2021, que dispõe sobre procedimentos para anuência do uso de áreas em projetos de assentamento do INCRA.";
+  var PRESS_006 = "A área em questão pertence ao patrimônio do INCRA. Portanto, a avaliação restringe-se às benfeitorias reprodutivas e não reprodutivas identificadas na área, não abrangendo terra nua. São consideradas as condições aparentes verificadas e as informações disponibilizadas para a avaliação.";
+  function ctdSps04(){
+    var a = window.__CAD_ATUAL, t = String((a && a.ctd) || gv("fb_proc_preview") || "").toUpperCase(), m = t.match(/SPS\s*[-–]?\s*0*(\d+)/);
+    var c = t.match(/CTD\s*(\d{3}(?:-?[A-Z]{1,2})?)(?![0-9A-Z])/) || t.match(/^\s*(\d{3}(?:-?[A-Z]{1,2})?)(?![0-9A-Z])/);
+    return m && m[1] === "4" && c ? c[1] : "";
+  }
+  function padroesSps04(){
+    var c = ctdSps04(), R = window.RS006; if(!c) return;
+    var f = function(){
+      var m = false, ob = gv("av_sg_objetivo"), pr = gv("av_sg_pressupostos");
+      if(/^006[A-Z]$/.test(c)){
+        if(!R) return;
+        if(R.pressupostosAntigos(pr) || iguais(pr, PRESS_ANTIGO)) m = por("av_sg_pressupostos", R.pressupostos) || m;
+        var ds = gv("av_sg_descricao"), d1 = R.comNota(ds, LIMITES.av_sg_descricao); if(ds && d1 !== ds.trim()) m = por("av_sg_descricao", d1) || m;
+      } else {
+        var so6 = c === "006";
+        if(!ob || iguais(ob, OBJ_ANTIGO)) m = por("av_sg_objetivo", so6 ? OBJ_006 : OBJ_SPS04) || m;
+        if(!pr || iguais(pr, PRESS_ANTIGO)) m = por("av_sg_pressupostos", so6 ? PRESS_006 : PRESS_SPS04) || m;
+      }
+      if(m) sujo();
+    };
+    return window.CAD_automatico ? window.CAD_automatico(f) : f();
+  }
+  window.AVSG_ajustarSps04 = padroesSps04;   // chamado também na abertura do cadastro (js/117)
   window.AVSG_abrirFicha = function(){
     var g = document.querySelector('.sb-grp-btn[data-grupo="desp1"]'), s = document.querySelector('.sb-setor[data-setor="social"]');
     if(g && window.SB_abrirGrupo) window.SB_abrirGrupo(g);
@@ -68881,7 +68965,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   }, 700);
 
   /* ---------- ao abrir a aba ---------- */
-  function aoAbrir(){ try{ desenharTodosEdit(); padroesSps07(); contarTodos(); posicaoOutra(); metodologias(); infraDoCampo(); vistoria(); window.AVSG_gerarDescricao(false); if(!gv("av_sg_lado")) window.AVSG_calcularLado(true); }catch(e){ console.warn("AVSG:", e); } }
+  function aoAbrir(){ try{ desenharTodosEdit(); padroesSps07(); padroesSps04(); contarTodos(); posicaoOutra(); metodologias(); infraDoCampo(); vistoria(); window.AVSG_gerarDescricao(false); if(!gv("av_sg_lado")) window.AVSG_calcularLado(true); }catch(e){ console.warn("AVSG:", e); } }
   function ligar(){
     subtipo(); posicaoOutra(); metodologias();
     var p = G("panel-avaliacao-ftn"); if(!p) return;
@@ -68954,6 +69038,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     if(x.sobrep) setv("d2m2_v_sobrep", JSON.stringify(x.sobrep));
     sujo();
     if((x.remNorte != null || x.remSul != null) && window.TEC_areasAuto) window.TEC_areasAuto();   // Técnica › remanescentes norte/sul automáticos
+    if(x.remNorte != null && ctdLetra006()) textosPorLote(ctdLetra006());   // estudo e conclusão citam as áreas a norte e a sul
   }
   function valSobrep(){ try{ return JSON.parse(v("d2m2_v_sobrep") || "null"); }catch(e){ return null; } }
   async function relevo(){
@@ -69083,6 +69168,10 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
       "**Para fins de caracterização do imóvel remanescente**, a **área total considerada** corresponde à soma das áreas das **Glebas A e B**, conforme suas respectivas delimitações e certificações. A faixa ferroviária é identificada separadamente, em razão de sua vinculação à intervenção que ocasionou o seccionamento territorial da propriedade."
     ].join("\n");
     var n = v("d2m2_v_remN"), s = v("d2m2_v_remS");
+    var a6 = window.AREAS_006 ? window.AREAS_006() : null;   // 14/12/2026 (fiscal): 006A–Z, conta da js/223
+    if(a6) return window.RS006_areas.paragrafos(a6, { n:n, s:s, posse:v("d2m2_v_remPosse"), img:nImg("m2_1") }).concat([
+      "Essas medidas foram obtidas dos documentos do imóvel e da vetorização de dados do SICAR e do SIGEF, comparadas às feições do terreno visualizadas em imagens de satélite."
+    ]).join("\n");
     // 29/10/2026 (CTD 006Y): remanescente só de um lado da faixa — não escreve "a norte de 0,0000 ha"
     var so = (n && s) ? (!(+n > 0) && +s > 0 ? ["sul", s] : (!(+s > 0) && +n > 0 ? ["norte", n] : null)) : null;
     if(so) return [
@@ -69111,7 +69200,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     if(!im && !c) return "O imóvel objeto do presente relatório **[ESTÁ / NÃO ESTÁ]** cadastrado no SICAR (Sistema de Cadastro Ambiental Rural). [carregue as camadas do CAR ou gere o mapa do CAR]";
     if(!cad) return "O imóvel objeto do presente relatório **não está** cadastrado no SICAR (Sistema de Cadastro Ambiental Rural).";
     var imgs = noRel("m2_4") && noRel("m2_4b") ? " A imagem " + nImg("m2_4") + " apresenta o perímetro declarado no CAR e a imagem " + nImg("m2_4b") + " detalha a área do imóvel." : "";
-    return "O imóvel objeto do presente relatório **está** cadastrado no SICAR (Sistema de Cadastro Ambiental Rural), que consta declarado área de APP de " + (haApp != null ? haTxt(haApp) : "0,0000 ha") + " e área de Reserva Legal de " + (haRl != null ? haTxt(haRl) : "0,0000 ha") + "." + imgs;
+    return "O imóvel objeto do presente relatório **está** cadastrado no SICAR (Sistema de Cadastro Ambiental Rural), que consta declarado área de APP de " + (haApp != null ? haTxt(haApp) : "0,0000 ha") + " e área de Reserva Legal de " + (haRl != null ? haTxt(haRl) : "0,0000 ha") + "." + (window.RS006 && ctdLetra006() ? " " + window.RS006.carColetivo : "") + imgs;
   }
   function txtHipso(){
     var a = v("d2m2_v_altmin"), b = v("d2m2_v_altmax"), r = v("d2m2_v_relevo");
@@ -69385,6 +69474,13 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     "Ressalta-se que a discriminação da área abrangida pelo projeto ferroviário e das áreas remanescentes possui finalidade descritiva e analítica, não devendo ser interpretada, isoladamente, como demonstração de que as três áreas integram o perímetro atual da propriedade rural.",
     "**Para fins de caracterização do imóvel remanescente NORTE e SUL**, a área total considerada corresponde à soma das áreas das Glebas A e B, conforme suas respectivas delimitações e certificações. A faixa ferroviária é identificada separadamente, em razão de sua vinculação à intervenção que ocasionou o seccionamento territorial da propriedade."
   ].join("\n");
+  // 14/12/2026: texto conforme a situação do lote (duas glebas certificadas, uma só, ou sem SIGEF); só troca o padrão de 26/10
+  function ajustarAnalise(){
+    var a6 = window.AREAS_006 ? window.AREAS_006() : null, R = window.RS006_areas; if(!a6 || !R) return;
+    var m = false; extras().forEach(function(e){ if(e && R.analiseAntiga(e.txt)){ e.txt = R.analise(a6); m = true; } });
+    if(m) salvarExtras();
+    var s0 = ovr("m2_sigmap"), s1 = R.semVazias(s0); if(s0 && s1 !== s0){ setOvr("m2_sigmap", s1); sujo(); }
+  }
   function incluirAnalise(){
     if(v("d2m2_parc_imp")) return;
     if(!/\b006[A-Z]\b/i.test(campo("cadastro") || "") || sps() !== "04") return;
@@ -69852,9 +69948,14 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     var e = $("fb_491_plantio"), t = e ? String(e.value || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim() : "";
     return t.replace(/[.;]+$/, "");
   }
+  /* 14/12/2026 (RCQ MED 22): sem o item 4.9 (nem o 3.2, plantações) na Ficha, o texto sai sem a 2ª frase — o "[listar item 4.9…]" foi parar
+     no relatório entregue. Preenchido o item depois, a frase entra sozinha. */
+  var EXPL_BASE = "Dentro da área da faixa de domínio não há atividade de criação e/ou plantação.";
   function textoExpl(){
-    var l = plantio49();
-    return "Dentro da área da faixa de domínio não há atividade de criação e/ou plantação. Fora da área existem os cultivos e sem finalidade comercial de " + (l ? l.charAt(0).toLowerCase() + l.slice(1) : "[listar item 4.9 da Ficha de Vistoria]") + ".";
+    var l = plantio49() || String(v("fb_32_rep") || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().replace(/[.;]+$/, "");
+    if(/^(n[ãa]o|nenhum|sem|[-–—])/i.test(l)) l = "";
+    if(l && l === l.toUpperCase()) l = l.toLowerCase();
+    return EXPL_BASE + (l ? " Fora da área existem os cultivos e sem finalidade comercial de " + l.charAt(0).toLowerCase() + l.slice(1) + "." : "");
   }
   function textoConclusaoV1(dren){
     return "De acordo com as situações relatadas anteriormente, é importante ressaltar que a propriedade será interceptada pelo projeto da ferrovia. Diante dos fatos, a conclusão será de acordo com a necessidade da propriedade, sem deixar de levar em consideração a economicidade do erário e a busca por mitigação de impacto da ferrovia.\n"
@@ -69887,12 +69988,31 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     troca("d2_tx_roteiro_de_acesso", /PARTINDO DO CENTRO DO MUNIC[IÍ]PIO DE CRUZEIRO DO NORDESTE/i, "PARTINDO DA PARÓQUIA SÃO JOSÉ, NO DISTRITO DE CRUZEIRO DO NORDESTE");
     troca("d2m2_rot", /Partindo do CENTRO do munic[ií]pio de CRUZEIRO DO NORDESTE/i, "Partindo da paróquia São José, do distrito de Cruzeiro do Nordeste");
   }
+  /* 14/12/2026 (RCQ MED 22): estudo, conclusão e contexto por lote (js/222), com a sede no lado certo, a travessia que atende cada lote, a
+     distância e o acesso. Troca só os textos-padrão antigos; devolve false quando faltam os dados (sem km, cai nos padrões de antes). */
+  function textosPorLote(L){
+    var R = window.RS006; if(!R) return false;
+    // 14/12/2026 (Fernando): do 006R em diante atende a passagem já prevista no projeto; sai a imagem da proposta no km 229+000
+    if(!R.proposta(L)){ var im = docImgs(), n0 = im.length;
+      for(var i = n0 - 1; i >= 0; i--) if(im[i].topico === "m2_estudo" && /^(Imagem \d+ [–-] )?Localização sugerida da passagem de nível, no km 229\+000/.test(im[i].leg || "")) im.splice(i, 1);
+      if(im.length !== n0) sujo(); }
+    var d = { km:campo("km"), remN:v("d2m2_v_remN"), remS:v("d2m2_v_remS"), posse:window.AREAS_006 && (window.AREAS_006() || {}).modo === "sigef" ? v("d2m2_v_remPosse") : "", img:docImgs().some(function(x){ return x.topico === "m2_estudo"; }) };
+    var e1 = R.estudo(L, d); if(!e1) return false;
+    var m = false, e0 = v("d2m2_estudo"), c0 = ovr("m2_concl"), x0 = v("d2m2_ctx_txt");
+    if(e0 !== e1 && $("d2m2_estudo") && (R.estudoAntigo(e0) || R.soAreas(e0, e1))){ setv("d2m2_estudo", e1); m = true; }
+    var c1 = R.conclusao(L, d, c0 ? caudaConcl(c0) : caudaConcl(AUTO_TXT.m2_concl && AUTO_TXT.m2_concl()));
+    if(c0 !== c1 && (R.conclusaoAntiga(c0) || R.soAreas(c0, c1))){ setOvr("m2_concl", c1); m = true; }
+    if(x0 && R.contextoAntigo(x0)){ setv("d2m2_ctx_txt", R.contexto); m = true; }
+    return m ? "mudou" : "ok";
+  }
   window.D2M2_ajustarRoteiro = function(){ return window.CAD_automatico ? window.CAD_automatico(ajustarRoteiroCtd) : ajustarRoteiroCtd(); };
   function padroesCtd(){
     ajustarRoteiroCtd();
     var L = ctdLetra006(), dren = "AHTW".indexOf(L) >= 0, mudou = false;
     function se(id, txt){ if(!v(id) && $(id)){ setv(id, txt); mudou = true; } }
-    if(L){ se("d2m2_fund", PAD_FUND); se("d2m2_rot", PAD_ROT); var e0 = v("d2m2_estudo"), eV1 = dren ? PAD_DREN_V1 + PAD_PN_V1 : PAD_PN_V1;
+    if(L){ se("d2m2_fund", PAD_FUND); se("d2m2_rot", PAD_ROT); }
+    var porLote = L && textosPorLote(L); if(porLote === "mudou") mudou = true;
+    if(L && !porLote){ var e0 = v("d2m2_estudo"), eV1 = dren ? PAD_DREN_V1 + PAD_PN_V1 : PAD_PN_V1;
       if((!e0 || e0 === eV1) && $("d2m2_estudo")){ setv("d2m2_estudo", dren ? PAD_DREN + PAD_PN : PAD_PN); mudou = true; }
       // conclusão: vazia sempre recebe o padrão; uma vez por cadastro (d2m2_concl_v3) troca as versões-padrão anteriores (todas têm
       // "Quanto às medidas de melhoria") pela do 006B. Conclusão de outro tipo (ex.: 006Y, sem impacto) fica como está.
@@ -69907,8 +70027,8 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     se("d2m2_hidro", PAD_HIDRO);   // todos os CTD
     var ex = v("d2m2_expl");
     if(!ex){ setv("d2m2_expl", textoExpl()); mudou = true; }
-    else if(ex.indexOf("[listar item 4.9") >= 0 && plantio49()){ setv("d2m2_expl", ex.replace("[listar item 4.9 da Ficha de Vistoria]", plantio49().charAt(0).toLowerCase() + plantio49().slice(1))); mudou = true; }
-    if(L && !v("d2m2_est_img_imp") && $("d2m2_est_img_imp") && !docImgs().some(function(x){ return x.topico === "m2_estudo"; })){   // Imagem do Estudo (PN km 229+000): entra uma vez; se for removida, não volta
+    else if(ex.indexOf("[listar item 4.9") >= 0 || ex.trim() === EXPL_BASE){ var ex1 = textoExpl(); if(ex1 !== ex.trim()){ setv("d2m2_expl", ex1); mudou = true; } }
+    if(L && window.RS006 && window.RS006.proposta(L) && !v("d2m2_est_img_imp") && $("d2m2_est_img_imp") && !docImgs().some(function(x){ return x.topico === "m2_estudo"; })){   // Imagem do Estudo (PN km 229+000): entra uma vez; se for removida, não volta
       var fonte = $("d2m2_img_estudo"), src0 = fonte ? fonte.textContent.trim() : "";
       if(src0 && window.D2_paraJpeg){
         setv("d2m2_est_img_imp", "1"); sujo();
@@ -69921,9 +70041,17 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     }
     if(mudou) sujo();
   }
+  // 006A–Z: norte + sul do mapa salvo (sem a posse) não fecha com a remanescente da conta das áreas (js/223)
+  function remVelha(){
+    var a6 = window.AREAS_006 ? window.AREAS_006() : null; if(!a6) return false;
+    var ps = a6.modo === "sigef" ? v("d2m2_v_remPosse") : "";
+    return Math.abs((ps.indexOf("N") < 0 ? +v("d2m2_v_remN") || 0 : 0) + (ps.indexOf("S") < 0 ? +v("d2m2_v_remS") || 0 : 0) - a6.rem) > 0.0006;
+  }
+  window.D2M2_remVelha = remVelha;
   function D2M2_abrir0(){
     desacoplar(); ajustarTextos(); ajustarIncra(); padroesCtd();
-    trazerCtx(false); incluirAnalise();
+    if(trazerCtx(false)) padroesCtd();   // contexto vindo da DESP-2 agora: passa pela mesma revisão
+    incluirAnalise(); ajustarAnalise();
     D2M2_modo(modoAtual(), true);
     var temArea = false; try{ temArea = !!(window.IMV_get && window.IMV_get("area").kml); }catch(e){}
     var temMapa = MAPAS.some(function(m){ return window.D2_m2Fig(m[0]); });
@@ -69937,7 +70065,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     if(temArea && plVelha()) return refazPlanta();          // só a planta de situação (Imagem 2) mudou de versão
     if(dup) return refazRelevo();
     if(temArea && MAPAS.some(function(m){ return precisa(m[0]) && !window.D2_m2Fig(m[0]); })){ setv("d2m2_v_mapver", VERMAP); return D2M2_gerarTodos(false); }
-    else if(temArea && window.D2_m2Fig("m2_1") && !v("d2m2_v_remN")){ return gerarMapa("m2_1"); }   // mapa salvo de uma versão antiga: refaz para calcular as áreas remanescentes dos textos
+    else if(temArea && window.D2_m2Fig("m2_1") && (!v("d2m2_v_remN") || remVelha())){ return gerarMapa("m2_1"); }   // mapa salvo de uma versão antiga: refaz para calcular as áreas remanescentes dos textos
     else if(temArea && !v("d2m2_v_altmin")) return relevo();
   }
   /* 04/11/2026 (Fernando): a planta de situação (Imagem 2 – Área abrangida pelo projeto) passou a sair com o perímetro inteiro e
@@ -69965,6 +70093,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     var temArea = false; try{ temArea = !!(window.IMV_get && window.IMV_get("area").kml); }catch(e){}
     if(temArea && String(v("d2m2_v_mapver")).split("|")[0] === MAPVER && plVelha()){ var rp = await gerarMapa("m2_pl"); if(rp && rp.ok){ setv("d2m2_v_mapver", VERMAP); sujo(); } }   // planta de versão anterior (com vértices)
     if(temArea && MAPAS.some(function(m){ return precisa(m[0]) && !window.D2_m2Fig(m[0]); })) await D2M2_gerarTodos(false);
+    try{ padroesCtd(); }catch(e){ console.warn("textos por lote:", e); }   // 14/12/2026: PDF pedido sem abrir a aba também sai com os textos por lote
     st("Montando o PDF…");
     try{ return await window.D2_gerarPDF(Object.assign({}, opts, { modelo2:true })); } finally { st(""); }
   }
@@ -70206,6 +70335,8 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     return intro + "\n" + blocos.join("\n\n");
   }
   function txtSig(){
+    var a6 = window.AREAS_006 ? window.AREAS_006() : null;
+    if(a6 && a6.modo === "imovel") return "Não há parcela certificada no SIGEF sobre a área do imóvel.";   // 006H, L, N, V, W e X: sem mapa das parcelas
     var t = "A imagem " + nImg("m2_sig") + " apresenta as parcelas certificadas no SIGEF que se sobrepõem à área do imóvel, em contraste com a faixa de domínio e com a área abrangida pelo projeto.";
     var s = valSobrep();
     var temFig = window.D2_m2Fig && window.D2_m2Fig("m2_sig2");
@@ -70215,7 +70346,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     // 29/10/2026: áreas vazias (sem SIGEF e fora da desapropriada), no mesmo mapa
     if(s && s.vazio > 0 && temFig){
       var nv = (s.vazioItens || []).length;
-      t += (s.n > 0 ? " A mesma imagem indica " : " A imagem " + nImg("m2_sig2") + " indica ") + (nv > 1 ? "as " + nv + " áreas do imóvel não cobertas" : "a área do imóvel não coberta") + " pelas parcelas certificadas nem pela área abrangida pelo projeto (área vazia, sem certificação no SIGEF), " + (nv > 1 ? "totalizando" : "com") + " **" + haTxt(s.vazio) + "**, que integra a área remanescente.";
+      t += (s.n > 0 ? " A mesma imagem indica " : " A imagem " + nImg("m2_sig2") + " indica ") + (nv > 1 ? "as " + nv + " áreas do imóvel não cobertas" : "a área do imóvel não coberta") + " pelas parcelas certificadas nem pela área abrangida pelo projeto (área vazia, sem certificação no SIGEF), " + (nv > 1 ? "totalizando" : "com") + " **" + haTxt(s.vazio) + "**, " + (window.AREAS_006 && window.AREAS_006() ? "que não compõe a área total certificada nem a área remanescente." : "que integra a área remanescente.");
     }
     var lp = listaParcelas(); if(lp) t += "\n" + lp;
     return t;
@@ -73021,7 +73152,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
    Não grava nada no cadastro e não baixa arquivo: só lê e mostra. Não sai em PDF nem em Word.
    Regras de referência (decididas pelo Fernando, 30/10/2026; as mesmas de .claude/skills/coerencia-relatorios):
    - identificação = Ficha (DESP 1, 1.3/1.4); área registrada = fb_area_total; área ocupada = KML da área total;
-   - área abrangida = KML da desapropriada (= fb_area_desap); remanescente = ocupada - abrangida. */
+   - área abrangida = KML da desapropriada (= fb_area_desap); remanescente = ocupada - abrangida (006A–Z do SPS-04: js/223). */
 (function(){
   "use strict";
 
@@ -73093,7 +73224,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   var ROTULO_ABRANGIDA = /(abrangida pelo projeto|a desapropriar|desapropriada|a ser desapropriada)\s*(\(ha\))?\s*[:=\-–]?\s*((é|e|foi)\s+)?(de\s+)?$/i;
 
   /* carimbo da planta: rótulo -> valor (os dois modelos de carimbo) */
-  var CARIMBO_ROT = ["Trecho:", "Município:", "Processo:", "Lote:", "Segmento:", "Área Total da Propriedade Matrícula:", "Área Total da Propriedade Parcela/Lote:", "Área Total da Propriedade:", "Área a Desapropriar: Parcela/Lote:", "Área a Desapropriar: Planta geral", "Área a Desapropriar:", "Área remanescente a Desapropriar:", "Área Total a Desapropriar:", "Área Remanescente da Propriedade Parcela/Lote:", "Área Remanescente da Propriedade:", "Perímetro:", "Propriedade:", "Proprietário(a):", "Expropriado(a):", "Posseiro(a):", "Matrícula:", "Datum:", "Escala:", "ÁREA DA RESERVA LEGAL:", "ÁREA DE APP:"];
+  var CARIMBO_ROT = ["Trecho:", "Município:", "Processo:", "Lote:", "Segmento:", "Área Total da Propriedade Matrícula:", "Área Total da Propriedade Parcela/Lote:", "Área Total da Propriedade:", "Área Total Abrangida pelo Projeto:", "Área Abrangida pelo Projeto Parcela/Lote:", "Área Abrangida pelo Projeto Planta geral:", "Área Abrangida pelo Projeto (Planta geral):", "Área Abrangida pelo Projeto:", "Sobreposição à Parcela/Lote:", "Área a Desapropriar: Parcela/Lote:", "Área a Desapropriar: Planta geral", "Área a Desapropriar:", "Área remanescente a Desapropriar:", "Área Total a Desapropriar:", "Área Remanescente da Propriedade Parcela/Lote:", "Área Remanescente da Propriedade:", "Perímetro:", "Propriedade:", "Proprietário(a):", "Expropriado(a):", "Posseiro(a):", "Matrícula:", "Datum:", "Escala:", "ÁREA DA RESERVA LEGAL:", "ÁREA DE APP:"];
   var CARIMBO_FIM = ["Data:", "Folha:", "Rev:", "LEGENDA", "RESPONSÁVEL", "Desenhista:"];
   function carimbo(txt){
     var A = String(txt || "").replace(/\s+/g, " "), o = {}, usados = [];
@@ -73151,12 +73282,15 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     if(isFinite(des) && isFinite(ocu) && des > ocu + TOL) achado(L, G_AR, "erro", "Área abrangida maior que a área total ocupada", "Abrangida: " + fmt4(des) + " ha · ocupada: " + fmt4(ocu) + " ha.", { id:"fb_area_ocupada" });
     if(isFinite(des) && isFinite(reg) && des > reg + TOL) achado(L, G_AR, "atencao", "Área abrangida maior que a área total registrada", "Abrangida: " + fmt4(des) + " ha · registrada: " + fmt4(reg) + " ha. Pode acontecer quando o registro é menor que o ocupado; conferir.", { id:"fb_area_total" });
     if(isFinite(ocu) && isFinite(des) && ocu + TOL >= des){
-      var esp = Math.round((ocu - des) * 1e4) / 1e4;
+      var esp = Math.round((ocu - des) * 1e4) / 1e4, rotE = "ocupada − abrangida";
+      var a6 = d.areas006;   // 14/12/2026: 006A–Z do SPS-04 (js/223); posse sem SIGEF fica fora da soma
+      if(a6){ esp = a6.rem; var ps6 = a6.modo === "sigef" ? String(d.rem_posse || "") : "";
+        if(a6.modo === "sigef") rotE = "certificada − sobreposição"; if(ps6.indexOf("N") >= 0) rn = NaN; if(ps6.indexOf("S") >= 0) rs = NaN; }
       if(isFinite(rn) || isFinite(rs)){
         var soma = (isFinite(rn) ? rn : 0) + (isFinite(rs) ? rs : 0);
-        if(Math.abs(soma - esp) > TOL_SOMA) achado(L, G_AR, "erro", "Remanescentes não fecham com as áreas", "Norte " + (isFinite(rn) ? fmt4(rn) : "—") + " + sul " + (isFinite(rs) ? fmt4(rs) : "—") + " = " + fmt4(soma) + " ha · ocupada − abrangida = " + fmt4(esp) + " ha.", { id:"d2_kf_remN" });
-        else achado(L, G_AR, "ok", "Remanescentes fecham: ocupada − abrangida", "Norte " + (isFinite(rn) ? fmt4(rn) : "0,0000") + " + sul " + (isFinite(rs) ? fmt4(rs) : "0,0000") + " = " + fmt4(esp) + " ha");
-      } else if(esp > TOL_SOMA) achado(L, G_AR, "atencao", "Remanescentes norte e sul em branco", "Ocupada − abrangida = " + fmt4(esp) + " ha, sem repartição entre norte e sul (Técnica › Áreas de Locação).", { id:"d2_kf_remN" });
+        if(Math.abs(soma - esp) > TOL_SOMA) achado(L, G_AR, "erro", "Remanescentes não fecham com as áreas", "Norte " + (isFinite(rn) ? fmt4(rn) : "—") + " + sul " + (isFinite(rs) ? fmt4(rs) : "—") + " = " + fmt4(soma) + " ha · " + rotE + " = " + fmt4(esp) + " ha.", { id:"d2_kf_remN" });
+        else achado(L, G_AR, "ok", "Remanescentes fecham: " + rotE, "Norte " + (isFinite(rn) ? fmt4(rn) : "0,0000") + " + sul " + (isFinite(rs) ? fmt4(rs) : "0,0000") + " = " + fmt4(esp) + " ha");
+      } else if(esp > TOL_SOMA) achado(L, G_AR, "atencao", "Remanescentes norte e sul em branco", rotE.charAt(0).toUpperCase() + rotE.slice(1) + " = " + fmt4(esp) + " ha, sem repartição entre norte e sul (Técnica › Áreas de Locação).", { id:"d2_kf_remN" });
     }
     [["rem_norte", "rem_mapa_n", "norte", "d2_kf_remN"], ["rem_sul", "rem_mapa_s", "sul", "d2_kf_remS"]].forEach(function(p){
       var c = n4(d[p[0]]), mp = +d[p[1]];
@@ -73244,7 +73378,8 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     var lidos = {};
     Object.keys(docs || {}).forEach(function(k){ var x = docs[k]; if(x && !x.erro) lidos[k] = lerTexto(x.txt, ref, k); });
     var c = lidos.pla ? carimbo(docs.pla.txt) : {};
-    var area1 = n4(c["Área a Desapropriar: Parcela/Lote"] || c["Área a Desapropriar"]), totPl = n4(c["Área Total a Desapropriar"]);
+    var area1 = n4(c["Área Abrangida pelo Projeto Parcela/Lote"] || c["Área Abrangida pelo Projeto"] || c["Área a Desapropriar: Parcela/Lote"] || c["Área a Desapropriar"]), totPl = n4(c["Área Total Abrangida pelo Projeto"] || c["Área Total a Desapropriar"]);
+    var sobC = n4(c["Sobreposição à Parcela/Lote"]);   // 14/12/2026: 006A–Z com SIGEF — remanescente = certificada − sobreposição (js/223)
     /* cadastro com mais de uma área: a planta e o memorial saem da área ativa; o total do carimbo é a soma */
     var variasAreas = isFinite(area1) && isFinite(totPl) && isFinite(desap) && Math.abs(totPl - desap) < TOL && Math.abs(area1 - desap) > TOL;
 
@@ -73273,18 +73408,19 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
       if(variasAreas) achado(L, G_PLA, "info", "Cadastro com mais de uma área", "A planta e o memorial conferidos são os da área ativa (" + fmt4(area1) + " ha de " + fmt4(totPl) + " ha). Conferir as demais folhas e áreas.");
       if(!isFinite(area1) && !isFinite(totPl)) achado(L, G_PLA, "atencao", "Não foi possível ler as áreas do carimbo da planta", "Conferir o carimbo à mão.");
       if(isFinite(area1) && isFinite(des) && !variasAreas){
-        if(difere(area1, des)) achado(L, G_PLA, "erro", "Planta: área a desapropriar diferente da Técnica", "Carimbo: " + fmt4(area1) + " ha · Técnica: " + fmt4(des) + " ha.");
-        else achado(L, G_PLA, "ok", "Planta: área a desapropriar igual à da Técnica", fmt4(area1) + " ha");
+        if(difere(area1, des)) achado(L, G_PLA, "erro", "Planta: área abrangida diferente da Técnica", "Carimbo: " + fmt4(area1) + " ha · Técnica: " + fmt4(des) + " ha.");
+        else achado(L, G_PLA, "ok", "Planta: área abrangida igual à da Técnica", fmt4(area1) + " ha");
       }
       var totC = n4(c["Área Total da Propriedade Parcela/Lote"]), remC = n4(c["Área Remanescente da Propriedade Parcela/Lote"]);
       var totPad = n4(c["Área Total da Propriedade"]), remPad = n4(c["Área Remanescente da Propriedade"]);
       var desC = isFinite(totPl) ? totPl : area1;
       if(isFinite(totC) && isFinite(remC) && isFinite(area1)){
-        if(Math.abs(totC - remC - area1) > TOL) achado(L, G_PLA, "erro", "Carimbo da planta não fecha", "Total " + fmt4(totC) + " ≠ remanescente " + fmt4(remC) + " + a desapropriar " + fmt4(area1) + " (ha).");
-        else achado(L, G_PLA, "ok", "Carimbo da planta fecha", "Total " + fmt4(totC) + " = remanescente " + fmt4(remC) + " + a desapropriar " + fmt4(area1) + " (ha)");
+        var temSob = isFinite(sobC), parc = temSob ? sobC : area1, rp = temSob ? " + sobreposição " : " + abrangida ";
+        if(Math.abs(totC - remC - parc) > TOL) achado(L, G_PLA, "erro", "Carimbo da planta não fecha", "Total " + fmt4(totC) + " ≠ remanescente " + fmt4(remC) + rp + fmt4(parc) + " (ha).");
+        else achado(L, G_PLA, "ok", "Carimbo da planta fecha", "Total " + fmt4(totC) + " = remanescente " + fmt4(remC) + rp + fmt4(parc) + " (ha)");
       } else if(isFinite(totPad) && isFinite(remPad) && isFinite(desC)){
-        if(Math.abs(totPad - desC - remPad) > TOL) achado(L, G_PLA, "erro", "Carimbo da planta não fecha", "Total " + fmt4(totPad) + " − a desapropriar " + fmt4(desC) + " ≠ remanescente " + fmt4(remPad) + " (ha).");
-        else achado(L, G_PLA, "ok", "Carimbo da planta fecha", "Total " + fmt4(totPad) + " − a desapropriar " + fmt4(desC) + " = remanescente " + fmt4(remPad) + " (ha)");
+        if(Math.abs(totPad - desC - remPad) > TOL) achado(L, G_PLA, "erro", "Carimbo da planta não fecha", "Total " + fmt4(totPad) + " − abrangida " + fmt4(desC) + " ≠ remanescente " + fmt4(remPad) + " (ha).");
+        else achado(L, G_PLA, "ok", "Carimbo da planta fecha", "Total " + fmt4(totPad) + " − abrangida " + fmt4(desC) + " = remanescente " + fmt4(remPad) + " (ha)");
       }
       var expro = c["Expropriado(a)"] || c["Proprietário(a)"];
       if(expro && limpo(d.proprietario) && sem(expro).indexOf(sem(d.proprietario).slice(0, 18)) < 0 && !(limpo(d.ocupante) && sem(expro).indexOf(sem(d.ocupante).slice(0, 18)) >= 0))
@@ -73393,7 +73529,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
       ctd:ler("fb_proc_ctd"), lote:ler("fb_proc_lote"), proprietario:ler("fb_nome"), ocupanteDiferente:bruto("fb_ocup_e_prop") === "2 - Não", ocupante:ler("fb_inf_nome"),
       imovel:ler("fb_prop_id"), matricula:ler("fb_matricula"), municipio:ler("fb_prop_mun"),
       area_registrada:ler("fb_area_total"), area_ocupada:ler("fb_area_ocupada"), area_desap:ler("fb_area_desap"), rem_norte:ler("d2_kf_remN"), rem_sul:ler("d2_kf_remS"),
-      rem_mapa_n:bruto("d2m2_v_remN"), rem_mapa_s:bruto("d2m2_v_remS"), av_base:bruto("av_area_base"), av_area_aval:ler("av_area_aval"),
+      rem_mapa_n:bruto("d2m2_v_remN"), rem_mapa_s:bruto("d2m2_v_remS"), rem_posse:bruto("d2m2_v_remPosse"), areas006:window.AREAS_006 ? window.AREAS_006() : null, av_base:bruto("av_area_base"), av_area_aval:ler("av_area_aval"),
       estacas:est, lado:ler("av_sg_lado"), temKml:false, desap_kml:"", total_kml:"",
       outros:{ rel_area_total:ler("rel_area_total"), rel_area_desap:ler("rel_area_desap"), par_area_total:ler("par_area_total"), par_area_desap:ler("par_area_desap"), d2_areaTotal:ler("d2_areaTotal"), d2_areaDesap:ler("d2_areaDesap") },
       repetidos:sg ? sg.repetidos : [], sgpd:sg ? { falta:sg.falta, atencao:sg.atencao } : null, checklistDocs:null, grauConfirmado:null
@@ -76498,18 +76634,18 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
     var n = r4(a.n || 0), s = r4(a.s || 0), rem = r4(n + s), d = r4(a.desap || 0);
     var L = [];
     if(a.tipo === "faixa"){
-      L.push(["Área a desapropriar (faixa de domínio)", "KML da área abrangida pelo projeto", d, false]);
+      L.push(["Área abrangida pelo projeto (faixa de domínio)", "KML da área abrangida pelo projeto", d, false]);
       L.push(["Remanescente norte", "parte do imóvel ao norte da faixa do projeto ferroviário", n, false]);
       L.push(["Remanescente sul", "parte do imóvel ao sul da faixa do projeto ferroviário", s, false]);
       L.push(["Remanescente total", "norte + sul", rem, true]);
-      L.push(["Área total abrangida", "remanescente total + área a desapropriar", r4(rem + d), true]);
+      L.push(["Área total abrangida", "remanescente total + área abrangida pelo projeto", r4(rem + d), true]);
     } else {
       var f = (a.anterior != null && isFinite(a.anterior)) ? r4(a.anterior) : null;
       L.push(["Remanescente norte", "parte do imóvel ao norte da faixa do projeto ferroviário", n, false]);
       L.push(["Remanescente sul", "parte do imóvel ao sul da faixa do projeto ferroviário", s, false]);
       L.push(["Remanescente total", "norte + sul", rem, true]);
       if(f != null) L.push(["Faixa de área do projeto ferroviário", "parte do imóvel dentro da faixa do projeto − alargamento", f, false]);
-      L.push(["Área a desapropriar (alargamento)", "KML da área abrangida pelo projeto", d, false]);
+      L.push(["Área abrangida pelo projeto (alargamento)", "KML da área abrangida pelo projeto", d, false]);
       L.push(["Área ocupada de fato", "remanescente total + alargamento", r4(rem + d), true]);
       if(f != null) L.push(["Área total abrangida", "remanescente total + faixa do projeto + alargamento", r4(rem + f + d), true]);
     }
@@ -76573,7 +76709,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
       });
       var gr = {}; Object.keys(res).forEach(function(k){ var v = res[k]; gr[k] = (typeof v === "number" && !isFinite(v)) ? null : v; });
       gr.fontes = fontesAtuais();
-      gr.formula = res.tipo === "faixa" ? "remanescente = KML da área total − faixa do projeto (norte + sul); área total abrangida = remanescente + área a desapropriar"
+      gr.formula = res.tipo === "faixa" ? "remanescente = KML da área total − faixa do projeto (norte + sul); área total abrangida = remanescente + área abrangida pelo projeto"
         : "remanescente = KML da área total − faixa do projeto (norte + sul); faixa de área do projeto = (KML ∩ faixa) − alargamento; área ocupada de fato = remanescente + alargamento";
       gravar(gr);
       return gr;
@@ -76588,6 +76724,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
      remanescente + abrangida). Ocupada digitada diferente (ex.: CTD 001 SPS-04, 106 ha × KML 251,7 ha): null — a planta e a
      DESP 2 ficam com a conta de antes, para não imprimir remanescente maior que a ocupada. */
   window.AREAS_remanescente = function(){
+    var a6 = window.AREAS_006 ? window.AREAS_006() : null; if(a6) return a6.rem;   // 006A–Z do SPS-04: regra própria (js/223)
     var a = window.AREAS_imovel(); if(!a || !(a.rem > 0)) return null;
     var oc = num(($("fb_area_ocupada") || {}).value), ref = a.tipo === "faixa" ? a.ocupKml : a.ocupReal;
     if(!(oc > 0) || !(ref > 0) || Math.abs(oc - ref) / ref > 0.005) return null;
@@ -76603,6 +76740,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
   /* quadro de áreas para os relatórios. paraDoc: DESP 2 e planta — só quando a remanescente da geometria vale para este
      cadastro (AREAS_remanescente) e o cálculo é o dos KML atuais; fora disso null (não imprime quadro que não fecha). */
   window.AREAS_quadro = function(paraDoc){
+    if(window.AREAS_006 && window.AREAS_006()) return window.AREAS_006_quadro();
     var a = window.AREAS_imovel(); if(!a) return null;
     if(paraDoc && (window.AREAS_remanescente() == null || window.AREAS_atual() === false)) return null;
     var q = quadroAreas(a); if(!q) return null;
@@ -77828,6 +77966,11 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
     var conta = function(t, base){ return t == null || des == null || t < des ? null : { v: r4(r4(t) - r4(des)), base: base }; };
     var m006 = x.carimbo_modelo ? x.carimbo_modelo === "sps04_006" : (Number(digitos(it.lote)) === 4 && /^(CTD[\s-]*)?006[A-Z](?!-?\w)/i.test(String(it.ctd || "").trim()));
     var dig = m006 && !x.areas_v3 ? null : pos(x.area_remanescente); if(dig) return { v: r4(dig), base: "da planta" };
+    if(m006){   // 14/12/2026 (js/223): com SIGEF, certificada − sobreposição; sem SIGEF, área do imóvel − abrangida
+      var vs = {}, sb = null; try{ vs = JSON.parse(c.d2m2_vet_sigef || "{}") || {}; sb = JSON.parse(c.d2m2_v_sobrep || "null"); }catch(e){}
+      if((vs.arquivos || []).some(function(a){ return a && (a.polys || []).length; }) && reg && sb && Array.isArray(sb.itens))
+        return { v: r4(reg - sb.itens.reduce(function(t, h){ return t + r4(h); }, 0)), base: "" };
+    }
     if(m006) return conta(pos(k.ocupKml) || ocu, "da ocupada") || conta(reg, "");
     if(((p && p.relAreas) || []).some(function(a){ return a && a.tipo === "Alargamento"; })) return conta(pos(x.area_total_prop) || reg, "") || conta(ocu, "da ocupada");
     var ref = k.tipo === "faixa" ? k.ocupKml : k.ocupReal;
@@ -82726,7 +82869,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.14-8';
+window.APP_VERSAO = '2026.12.14-9';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.14-6';
@@ -85281,6 +85424,241 @@ body.mf-aberta{overflow:hidden}
     Array.prototype.forEach.call(host.querySelectorAll(".mf-l-mos img"), function(im, i){ porMini(im, mosaico[i].f.src); });
   }
   setInterval(lancador, 1200);
+})();
+</script><script>/* 14/12/2026 (RCQ MED 22): textos dos CTD 006A–006Z do SPS-04 (P.A. Riacho Seco), refeitos conforme os apontamentos da INFRA S.A.
+   - DESP-2 (Modelo 02): estudo e conclusão POR LOTE — sede e lado, áreas a norte e a sul, travessias avaliadas, distância e acesso;
+   - DESP-3: pressupostos (texto sugerido pelo fiscal) e a nota de que a área delimitada é só projeção das glebas A e B;
+   - planta e memorial: a mesma nota.
+   Aqui ficam só os textos e a regra de troca. Quem grava é cada aba (js/181, js/180), na abertura do cadastro, e só troca texto
+   reconhecido como o padrão antigo: o que alguém escreveu à mão fica como está. */
+(function(){
+  "use strict";
+  /* ---------------- textos do Riacho Seco (pura) ---------------- */
+  // sede: lado e afastamento (m) até o eixo projetado, medidos nas camadas da Técnica (sede × eixo do SPS-04) em 14/12/2026
+  var SEDE = { A:166, B:500, C:745, D:897, E:845, F:797, G:799, H:752, I:739, J:713, K:738, L:724, M:688, N:628, O:619, P:571, Q:565, R:500, S:457, T:452, U:365, V:265, W:292, X:79, Y:-136, Z:-326 };   // negativo = a sul
+  // passagens de nível: a do km 229+000 é proposta neste cadastro; as outras duas já estão no projeto ferroviário
+  var PNS = [{ m:229000, t:"km 229+000", prop:true }, { m:230365, t:"km 230+365" }, { m:231740, t:"km 231+740" }];
+  var DREN = "ABHT";                       // dispositivo de drenagem a avaliar; o W já tem um no projeto (km 230+600)
+  var MATRICULA = "4.646";
+  var NOTA = "A área delimitada é projeção das glebas A e B tituladas. Ela não será desapropriada e serve apenas para quantificar as benfeitorias. O intervalo entre as glebas A e B pertence ao INCRA, conforme o R-1 da matrícula " + MATRICULA + ".";
+  var NOTA_CURTA = "Área delimitada: projeção das glebas A e B tituladas, sem desapropriação, só para quantificar benfeitorias. O intervalo entre elas é do INCRA (R-1, matr. " + MATRICULA + ").";
+  var PRESSUPOSTOS = "Considerando que o segmento da faixa de domínio não integra o lote titulado em estudo, a área em questão continua pertencendo ao patrimônio do INCRA. Portanto, a avaliação restringe-se às benfeitorias reprodutivas e não reprodutivas identificadas na área, não abrangendo terra nua. São consideradas as condições aparentes verificadas e as informações disponibilizadas para a avaliação.";
+  var CONTEXTO = [
+    "Entre 2010 e 2012 tramitou o processo administrativo **54140.001502/201062**, que resultou, em 2012, nos Contratos de Servidão de Passagem firmados entre o INCRA e o DNIT (SEI 1692686). A área atingida pela ferrovia era de **34,54 ha**, dentro do Projeto de Assentamento Riacho Seco, que tem área total de 2.667,3521 ha.",
+    "Na área atingida, o contrato identificou as seguintes benfeitorias não reprodutivas: 192,5291 m de cerca de estacas comuns de madeira, com 8 fios de arame farpado, e 247,1000 m de cerca de faxina (madeira).",
+    "Depois disso, o projeto passou por modificações: o assentamento foi parcelado e parte de sua área foi titulada em 2016."
+  ].join("\n");
+  var CAR_COLETIVO = "O cadastro foi feito em regime coletivo, para todo o Projeto de Assentamento Riacho Seco. Por isso, o perímetro, a APP e a Reserva Legal declarados são os do assentamento inteiro, e não somente os deste lote.";
+
+  function limpo(t){ return String(t || "").replace(/\*\*/g, "").replace(/\s+/g, " ").trim(); }
+  // "Km inicial 228+392,55 ao Km final 228+494,44" -> [228392.55, 228494.44] (aceita "228,704,61" e "=228+914,45", como estão digitados)
+  function kms(txt){
+    var r = [], re = /(\d{3})\s*[+.,]\s*(\d{3})(?:[.,](\d{1,3}))?/g, m;
+    while((m = re.exec(String(txt || "")))) r.push(+m[1] * 1000 + (+m[2]) + (m[3] ? +("0." + m[3]) : 0));
+    return r.length >= 2 && r[1] > r[0] ? [r[0], r[1]] : null;
+  }
+  function metros(d){ var n = d >= 100 ? Math.round(d / 10) * 10 : Math.round(d / 5) * 5; return String(n).replace(/\B(?=(\d{3})+$)/g, ".") + " m"; }
+  function kmT(m){ var k = Math.floor(m / 1000), r = (m - k * 1000).toFixed(2).split("."); return "km " + k + "+" + ("00" + r[0]).slice(-3) + "," + r[1]; }
+  function haT(n){ return Number(n).toFixed(4).replace(".", ",").replace(/\B(?=(\d{3})+,)/g, ".") + " ha"; }
+  // distância de cada passagem ao meio do lote e ao limite mais próximo, medida pelo eixo da ferrovia
+  function travessias(km){
+    if(!km) return [];
+    var meio = (km[0] + km[1]) / 2;
+    return PNS.map(function(p){
+      var dentro = p.m >= km[0] && p.m <= km[1], lim = dentro ? 0 : Math.min(Math.abs(p.m - km[0]), Math.abs(p.m - km[1]));
+      return { t:p.t, prop:!!p.prop, m:p.m, meio:Math.abs(p.m - meio), lim:lim, dentro:dentro, junto:!dentro && lim <= 20 };
+    }).sort(function(a, b){ return (a.lim - b.lim) || (a.meio - b.meio); });
+  }
+  // a passagem que o cadastro indica: até o 006Q, a proposta no km 229+000; do 006R ao 006Z, a do projeto mais próxima do lote (Fernando, 14/12/2026)
+  function proposta(L){ return L <= "Q"; }
+  function indicada(L, tr){ return tr.filter(function(p){ return proposta(L) ? p.prop : !p.prop; })[0] || null; }
+  function onde(p){
+    return p.dentro ? "dentro do próprio lote" : (p.junto ? "junto ao limite do lote" : "a cerca de " + metros(p.meio) + " do meio do lote e " + metros(p.lim) + " do limite mais próximo");
+  }
+  function posse(d, k){ return String(d.posse || "").indexOf(k) >= 0 ? " (posse, sem certificação no SIGEF)" : ""; }
+  function dados(L, d){
+    d = d || {};
+    var km = kms(d.km), tr = travessias(km), s = SEDE[L], n = +d.remN, u = +d.remS;
+    if(!s || !km) return null;
+    return { L:L, km:km, tr:tr, pn:indicada(L, tr), lado:s > 0 ? "norte" : "sul", outro:s > 0 ? "sul" : "norte", sede:Math.abs(s),
+      areas:n > 0 && u > 0 ? { norte:haT(n) + posse(d, "N"), sul:haT(u) + posse(d, "S") } : null, img:!!d.img };
+  }
+  function drenagem(L){
+    if(L === "W") return "O projeto prevê dispositivo de drenagem próximo ao km 230+600, o que mantém o fluxo do curso hídrico existente, de uso comunitário.";
+    if(DREN.indexOf(L) < 0) return "";
+    var fim = " Para manter esse fluxo, indica-se avaliar a implantação de **dispositivo de drenagem** no ponto em que a ferrovia cruza o curso d'água.";
+    if(L === "A") return "Há duas barragens no lote. Segundo informação obtida em campo, elas recebem a água que extravasa do reservatório da COMPESA. A ferrovia pode interromper esse escoamento." + fim;
+    if(L === "B") return "Há uma barragem no lote, fora da área atingida. Segundo informação obtida em campo, ela recebe a água que extravasa do reservatório da COMPESA. A ferrovia pode interromper esse escoamento." + fim;
+    return "Há curso hídrico de uso comunitário na área do lote, e a ferrovia pode interromper o escoamento." + fim;
+  }
+  function acesso(x){
+    var p = x.pn;
+    if(p.dentro) return "Como a passagem fica dentro do próprio lote, não é necessário corredor de acesso por lotes vizinhos.";
+    if(p.junto) return "Como a passagem fica junto ao limite do lote, o acesso é direto, sem percurso relevante ao longo da ferrovia.";
+    return "Para chegar à passagem, o ocupante percorre cerca de " + metros(p.meio) + " ao longo da ferrovia, contados do meio do lote, além do deslocamento dentro dele. Por isso, indica-se **corredor de acesso** paralelo à faixa de domínio, nos dois lados da ferrovia, ligando o lote à passagem de nível.";
+  }
+  function estudo(L, d){
+    var x = dados(L, d); if(!x || !x.pn) return "";
+    var out = [], p = x.pn;
+    out.push("A ferrovia atravessa o lote entre o " + kmT(x.km[0]) + " e o " + kmT(x.km[1]) + " e o separa em duas porções" + (x.areas ? ": " + x.areas.norte + " a norte e " + x.areas.sul + " a sul" : ", uma a norte e outra a sul") + ". A sede fica na porção " + x.lado + ", a cerca de " + metros(x.sede) + " do eixo projetado.");
+    out.push("O principal impacto é a separação entre a sede e a porção a " + x.outro + ". Sem uma travessia, pessoas, animais e máquinas deixam de passar diretamente de uma porção para a outra.");
+    out.push("Para resolver esse impacto, foram consideradas as seguintes alternativas, com distâncias medidas pelo eixo da ferrovia:");
+    x.tr.filter(function(q){ return q === p || (q.meio <= 1500 && (p.prop || !q.prop)); }).forEach(function(q){
+      out.push("§A **Passagem de nível no " + q.t + "** (" + (q.prop ? "proposta, de uso comunitário" : "já prevista no projeto ferroviário") + "): " + onde(q) + ".");
+    });
+    out.push("§A **Passagem exclusiva para o lote**: não indicada, porque uma única travessia atende vários lotes vizinhos, com menor custo para o erário e menos cruzamentos na via.");
+    out.push((p.prop ? "Indica-se a passagem de nível de uso comunitário no **" + p.t + "**, entre as passagens já previstas no projeto ferroviário" + (x.img ? ", conforme a imagem abaixo" : "") + "."
+      : "A passagem de nível já prevista no projeto ferroviário, no **" + p.t + "**, atende ao lote como alternativa de utilização e permite a circulação de pessoas, animais e máquinas entre as duas porções. Não é necessária nova passagem.") + " " + acesso(x));
+    var dr = drenagem(L); if(dr) out.push(dr);
+    return out.join("\n");
+  }
+  function conclusao(L, d, cauda){
+    var x = dados(L, d); if(!x || !x.pn) return "";
+    var p = x.pn, out = [], med = [];
+    out.push("A ferrovia separa a porção a " + x.lado + " do lote" + (x.areas ? ", de " + x.areas[x.lado] + "," : ",") + " onde fica a sede, da porção a " + x.outro + (x.areas ? ", de " + x.areas[x.outro] : "") + ". Para manter o uso das duas porções, é necessária uma travessia entre elas.");
+    if(p.prop) med.push("§A **Passagem de nível de uso comunitário no " + p.t + "**, " + onde(p) + ".");
+    if(!p.dentro && !p.junto) med.push("§A **Corredor de acesso** paralelo à faixa de domínio, nos dois lados da ferrovia, entre o lote e a passagem de nível do " + p.t + ".");
+    if(DREN.indexOf(L) >= 0) med.push("§A **Dispositivo de drenagem** no cruzamento da ferrovia com o curso d'água, a avaliar no projeto.");
+    if(!p.prop) out.push("A passagem de nível já prevista no projeto ferroviário, no **" + p.t + "**, fica " + onde(p) + " e atende ao lote como alternativa de utilização." + (L === "W" ? " O projeto também prevê dispositivo de drenagem próximo ao km 230+600." : ""));
+    if(med.length){ out.push(p.prop ? "Para isso, indicam-se as seguintes medidas:" : "Como complemento, indica-se:"); out = out.concat(med); }
+    else out.push("Com isso, não são necessárias outras medidas de transposição para este lote.");
+    if(p.prop) out.push("Essas medidas mantêm a ligação entre as duas porções e a continuidade do uso do lote, com uma solução compartilhada entre os lotes vizinhos e menor custo para o erário.");
+    if(cauda) out.push(cauda);
+    return out.join("\n");
+  }
+  /* reconhece os textos-padrão antigos (e os digitados no 006B, 006W, 006X, 006Y e 006Z com a passagem de nível errada ou sem análise) */
+  function estudoAntigo(t){ t = limpo(t); return !t || (t.length < 900 && /evitar o encravamento do Remanescente|^O projeto (da ferrovia,? )?j[aá] prev[eê] uma passagem de n[ií]vel/i.test(t)); }
+  function conclusaoAntiga(t){
+    t = limpo(t);
+    return !t || /Quanto às medidas de melhoria a serem implantadas|com o projeto ja possui dispositivos|não confinara a área remanescente a sul|não trará impactos signativos|não ficará isolada epois o projeto/i.test(t);
+  }
+  function contextoAntigo(t){ return /^No período de 2010 a 2012 foram tramitados/i.test(limpo(t)); }
+  function pressupostosAntigos(t){ t = limpo(t); return !t || /^Considera-se que a área já integra o patrimônio do INCRA|^Os ocupantes do assentamento,? consideram que a área/i.test(t); }
+  // só as áreas (ha) mudaram desde a última vez (o mapa das áreas remanescentes foi refeito): atualiza; qualquer outra diferença é edição de alguém
+  function soAreas(a, b){ var f = function(t){ return String(t || "").replace(/ \(posse, sem certificação no SIGEF\)/g, "").replace(/[\d.]+,\d{4} ha/g, "# ha").trim(); }; return a !== b && f(a) === f(b); }
+  // descrição sumária do laudo: acrescenta a nota da projeção, se ainda não estiver lá e se couber no limite do campo do SGPD
+  function comNota(desc, lim){
+    var t = String(desc || "").trim(); if(!t || t.indexOf("projeção das glebas A e B") >= 0) return t;
+    var n = t + " " + NOTA_CURTA; return n.length <= (lim || 500) ? n : t;
+  }
+  function letra(ctd, lote){
+    var m = /(^|[^0-9A-Za-z])006([A-Z])(?![0-9A-Za-z])/i.exec(String(ctd || "")), s = String(lote || "").match(/(\d+)\D*$/);
+    return m && s && +s[1] === 4 ? m[2].toUpperCase() : "";
+  }
+  /* ---------------- fim dos textos do Riacho Seco ---------------- */
+  window.RS006 = { letra:letra, proposta:proposta, nota:NOTA, pressupostos:PRESSUPOSTOS, contexto:CONTEXTO, carColetivo:CAR_COLETIVO, estudo:estudo, conclusao:conclusao, comNota:comNota,
+    estudoAntigo:estudoAntigo, conclusaoAntiga:conclusaoAntiga, contextoAntigo:contextoAntigo, pressupostosAntigos:pressupostosAntigos, soAreas:soAreas, kms:kms };
+})();
+</script><script>/* 14/12/2026 (Fernando, entendimento com o fiscal): áreas dos CTD 006A–006Z do SPS-04 (P.A. Riacho Seco).
+   - Com parcela certificada no SIGEF: área total da propriedade = soma das parcelas certificadas (Ficha 1.4). Só desconta o que a
+     área abrangida pelo projeto SOBREPÕE às parcelas: remanescente = certificada − sobreposição.
+   - Sem SIGEF (H, L, N, V, W e X): método tradicional. Área do imóvel (KML da área total) − área abrangida = remanescente.
+   As parcelas vêm do arquivo carregado no Modelo 02 (d2m2_vet_sigef), nunca da consulta ao INCRA, para o número não depender da internet.
+   Substitui a regra de 30/10/2026 (KML da área total − abrangida em todos). Leem daqui: carimbo da planta (js/110), mapas e textos da
+   DESP 2 (js/131, js/181), quadro de áreas (js/205), auditoria (js/191). O relatório gerencial (js/213) faz a mesma conta do cadastro salvo. */
+(function(){
+  "use strict";
+  /* ---------------- conta das áreas do Riacho Seco (pura) ---------------- */
+  function r4(x){ return Math.round(x * 1e4) / 1e4; }
+  function br4(n){ return Number(n).toFixed(4).replace(".", ",").replace(/\B(?=(\d{3})+,)/g, "."); }
+  /* g = { cert, parcelas:[ha medida no desenho], sobre:[[ha de cada pedaço sobreposto], …], imovel, abr }. As parcelas são repartidas
+     para somar exatamente a certificada da Ficha (o SIGEF mede no sistema local: diferem 1 a 2 m² por mil). */
+  function conta006(g){
+    var abr = r4(g.abr), P = g.parcelas || [], avisos = [];
+    if(P.length){
+      var soma = P.reduce(function(t, x){ return t + x; }, 0), total = r4(soma);
+      if(g.cert > 0 && Math.abs(g.cert - soma) / soma <= 0.005) total = r4(g.cert);
+      else if(g.cert > 0) avisos.push("A área total da Ficha (" + br4(g.cert) + " ha) não é a soma das parcelas SIGEF carregadas (" + br4(soma) + " ha): vale a soma das parcelas.");
+      var usado = 0, sobre = 0, partes = P.map(function(h, i){
+        var c = i === P.length - 1 ? r4(total - usado) : r4(h * total / soma); usado = r4(usado + c);
+        var s = r4((g.sobre[i] || []).reduce(function(t, x){ return t + r4(x); }, 0)); sobre = r4(sobre + s);
+        return { cert:c, sobre:s, rem:r4(c - s) };
+      });
+      return { modo:"sigef", total:total, abr:abr, sobre:sobre, rem:r4(total - sobre), partes:partes, avisos:avisos };
+    }
+    if(!(g.imovel > 0) || !(abr >= 0)) return null;
+    return { modo:"imovel", total:r4(g.imovel), abr:abr, sobre:null, rem:r4(r4(g.imovel) - abr), partes:[], avisos:avisos };
+  }
+  function quadro006(a){
+    if(!a) return null;
+    var L = a.modo === "sigef" ? [
+      ["Área total da propriedade", "soma das parcelas certificadas no SIGEF", a.total, true],
+      ["Área abrangida pelo projeto", "KML da área abrangida pelo projeto", a.abr, false],
+      ["Sobreposição", "parte das parcelas certificadas dentro da área abrangida pelo projeto", a.sobre, false],
+      ["Área remanescente", "área total da propriedade − sobreposição", a.rem, true]
+    ] : [
+      ["Área total do imóvel", "KML da área total (sem parcela certificada no SIGEF)", a.total, true],
+      ["Área abrangida pelo projeto", "KML da área abrangida pelo projeto", a.abr, false],
+      ["Área remanescente", "área total do imóvel − área abrangida pelo projeto", a.rem, true]
+    ];
+    return { titulo:"Quadro de áreas do imóvel", tipo:"006", cols:["Item", "Como se obtém", "Área (ha)"], linhas:L };
+  }
+  /* parágrafo das áreas do capítulo 3. d = { n, s (ha), posse:"N"|"S"|"", img } — n e s saem do mapa das áreas remanescentes */
+  function paragrafos006(a, d){
+    d = d || {};
+    var h = function(n){ return "**" + br4(n) + " ha**"; }, ps = d.posse || "", lado = { N:"norte", S:"sul" }, val = { N:+d.n, S:+d.s };
+    var cert = ["N", "S"].filter(function(k){ return val[k] > 0 && ps.indexOf(k) < 0; }), out = [];
+    var fecha = cert.length && Math.abs(cert.reduce(function(t, k){ return t + val[k]; }, 0) - a.rem) < 0.0006;
+    var onde = !fecha ? "" : (cert.length > 1 ? ", com uma área remanescente a norte de " + br4(val.N) + " ha e uma área remanescente a sul de " + br4(val.S) + " ha"
+      : ", toda a " + lado[cert[0]] + " da faixa de domínio projetada");
+    var fim = onde + (d.img ? ", conforme demonstrado na imagem " + d.img : "") + ".";
+    if(a.modo === "sigef"){
+      out.push("A área total da propriedade é a certificada no SIGEF, de " + h(a.total) + ". A área abrangida pelo projeto é de " + h(a.abr) + ", e " + (a.sobre > 0 ? "a parte dela que se sobrepõe " + (a.partes.length > 1 ? "às parcelas certificadas" : "à parcela certificada") + " é de " + h(a.sobre) + "." : "não se sobrepõe às parcelas certificadas."));
+      out.push((a.sobre > 0 ? "Descontada essa sobreposição, a" : "A") + " área remanescente total é de " + h(a.rem) + fim);
+    } else {
+      out.push("O imóvel não possui parcela certificada no SIGEF. Por isso, a área total considerada é a do imóvel, de " + h(a.total) + ".");
+      out.push("Descontada a área abrangida pelo projeto, de " + h(a.abr) + ", a área remanescente total é de " + h(a.rem) + fim);
+    }
+    ["N", "S"].forEach(function(k){
+      if(a.modo === "sigef" && ps.indexOf(k) >= 0 && val[k] > 0) out.push("A " + lado[k] + " da faixa há ainda uma área de posse de " + h(val[k]) + ", sem certificação no SIGEF. Ela não compõe a área total da propriedade nem a área remanescente.");
+    });
+    return out;
+  }
+  // "Análise das parcelas do imóvel" (tópico novo dos 006): cada situação com o seu texto
+  function analise006(a){
+    var p1 = "O imóvel rural objeto da presente caracterização corresponde a uma propriedade originalmente constituída por uma única unidade territorial, posteriormente seccionada pela implantação da infraestrutura ferroviária integrante do empreendimento.";
+    if(!a) return "";
+    if(a.modo === "imovel") return [ p1,
+      "Este imóvel **não possui parcela certificada no SIGEF**. A ferrovia o separa em porções remanescentes a norte e a sul do corredor ferroviário.",
+      "**Para fins de caracterização**, a área total considerada é a do imóvel, incluída a área abrangida pelo projeto. A área remanescente corresponde à área do imóvel menos a área abrangida pelo projeto." ].join("\n");
+    if(a.partes.length === 1) return [ p1,
+      "Uma das porções separadas pelo **corredor ferroviário** está individualizada e certificada no Sistema de Gestão Fundiária (SIGEF). A outra é área de posse, sem certificação.",
+      "**Para fins de caracterização**, a área total da propriedade é a da parcela certificada. A área remanescente corresponde a essa área menos a parte dela que se sobrepõe à área abrangida pelo projeto." ].join("\n");
+    return [ p1,
+      "Em decorrência dessa intervenção, distinguem-se **três porções territoriais para fins de análise**: a faixa correspondente ao **corredor ferroviário**, abrangida pelo projeto, e as **duas glebas a norte e a sul**, denominadas **Gleba A e Gleba B**, situadas em margens opostas da ferrovia e individualizadas e certificadas no Sistema de Gestão Fundiária (SIGEF).",
+      "**Para fins de caracterização**, a área total da propriedade corresponde à soma das áreas certificadas das Glebas A e B. A área remanescente corresponde a essa soma menos a parte das glebas que se sobrepõe à área abrangida pelo projeto. A faixa ferroviária é identificada separadamente, em razão de sua vinculação à intervenção que seccionou a propriedade." ].join("\n");
+  }
+  // texto-padrão de 26/10/2026 (o mesmo nos 26): só ele é trocado
+  function analiseAntiga(t){ t = String(t || "").replace(/\*\*/g, "").replace(/\s+/g, " "); return /três porções territoriais para fins de análise/.test(t) && /não devendo ser interpretada, isoladamente/.test(t) && /Para fins de caracterização do imóvel remanescente NORTE e SUL, a área total considerada/.test(t); }
+  // frase antiga das áreas vazias: elas não entram mais na remanescente
+  function semVazias(t){ return String(t == null ? "" : t).replace(/,?\s*que integram? a área remanescente\b/g, ", que não compõe a área total certificada nem a área remanescente"); }
+  /* ---------------- fim da conta do Riacho Seco ---------------- */
+
+  function $(id){ return document.getElementById(id); }
+  function val(id){ return String(($(id) || {}).value || "").trim(); }
+  function num(v){ var t = String(v == null ? "" : v).replace(/[^0-9,.-]/g, ""); if(t.indexOf(",") >= 0) t = t.replace(/\./g, "").replace(",", "."); var n = parseFloat(t); return isFinite(n) ? n : NaN; }
+  function eh(){ return /^006[A-Z]$/i.test(val("fb_proc_ctd")) && /^0?4$/.test(val("fb_proc_lote")); }
+  var cache = { k:null, r:null };
+  // resultado atual (síncrono), ou null fora dos 006A–Z ou sem os dados
+  window.AREAS_006 = function(){
+    if(!eh()) return null;
+    var GA = window.D2_geoAreas, CL = window.ClipperLib; if(!GA || !CL || !GA.sobreposicoes) return null;
+    var D = GA.kml("desap").polys || [], vt = window.D2M2_vetores ? window.D2M2_vetores("sigef") : null;
+    var S = ((vt && vt.polys) || []).filter(function(r){ return r && r.length > 3; });
+    var oK = "", dK = ""; try{ oK = window.MDP_areaTotalKml ? window.MDP_areaTotalKml() : ""; dK = window.MDP_areaDesapKml ? window.MDP_areaDesapKml() : ""; }catch(e){}
+    var g = { cert:num(val("fb_area_total")), imovel:num(oK) > 0 ? num(oK) : num(val("fb_area_ocupada")), abr:num(dK) > 0 ? num(dK) : num(val("fb_area_desap")) };
+    if(S.length && !D.length) return null;
+    var k = JSON.stringify([g, S, D]); if(k === cache.k) return cache.r;
+    if(S.length){
+      var z = GA.zona(D[0][0][0]);
+      g.parcelas = S.map(function(r){ return GA.exec(CL.ClipType.ctUnion, [GA.U(r, z)], []).reduce(function(t, x){ return t + GA.haEx(x); }, 0); });
+      g.sobre = S.map(function(r){ return GA.sobreposicoes([r], D).map(function(x){ return x.ha; }); });
+    }
+    var r = conta006(g); if(r) r.aneis = S;
+    cache = { k:k, r:r }; return r;
+  };
+  window.AREAS_006_quadro = function(){ var q = quadro006(window.AREAS_006()); if(q) q.fmt = br4; return q; };
+  window.RS006_areas = { paragrafos:paragrafos006, analise:analise006, analiseAntiga:analiseAntiga, semVazias:semVazias };
 })();
 </script>
 <!--APPVER:FIM-->
