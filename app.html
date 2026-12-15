@@ -41770,7 +41770,7 @@ function AV_gerarDescSituacao(){
       var ini = pt(k.iIni), fim = pt(k.iFim);
       var mR = (opc && opc.semManual) ? null : relKm(x.i);        // KM digitado na Técnica vale nos mapas
       if(mR){ if(ini && mR.ini) ini.km = mR.ini; if(fim && mR.fim) fim.km = mR.fim; }
-      return { i:x.i, ch:chaveArea(x.i), rem:anelRem(x.i), nome:a.nome || "", ini:ini, fim:((fim && ini && fim.i === ini.i) ? null : fim), ext:k.ext };
+      return { i:x.i, ch:chaveArea(x.i), n:numArea(x.i), rem:anelRem(x.i), nome:a.nome || "", ini:ini, fim:((fim && ini && fim.i === ini.i) ? null : fim), ext:k.ext };
     }).filter(Boolean);
   };
   window.MDP_layout = { FL:FL, MAPA:MAPA, TAB:TAB, CAR:CAR, formatos:FORMATOS };
@@ -42021,6 +42021,7 @@ function AV_gerarDescSituacao(){
        Figura 3B — só o quadro da 1ª prancha. Aqui a escala é a menor que põe o perímetro INTEIRO no quadro; as pranchas não mudam. */
     var esc0 = OPC.escala, PAN0 = { x:PAN.x, y:PAN.y }, vt0 = OPC.vertices, rt0 = OPC.rotulos;
     figInicio(); FIG_SEM_LIMITE = true; FIG_SEM_DXF = !!o.semDxf;
+    planoFolhas(); aplicarFormato(OPC.formato);   // 15/12/2026: assenta a largura do quadro (muda com a tabela: planta geral × área) ANTES do enquadramento; mudava no meio do desenho e a figura saía deslocada
     OPC.vertices = false; OPC.rotulos = false;   // 04/11/2026 (Fernando): Figura 3B sem os vértices nem seus rótulos
     try{ return await quadroFig(o); }
     finally { FIG_SEM_LIMITE = false; FIG_SEM_DXF = false; OPC.escala = esc0; PAN.x = PAN0.x; PAN.y = PAN0.y; OPC.vertices = vt0; OPC.rotulos = rt0; figFim(); }
@@ -60218,6 +60219,8 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       EST.forEach(function(t){ var q=PX(t.lon,t.lat); if(q[0]<mapL-80||q[0]>mapR+80||q[1]<mapT-80||q[1]>mapB+80) return; var a=((t.ang%360)+360)%360; if(a>90&&a<=270) a-=180; var w=mx.measureText(String(t.txt)).width+10; mx.save(); mx.translate(q[0],q[1]); mx.rotate(-a*Math.PI/180); mx.fillRect(-w/2,-14,w,20); mx.restore(); });
       // quadros fixos: norte, localização e escala (mesmas posições desenhadas mais abaixo)
       var _locD=(o.locLado==='dir'), _iw=152, _ih=116, _ix=_locD?(mapR-22-_iw):(mapL+22), _iy=mapB-22-_ih;
+      // chamadas (leaders) postas à mão: os rótulos automáticos desviam delas
+      (o.leaders||[]).forEach(function(L){ if(!L||!L.a||!L.b) return; var A=PX(L.a[0],L.a[1]), B=PX(L.b[0],L.b[1]), k=d2ldrCaixa(L,A,B); mx.fillRect(k.x0-5,k.y0-5,k.W+10,k.H+10); });
       mx.fillRect(mapL+22,mapT+20,48,82); mx.fillRect(_ix-6,_iy-6,_iw+12,_ih+12); mx.fillRect(_locD?(mapL+26):(mapR-218),mapB-62,210,50);
       var _dd=mx.getImageData(0,0,MW,MH).data, _W1=MW+1, _I=new Float64Array(_W1*(MH+1));
       for(var _y=0;_y<MH;_y++){ var _ac=0; for(var _x=0;_x<MW;_x++){ var _k=(_y*MW+_x)*4; _ac+=((_dd[_k]>40||_dd[_k+2]>40)?10:0)+(_dd[_k+1]>40?2:0); _I[(_y+1)*_W1+_x+1]=_I[_y*_W1+_x+1]+_ac; } }
@@ -60284,15 +60287,17 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       if(_multi){
         var _kmf=function(p){ return p?String(p.km||'').replace(/\s*\+\s*/,' + '):''; };
         var _pos=[], _ldr=[];
-        // ÁREA 1, 2, ... na ordem do eixo ferroviário (KM crescente), não pelo nome/ordem do KML
-        o.aneis.slice().sort(function(a,b){ var ka=(a.ini&&a.ini.ch!=null)?a.ini.ch:1e12, kb=(b.ini&&b.ini.ch!=null)?b.ini.ch:1e12; return ka-kb; }).forEach(function(an,ai){
+        // ÁREA 1, 2, ... na ordem do eixo ferroviário (KM crescente), não pelo nome/ordem do KML; com remanescente a desapropriar, o número
+        // é o da lista da Técnica (an.n, o mesmo da capa, da planta e do memorial), senão ela, que costuma começar antes, virava a ÁREA 1
+        var _lst=o.aneis.some(function(a){ return a.rem && a.n; });
+        o.aneis.slice().sort(function(a,b){ if(_lst) return a.n-b.n; var ka=(a.ini&&a.ini.ch!=null)?a.ini.ch:1e12, kb=(b.ini&&b.ini.ch!=null)?b.ini.ch:1e12; return ka-kb; }).forEach(function(an,ai){
           var pts=[an.ini,an.fim].filter(Boolean).map(function(p){ return {p:p,q:PX(p.lon,p.lat)}; });
           if(!pts.length) return;
           var qm=[0,0]; pts.forEach(function(x){ qm[0]+=x.q[0]; qm[1]+=x.q[1]; }); qm[0]/=pts.length; qm[1]/=pts.length;
           var pf=null;
           try{ if(typeof _proj==='function'){ var pj=_proj(qm); if(pj&&pj.q){ var vx=qm[0]-pj.q[0], vy=qm[1]-pj.q[1], vl=Math.hypot(vx,vy); if(vl>3) pf=[vx/vl,vy/vl]; } } }catch(e){}
           if(!pf) pf=[0,(ai%2?1:-1)];
-          var tl=['ÁREA '+(ai+1), 'KM inicial '+_kmf(an.ini)]; if(an.fim) tl.push('KM final '+_kmf(an.fim));
+          var tl=['ÁREA '+(_lst?an.n+(an.rem?' (REMANESCENTE)':''):(ai+1)), 'KM inicial '+_kmf(an.ini)]; if(an.fim) tl.push('KM final '+_kmf(an.fim));
           var w=0; tl.forEach(function(l){ w=Math.max(w,mx.measureText(l).width); });
           var cs=candidatos(qm,pf,w+6), mel=cs[0], melC=1e18;
           cs.forEach(function(c){
@@ -70409,7 +70414,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
      a versão SÓ da planta, junto do MAPVER em d2m2_v_mapver ("15|pl2"): planta salva de versão anterior é refeita uma vez, sozinha. */
   /* 15/12/2026: KML da área remanescente a desapropriar incluído, trocado ou retirado — os mapas salvos não a mostram (ou mostram a
      antiga) e as remanescentes do texto mudam: refaz todos uma vez. Sem o KML e sem marca, nada acontece. */
-  function remdesHa(){ var d = RD(); return d ? d.remTxt + " · área" : ""; }   // "· área": mapas de antes de ela ter número e KM próprios são refeitos uma vez
+  function remdesHa(){ var d = RD(); return d ? d.remTxt + " · área da lista" : ""; }   // "· área da lista": mapas de antes de ela ter o número da Técnica (o da capa e da planta) são refeitos uma vez
   function remdesMudou(){ return !!$("d2m2_v_remdes") && v("d2m2_v_remdes") !== remdesHa(); }
   function refazRemdes(){ setv("d2m2_v_remdes", remdesHa()); setv("d2m2_v_mapver", VERMAP); sujo(); return D2M2_gerarTodos(true); }
   function plVelha(){ return !fora("m2_pl") && !!window.D2_m2Fig("m2_pl") && v("d2m2_v_mapver") !== VERMAP; }
@@ -83286,7 +83291,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.15-11';
+window.APP_VERSAO = '2026.12.15-12';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.15-11';
