@@ -9411,7 +9411,7 @@ A Nota Agronômica (N.A.) varia de 0,00 a 1,00, sendo que valores mais próximos
         <div id="drl_campos">
         <div class="drl-card">
           <label for="drl_modelo">Modelo da declaração</label>
-          <select id="drl_modelo" onchange="DRL_trocarModelo()">
+          <select id="drl_modelo" onchange="DRL_trocarModelo(event)">
             <option value="anuencia">Com anuência dos confrontantes — declarante, “De acordo” e anexos</option>
             <option value="nota">Nota de Respeito de Limites e Confrontações — itens numerados, SIGEF e assinatura do responsável técnico</option>
           </select>
@@ -47715,6 +47715,12 @@ function AV_gerarDescSituacao(){
       } else { if (L) L.ocultar(); throw e; }
     }
     if (!js || !js.pacote){ if (L) L.ocultar(); alert("Cadastro não encontrado no servidor."); return; }
+    // 15/12/2026: servidor antigo nesta máquina não lê o DXF/KML guardado em arquivo ("geo://…"): não abre pela metade
+    if (Object.keys(js.pacote.campos || {}).some(function(k){ var v = js.pacote.campos[k]; return typeof v === "string" && v.indexOf("geo://") === 0; })){
+      if (L) L.ocultar();
+      alert("Este cadastro guarda o desenho (DXF) ou a hidrografia em arquivo, e o servidor de cadastros deste computador é antigo e não consegue ler.\n\nNada foi alterado. Atualize o servidor deste computador (pasta INSTALADOR da base) e abra de novo.");
+      return;
+    }
 
     _tp.baixar_ms = Math.round(performance.now() - _tp.ini);
     if (L) L.passo(3, "Lendo os dados…", null);
@@ -54175,14 +54181,17 @@ window.DRL_avisoModelo=function(){
     ? 'Declaração em nome da ENPROL, em <b>uma página</b>: texto, vértices das propriedades do SIGEF (envie a <b>imagem da tabela</b> no quadro abaixo) e local e data. Sem assinatura do declarante, sem “De acordo” e sem anexos.'
     : 'Declaração do(a) proprietário(a)/possuidor(a), com assinatura, “De acordo” dos confrontantes e página de anexos.';
 };
-window.DRL_trocarModelo=async function(){
+// 15/12/2026: abrir o cadastro recoloca o modelo e dispara o mesmo "change" de quem troca na tela. Texto editado só sai com a
+// troca feita por uma pessoa (ev.isTrusted), depois de perguntar; na abertura fica como foi salvo. DRL recebida: nunca muda.
+window.DRL_trocarModelo=async function(ev){
+  var pessoa=!!(ev && ev.isTrusted), recebida=function(){ return !!(window.DRL_recebida && window.DRL_recebida()); };
   var antes=DRL_textoNota(window.DRL_dados()).trim();
   await DRL_carregarKm();
   var e=document.getElementById('drl_texto'), d=window.DRL_dados();
-  if(e){
+  if(e && !recebida()){
     var t=DRL_item1Novo(e.value).trim();
     var auto = !t || t===DRL_paragrafo(d).trim() || t===DRL_paragrafoSemAnuencia(d).trim() || DRL_ehAutoAntigoSemAnuencia(t, d) || t===antes || t===DRL_textoNota(d).trim();
-    if(auto || confirm('O texto da declaração foi editado.\n\nSubstituir pelo texto automático do modelo escolhido?')){
+    if(auto || (pessoa && confirm('Você trocou o modelo da declaração, e o texto atual foi editado à mão.\n\nOK: apaga o texto editado e usa o automático do novo modelo.\nCancelar: mantém o texto editado.'))){
       e.value=DRL_textoAuto(d); e.dispatchEvent(new Event('input',{bubbles:true}));
     }
   }
@@ -83028,10 +83037,10 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.15-8';
+window.APP_VERSAO = '2026.12.15-9';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
-window.SERVIDOR_RECOMENDADO = '2026.12.15-4';
+window.SERVIDOR_RECOMENDADO = '2026.12.15-9';
 window.SERVIDOR_NOCIVAS = [];
 window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
 (function(){
