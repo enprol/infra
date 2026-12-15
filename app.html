@@ -22619,6 +22619,54 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
       } finally { ANX_SEL = null; }
     });
   };
+  /* 15/12/2026 (Fernando, RCQ MED 22): "Tabela de Custos/Memória de Cálculo" de cada custo de benfeitoria no SGPD. O fiscal apontou os
+     orçamentos repetidos (as tabelas do RGV iam aqui e no Memorial de Cálculo): agora é uma folha timbrada que remete ao Memorial de Cálculo,
+     em Orçamentos, SEM citar página nem número de anexo. Documento sem capa (manual §2.4.3). Devolve os bytes do PDF. */
+  window.AVFTN_folhaOrcamento = function(){
+    const {jsPDF} = window.jspdf, doc = new jsPDF({unit:"pt",format:"a4",compress:true});
+    const ctx = ctxRel(doc, val("fv_processo"), "DESP-3 (Custo das Benfeitorias)", 0), L = ctx.MR - ctx.ML;
+    const FT = DOCPDF.fonteCorpo(doc), DT = DOCPDF.T, mm = function(v){ return v*MM; };
+    novaPagina(doc,ctx);
+    doc.setFont(FT,"bold"); doc.setFontSize(DT.topico.tam); doc.setTextColor(0,0,0);
+    doc.text("TABELA DE CUSTOS DAS BENFEITORIAS", ctx.CX, ctx.y + mm(5), {align:"center"}); ctx.y += mm(14);
+    const mun = [val("av_municipio"), val("av_uf")].filter(Boolean).join("/");
+    [["Processo administrativo", val("fv_processo")], ["Proprietário / ocupante", val("av_nome")], ["Município / UF", mun]].forEach(function(c){
+      doc.setFont(FT,"bold"); doc.setFontSize(DT.corpo.tam); const rot = c[0] + ": ", w = doc.getTextWidth(rot);
+      doc.text(rot, ctx.ML, ctx.y + mm(4)); doc.setFont(FT,"normal");
+      doc.splitTextToSize(String(c[1] || "—"), L - w).forEach(function(l){ doc.text(l, ctx.ML + w, ctx.y + mm(4)); ctx.y += mm(DT.corpo.lh); });
+    });
+    ctx.y += mm(6);
+    const ls = doc.splitTextToSize("As tabelas do Relatório Genérico de Valores (RGV) que fundamentam os custos das benfeitorias deste cadastro constam no Memorial de Cálculo, em Orçamentos.", L);
+    ls.forEach(function(l, i){ if(i < ls.length - 1) justificarLinha(doc, l, ctx.ML, ctx.y + mm(4), L, DT.corpo.tam); else doc.text(l, ctx.ML, ctx.y + mm(4)); ctx.y += mm(DT.corpo.lh); });
+    ctx.y += mm(6);
+    // que tabela vale para cada benfeitoria: só o número da tabela, sem a página
+    const vistos = {}, linhas = [];
+    ["121","122","123","124","13"].forEach(function(g){
+      window.BNF_lerLinhas(g).forEach(function(l){
+        if(!(l.disc || l.vu) || !l.tabela) return;
+        const t = String((typeof window.BENF_citacao === "function" ? window.BENF_citacao(l).tabela : l.tabela) || "").replace(/\s*\(p[áa]gs?\.[^)]*\)/gi, "").trim();
+        const n = String(l.disc || "").split(/\r?\n/)[0].trim().replace(/^([A-Za-zÀ-ÿ ]{6,}?)\s+\1(?=\s)/i, "$1"), k = n + "|" + t;
+        if(t && !vistos[k]){ vistos[k] = 1; linhas.push([n, t]); }
+      });
+    });
+    if(linhas.length){
+      const K = DT.tabela, x0 = ctx.ML/MM, w0 = L/MM, w1 = w0*0.75;
+      const cab = function(){ ctx.y = DOCPDF.tabelaCab(doc, { fonte:FT, x:x0, y:ctx.y/MM, w:w0, tam:8.5, cols:[{ t:"Benfeitoria", x:x0 + 1.5 }, { t:"Tabela do RGV", x:x0 + w1 + 1.5 }] }) * MM; };
+      cab();
+      linhas.forEach(function(r, i){
+        doc.setFont(FT,"normal"); doc.setFontSize(8.5);
+        const a = doc.splitTextToSize(r[0], mm(w1 - 3)), h = a.length*mm(3.9) + mm(2.2);
+        if(ctx.y + h > ctx.MB){ novaPagina(doc,ctx); cab(); }
+        DOCPDF.tabelaZebra(doc, x0, ctx.y/MM, w0, h/MM, i);
+        const c = K.corpoCor || [40,51,63]; doc.setFont(FT,"normal"); doc.setFontSize(8.5); doc.setTextColor(c[0],c[1],c[2]);
+        a.forEach(function(l, k){ doc.text(l, ctx.ML + mm(1.5), ctx.y + mm(3.4) + k*mm(3.9)); });
+        doc.text(r[1], ctx.ML + mm(w1 + 1.5), ctx.y + mm(3.4));
+        ctx.y += h; DOCPDF.tabelaLinha(doc, x0, ctx.y/MM, w0);
+      });
+    }
+    doc.deletePage(1);                                                               // a 1ª página (em branco) nasce com o documento
+    return doc.output("arraybuffer");
+  };
   // o que este cadastro tem para os anexos (o botão "Baixar material técnico" usa para habilitar/numerar)
   window.AVFTN_disponiveis = function(){ try{ return anxDisponiveis(); }catch(e){ return { rot:true }; } };
   window.AVFTN_anexosOrdem = function(){ return ANX_ORDEM.map(function(x){ return { k:x.k, t:x.t }; }); };
@@ -23337,13 +23385,18 @@ function AV_gerarDescSituacao(){
   // 01/12/2026 (Fernando): grau BAIXO de vulnerabilidade confirmado no Relatório Socioeconômico → o padrão das não reprodutivas
   // é "Sem depreciação" com a justificativa do grau baixo, qualquer que seja o fator da linha. Sem grau baixo, vale o fator.
   const SG_JUSTIF_BAIXA = "Conforme relatório socioeconômico, o(a) proprietário(a) apresenta grau baixo de vulnerabilidade social; as benfeitorias foram avaliadas pelo custo de reprodução, sem aplicação de depreciação.";
+  // 15/12/2026 (Fernando): a cerca compartilhada diz isso na própria justificativa (o V.U. entra pela metade), dentro dos 200 caracteres do SGPD
+  const SG_JUSTIF_BAIXA_COMP = "Conforme relatório socioeconômico, grau baixo de vulnerabilidade social do(a) proprietário(a): sem depreciação. Cerca de uso compartilhado com o confrontante: considerada metade do valor unitário.";
+  const SG_JUSTIF_COMP = "Por vulnerabilidade social, conforme relatório socioeconômico, sem aplicação de depreciação. Cerca de uso compartilhado com o confrontante: considerada metade do valor unitário.";
   // 01/12/2026 (Fernando): sem vulnerabilidade (grau 0, o confirmado ou, sem confirmação, o da Tabela 1) → Ross-Heidecke,
   // estado 3,0 (reparos simples), vida útil 20 anos, idade aparente 5 anos, em todas as não reprodutivas (K = 30,90 %).
   const SG_ROSS_PADRAO = { metodo:"Ross-Heidecke", conserv:"3,0 – Reparos simples", vidaUtil:"20,00", idade:"5,00", depreciacao:"", justificativa:"" };
-  function sgDepAuto(sgf, grau){
+  function sgDepAuto(sgf, grau, compart){
     if(grau === 0) return Object.assign({}, SG_ROSS_PADRAO);
-    if(grau === 1) return { metodo:"Sem depreciação", depreciacao:"", justificativa:SG_JUSTIF_BAIXA };
-    return { metodo: sgf < 1 ? "Outro" : "Sem depreciação", depreciacao: sgf < 1 ? String(Math.round((1 - sgf) * 10000) / 100).replace(".", ",") : "" };
+    if(grau === 1) return { metodo:"Sem depreciação", depreciacao:"", justificativa: compart ? SG_JUSTIF_BAIXA_COMP : SG_JUSTIF_BAIXA };
+    const d = { metodo: sgf < 1 ? "Outro" : "Sem depreciação", depreciacao: sgf < 1 ? String(Math.round((1 - sgf) * 10000) / 100).replace(".", ",") : "" };
+    if(compart && !(sgf < 1)) d.justificativa = SG_JUSTIF_COMP;
+    return d;
   }
   /* 01/12/2026 (Fernando): o que vem do RGV é lei. Para caber no SGPD só se ABREVIA o nome (≤ 50) e se acerta a GRAFIA da unidade
      (M² → m², UND. → un, FIO → fio); a grandeza nunca muda (ha continua ha). Quantidade com mais de 2 casas é arredondada a 2. */
@@ -23704,7 +23757,7 @@ function AV_gerarDescSituacao(){
     }
     if(tipo !== "reprodutiva"){
       const sgf = a.compart ? Math.min(1, f * 2) : f;    // a metade da compartilhada vai no V.U., não na depreciação (0,5 não vira depreciação)
-      Object.assign(a, sgDepAuto(sgf, grauVuln()));
+      Object.assign(a, sgDepAuto(sgf, grauVuln(), a.compart));
     }
     if(tipo === "principal"){ const ap = sgQtd(tr.querySelector(".bnf-qtd")?.value); a.areaPrivativa = isFinite(ap) ? sgFmt(ap) : ""; }
     if(tipo === "reprodutiva"){                                         // o SGPD só tem Qtd × V.U.: o fator entra no V.U.
@@ -23755,15 +23808,15 @@ function AV_gerarDescSituacao(){
   function sgqCaixa(marcada, texto){ return '<div class="sgq-cx">'+(marcada ? "☑" : "☐")+' '+esc(texto)+(marcada ? ' <em>(deixar marcada)</em>' : ' <em>(desmarcar no SGPD)</em>')+'</div>'; }
   const COL_REED = [["nome","Benfeitoria"],["metodo","Método de Depreciação"],["vida","Vida Útil (anos)",1],["idade","Idade (anos)",1],["conserv","Conservação"],
     ["residual","Residual (%)",1],["depreciacao","Depreciação (%)",1],["resultante","Depreciação Resultante (%)",1],["reedicao","Custo de Reedição (R$)",1]];
-  /* 01/12/2026: memória de cálculo de cada custo no SGPD = Anexo "Orçamentos" do material técnico (tabelas do RGV citadas no
-     Código da Composição), com a folha de rosto — o mesmo PDF anexado à mão em 30/11 (orcamento_CTD-004-CP.pdf). Um arquivo serve todas as linhas. */
+  /* Memória de cálculo de cada custo no SGPD. 15/12/2026: folha timbrada que remete ao Memorial de Cálculo, em Orçamentos (AVFTN_folhaOrcamento,
+     js/098); até então eram as próprias tabelas do RGV, repetidas no material técnico. Um arquivo serve todas as linhas. */
   function memNome(){ let c = ""; try{ c = window.__CTDsuf ? window.__CTDsuf() : ""; }catch(e){} return "orcamento_" + String(c || "cadastro").trim().replace(/\s+/g, "-") + ".pdf"; }
   function memDisponivel(){ try{ return !!(window.AVFTN_disponiveis && window.AVFTN_disponiveis().orc); }catch(e){ return false; } }
   function memBarra(n, temOutro){
     if(!n) return "";
     const ok = memDisponivel();
     return '<div class="sgq-mem"><div><b>Tabela de Custos/Memória de Cálculo</b> (anexo .pdf de cada custo no SGPD): ' +
-      (ok ? '<code>' + esc(memNome()) + '</code> — o Anexo Orçamentos do material técnico, com as tabelas do RGV citadas no Código da Composição. O mesmo arquivo serve todas as linhas.'
+      (ok ? '<code>' + esc(memNome()) + '</code> — folha timbrada que informa que as tabelas do RGV constam no Memorial de Cálculo, em Orçamentos. O mesmo arquivo serve todas as linhas.'
           : '<span class="sgq-dif">sem benfeitorias com tabela do RGV: não há orçamento para gerar (anexe a memória à mão).</span>') +
       (temOutro ? '<br><span class="sgq-dif">Método Outro: o SGPD pede também o Arquivo de Cálculo (.pdf) com a conta da depreciação.</span>' : '') + '</div>' +
       (ok ? '<div class="sgq-mem-bt"><button type="button" class="vbtn vbtn-ghost vbtn-sm" data-memcalc="ver">👁 Ver</button>' +
@@ -23772,21 +23825,12 @@ function AV_gerarDescSituacao(){
   let memGerando = false;
   async function memGerar(ver, bt){
     if(memGerando) return;
-    if(!window.AVFTN_buildBytes || !window.AVFTN_folhaRosto || !window.PDFLib){ alert("O gerador do material técnico não está disponível nesta página."); return; }
+    if(!window.AVFTN_folhaOrcamento || !window.jspdf){ alert("O gerador do material técnico não está disponível nesta página."); return; }
     memGerando = true;
     const nome = memNome(), pv = ver && window.DOCS_previaJanela ? window.DOCS_previaJanela("Memória de cálculo (SGPD)", bt, function(){ return memGerar(false, bt); }) : null;
     const rot = bt ? bt.textContent : ""; if(bt){ bt.disabled = true; bt.textContent = "Gerando…"; }
     try{
-      const sel = {}; (window.AVFTN_anexosOrdem ? window.AVFTN_anexosOrdem() : []).forEach(function(a){ sel[a.k] = a.k === "orc"; });
-      const bytes = await window.AVFTN_buildBytes({ sel:sel, memorial:false, so:"orc" });
-      if(!bytes || !bytes.length) throw new Error("o anexo Orçamentos saiu vazio");
-      const out = await PDFLib.PDFDocument.create();
-      const partes = [window.AVFTN_folhaRosto([{ n:3, t:"DESP 3", itens:["Anexo I — Orçamentos"] }]), bytes];
-      for(let i = 0; i < partes.length; i++){
-        const src = await PDFLib.PDFDocument.load(partes[i], { ignoreEncryption:true });
-        (await out.copyPages(src, src.getPageIndices())).forEach(function(pg){ out.addPage(pg); });
-      }
-      const blob = new Blob([await out.save()], { type:"application/pdf" });
+      const blob = new Blob([window.AVFTN_folhaOrcamento()], { type:"application/pdf" });
       if(ver){ if(pv) pv.mostrar(blob); else window.open(URL.createObjectURL(blob), "_blank"); return; }
       if(window.FS_salvar) await window.FS_salvar(blob, nome);
       else { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 5000); }
@@ -82851,7 +82895,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.15-2';
+window.APP_VERSAO = '2026.12.15-3';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.14-6';
