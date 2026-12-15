@@ -50251,7 +50251,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
       // "social" de propósito: assim a troca automática do grau (aplicarGrauTextos) não o reescreve com o grau final.
       const fIVS=faixaIVS(), fConf=faixaConf();
       if(fIVS!==null && fConf!==null && fIVS!==fConf)
-        t+="Embora a classificação pelo IVS/IPEA (Tabela 1) aponte **"+NOMES_FX[fIVS]+"**, a análise dos critérios do Art. 3º da Resolução Normativa INFRASA nº 7/2023 (Tabela 2), dos comentários das tabelas e do relato de campo fundamenta o grau acima.\n\n";
+        t+="Embora a classificação pelo IVS/IPEA (Tabela 1) aponte **"+NOMES_FX[fIVS]+"**, "+MOTIVO_GRAU+"\n\n";
       t+="A desapropriação não compromete a subsistência do(s) proprietário(s)/herdeiro(s) nem acarreta prejuízos significativos às suas condições de vida.";
       setF("rel_conclusao",t); if(forcar) aplicarGrauTextos(); return;
     }
@@ -50315,12 +50315,13 @@ window.UFOTO_rodapeHTML=rodapeHTML;
       h+='<tr class="'+(mk?"mk":"")+'"><td class="x">'+(mk?"X":"")+'</td><td class="q">'+l[0]+' &rarr; <b>'+l[1]+'</b></td></tr>';
     });
     h+='</table>';
-    host.innerHTML=h;
+    host.innerHTML=h+'<p class="hint-inline" id="rel_ivs_final"></p>';
     // atualiza o grau de vulnerabilidade automaticamente
     const grau=["ausência de vulnerabilidade","baixa","moderada","alta"][faixa];
     const gv=document.getElementById("rel_grau_vuln");
     if(gv && (!gv.value || gv.dataset.auto==="1")){ gv.value=grau; gv.dataset.auto="1"; }
     aplicarGrauTextos();
+    if(faixaConf()===null) recalcBenf();   // sem a Conclusão, a depreciação ainda segue a Tabela 1
   }
   // Faixa do IVS (0 ausência, 1 baixa, 2 moderada, 3 alta) a partir das respostas "Sim" da Tabela 1; null se a tabela estiver vazia
   function faixaIVS(){
@@ -50333,6 +50334,10 @@ window.UFOTO_rodapeHTML=rodapeHTML;
      CONFIRMADO na Conclusão (#rel_grau_conf: "0" ausência, "1" baixa, "2" moderada, "3" alta). Confirmado, ele manda em todos os
      textos (PNAS, comentário da Tabela 2, Conclusão); sem confirmação, vale a Tabela 1, como antes, e o PDF/Word pede a confirmação. */
   const NOMES_FX=["ausência de vulnerabilidade","baixa vulnerabilidade","vulnerabilidade moderada","alta vulnerabilidade"];
+  // 15/12/2026 (Fernando): a Conclusão pode atribuir outro grau por fatores externos, que as Tabelas 1 e 2 não quantificam;
+  // a frase automática antiga já gravada passa para a nova (editada à mão, fica como está)
+  const MOTIVO_GRAU="o grau acima considera também fatores externos verificados no caso, não quantificáveis pelos itens das Tabelas 1 e 2, conforme os comentários das tabelas e o relato de campo.";
+  const MOTIVO_GRAU_ANTES="a análise dos critérios do Art. 3º da Resolução Normativa INFRASA nº 7/2023 (Tabela 2), dos comentários das tabelas e do relato de campo fundamenta o grau acima.";
   function faixaConf(){ const v=g("rel_grau_conf"); return /^[0-3]$/.test(v) ? +v : null; }
   function faixaFinal(){ const c=faixaConf(); return c!==null ? c : faixaIVS(); }
   function infoGrau(){
@@ -50346,11 +50351,17 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     else if(t2Resp && t2Sim && c===0) aviso="Atenção: a Tabela 2 atende a critério(s) da norma e o grau confirmado é “ausência de vulnerabilidade”. Confira se é isso mesmo.";
     el.innerHTML="<b>Tabela 1 (IVS):</b> "+t1+" &nbsp;·&nbsp; <b>Tabela 2 (Art. 3º RN 7/2023):</b> "+t2t+(aviso?'<br><span class="rel-grau-aviso">'+aviso+'</span>':"");
     el.classList.toggle("pendente", c===null);
+    const ft=document.getElementById("rel_ivs_final");
+    if(ft) ft.innerHTML = c===null ? "Resultado só da Tabela 1. O grau final é o escolhido na <b>Conclusão</b> (ainda não confirmado)."
+      : "Resultado só da Tabela 1. Grau final, definido na Conclusão: <b>"+NOMES_FX[c]+"</b>.";
   }
   window.REL_infoGrau=infoGrau;
   window.REL_grauConfirmado=function(){ return faixaConf()!==null; };
   window.REL_grauFaixa=faixaFinal;   // 01/12/2026: js/105 (grau baixo → benfeitorias "Sem depreciação" no SGPD)
-  window.REL_confirmarGrau=function(){ aplicarGrauTextos(); try{ REL_gerarTexto("conclusao"); }catch(e){} try{ if(window.BNF_sgpdQuadros) window.BNF_sgpdQuadros(); }catch(e){} try{ if(window.CAD_marcarSujo) window.CAD_marcarSujo(); }catch(e){} };
+  // 15/12/2026 (Fernando): o grau da Conclusão decide a depreciação — trocou o grau, o valor das linhas e os totais (itens 12/13,
+  // Painel Geral) são refeitos na hora, não só os quadros do SGPD (CTD 004: Conclusão "ausência" com o total ainda sem depreciação)
+  function recalcBenf(){ if(window.__CAD_RESTAURANDO) return; try{ if(window.BNF_recalc) window.BNF_recalc(); }catch(e){} }
+  window.REL_confirmarGrau=function(){ aplicarGrauTextos(); try{ REL_gerarTexto("conclusao"); }catch(e){} recalcBenf(); try{ if(window.CAD_marcarSujo) window.CAD_marcarSujo(); }catch(e){} };
   // Sem o grau confirmado na Conclusão o relatório não sai (PDF e Word, inclusive pela janela de saída e em lote).
   // Gerado direto: alerta e leva ao campo. Pedido com {retornar:true} (janela de saída, Baixar conjunto, lotes): devolve null
   // com um aviso que não trava a tela (alert pararia as rotinas em lote). A passagem de medição do Word ({medir:true}) segue.
@@ -50404,6 +50415,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
       const e=document.getElementById(id); if(!e||!e.value) return;
       let novo=e.value.replace(reTrat,function(m,a,s,meio,v){ return a+tratamento()+meio+verbo(v); })
                       .replace(reTratEnq,function(m,a,s,meio,v){ return a+tratamento()+meio+verbo(v); });
+      if(id==="rel_conclusao") novo=novo.replace(MOTIVO_GRAU_ANTES, MOTIVO_GRAU);
       if(id==="rel_tab2_coment" && t2Resp){
         const fr=frasesTab2();
         // 04/12/2026 (Fernando): troca só a FRASE automática (até "…referida norma." ou, nos textos antigos, "…vulnerabilidade
@@ -82944,7 +82956,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.15-4';
+window.APP_VERSAO = '2026.12.15-5';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.15-4';
@@ -84048,7 +84060,7 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
 .cm-dock-wrap{height:calc(100% - 20px); pointer-events:none;}
 .cm-dock-wrap > *{pointer-events:auto;}
 </style><script>/* DESP 1 › Relatório Técnico de Caracterização Socioeconômica e Campo: mesma comunicação visual da Ficha/Técnica (js/217) — 12/12/2026.
-   Relatório: faixa no topo (vulnerabilidade pelo IVS, tabelas respondidas, grau confirmado, fotos, pendências).
+   Relatório: faixa no topo (grau de vulnerabilidade final = o da Conclusão, tabelas respondidas, fotos, pendências).
    Campo: faixa no topo (fotos no relatório, localizadas no mapa, área abrangida, benfeitorias, arquivo morto, visita);
           cada foto ganha a cor do seu tópico (a mesma do alfinete) e, ao passar o mouse, acende o alfinete no mapa;
           clicar no número da foto leva o mapa até ela.
@@ -84103,18 +84115,17 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
   function relatorio(){
     var P = $("panel-desp1-rel"); if(!P || !P.classList.contains("ativa")) return;
     var H = faixa(P, "rel_hero", "📋", "Relatório Técnico de Caracterização Socioeconômica", [
-      { k:"vul", t:"Vulnerabilidade (IVS)", c:"tot" }, { k:"t1", t:"Tabela 1" }, { k:"t2", t:"Tabela 2" },
-      { k:"grau", t:"Grau confirmado" }, { k:"fot", t:"Fotografias" }, { k:"falta", t:"Em falta", c:"falta" }
+      { k:"vul", t:"Grau de vulnerabilidade", c:"tot" }, { k:"t1", t:"Tabela 1" }, { k:"t2", t:"Tabela 2" },
+      { k:"fot", t:"Fotografias" }, { k:"falta", t:"Em falta", c:"falta" }
     ], "rel_modo_sw");
     pk(H, "quem", quem());
-    var mk = P.querySelector("#rel_ivs tr.mk b"), cont = txt(P.querySelector("#rel_ivs .rel-ivs-cont")).replace(/[()]/g, "");
-    pk(H, "vul", mk ? esc(txt(mk).replace(/^Vulnerabilidade\s+/i, "").replace(/^\w/, function(c){ return c.toUpperCase(); })) : "—", esc(cont || "marque a Tabela 1"));
     var a = respondidas("rel_tabela1"), b = respondidas("rel_tabela2");
+    /* 15/12/2026 (Fernando): quem define o grau final é a Conclusão (#rel_grau_conf); o IVS da Tabela 1 fica só como informação */
+    var sel = $("rel_grau_conf"), g = sel && sel.value ? txt(sel.options[sel.selectedIndex]) : "";
+    var mk = P.querySelector("#rel_ivs tr.mk b"), ivs = a.ok && mk ? txt(mk) : "";
+    pk(H, "vul", g ? esc(g) : "A confirmar", (g ? "definido na Conclusão" : "escolha na Conclusão") + (ivs && ivs !== g ? " · Tabela 1: " + esc(ivs.toLowerCase()) : ""));
     pk(H, "t1", a.ok + "<small>/" + a.n + "</small>", a.ok === a.n && a.n ? "todos respondidos" : (a.n - a.ok) + " sem resposta");
     pk(H, "t2", b.ok + "<small>/" + b.n + "</small>", b.ok === b.n && b.n ? "todos respondidos" : (b.n - b.ok) + " sem resposta");
-    var sel = $("rel_grau_conf"), g = sel && sel.value ? txt(sel.options[sel.selectedIndex]) : "";
-    pk(H, "grau", g ? esc(g.length > 22 ? g.slice(0, 21) + "…" : g) : "A confirmar", g ? "confirmado no item Conclusão" : "escolha em Conclusão");
-    estado(H, "grau", "pend", !g);
     var fr = P.querySelector("#rel_fotos_resumo b");
     pk(H, "fot", fr ? esc(txt(fr)) : "0", "no item 6");
     var f = pendLink("panel-desp1-rel");
