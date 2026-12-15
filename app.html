@@ -4800,6 +4800,8 @@ window.REL_baixarConjunto = async function(){
   #panel-desp1-drl .drl-nota-tab select,#panel-desp1-drl .drl-nota-tab input{width:100%; min-width:64px; font:inherit; font-size:12.5px; padding:4px 5px; border:1px solid var(--borda); border-radius:6px; background:#fff;}
   #panel-desp1-drl .drl-nota-tab td:nth-child(3) input,#panel-desp1-drl .drl-nota-tab td:nth-child(4) input{min-width:96px; text-align:right;}
   #panel-desp1-drl .drl-nota-tab td:nth-child(7) input{min-width:170px;}
+  #panel-desp1-drl .drl-nota-xy{margin:0 0 8px; font-size:12.5px; color:#5d6b7a;}
+  #panel-desp1-drl .drl-nota-tab tr.drl-proprio :is(td,input,select){color:#93a0ad; background:#f3f5f7;}
   #panel-desp1-drl .drl-nota-acts{display:flex; gap:8px; flex-wrap:wrap;}
   #panel-desp1-drl #drl_nota_rows .drl-nota-acts{margin:6px 0 12px;}
   #panel-desp1-drl .drl-nota-tit{margin:10px 0 4px; font-weight:700; color:#1f4e79;}
@@ -54333,39 +54335,46 @@ window.DRL_gerarPDF=async function(opts){
       });
       y+=4;
     });
-    var _gsN = window.DRL_confrontacoesGrupos ? window.DRL_confrontacoesGrupos() : null;   // 09/11/2026: uma tabela por perímetro
-    var _cf = _gsN ? _gsN.reduce(function(a, g){ return a.concat(g.linhas); }, []) : (window.DRL_confrontacoesNota ? window.DRL_confrontacoesNota() : (window.MDP_drlConfrontacoes ? window.MDP_drlConfrontacoes() : null));
-    if(!_gsN && _cf && _cf.length) _gsN = [{ titulo:'', linhas:_cf }];
+    var _gsN = window.DRL_confrontacoesXY ? window.DRL_confrontacoesXY() : null;   // 09/11/2026: uma tabela por perímetro; 15/12/2026: do ponto X ao ponto Y
+    var _cf = _gsN ? _gsN.reduce(function(a, g){ return a.concat(g.linhas); }, []) : null;
     var assH=34, limN=botY-assH-14;                                         // reserva local/data + assinatura
     if(_cf && _cf.length){
-      y+=2; garantir(16);
+      y+=2; garantir(34);                                                  // título + cabeçalho + 1º trecho juntos
       pdf.setFont(FONT,'bold'); pdf.setFontSize(11); pdf.text('Confrontações', CX, y, {align:'center'}); y+=2;
-      var cw=[.11,.19,.21,.11,.13,.25].map(function(f){ return f*RW; }), cab=['Ponto','E','N','Ponto','Matrícula','Confrontante'];
+      var cw=[.13,.38,.13,.36].map(function(f){ return f*RW; }), cab=['Vértice','Coordenadas','Matrícula','Confrontante'];
+      function lh(f){ return f*.42+.9; }
       var fz=9.5;
-      function altLinha(r, f){ pdf.setFontSize(f); var n=pdf.splitTextToSize(r.conf||'—', cw[5]-2).length; return Math.max(1,n)*f*.42+2.6; }
+      function altLinha(r, f){ pdf.setFontSize(f); pdf.setFont(FONT,'normal'); var n=pdf.splitTextToSize(r.conf||'—', cw[3]-3).length; return Math.max(3,n)*lh(f)+2; }
       function altTit(f){ return f*.42+4.6; }
       function altTab(f){ return _gsN.reduce(function(t, g){ return t + (g.titulo ? altTit(f) : 0) + 7 + g.linhas.reduce(function(s, r){ return s + altLinha(r, f); }, 0); }, 0); }
       while(fz>6.5 && y+altTab(fz)>limN) fz-=.5;                           // cabe na página com a assinatura
+      if(y+altTab(fz)>limN) fz=9;                                           // não coube nem reduzindo: letra legível e segue na outra página
       function xs(i){ var s=mL; for(var k=0;k<i;k++) s+=cw[k]; return s; }
       function cabTab(){
-        pdf.setFont(FONT,'bold'); pdf.setFontSize(fz); pdf.setDrawColor(0,0,0); pdf.setLineWidth(.25);
-        pdf.rect(mL, y, RW, 7); cab.forEach(function(c, i){ pdf.text(c, xs(i)+cw[i]/2, y+4.7, {align:'center'}); if(i) pdf.line(xs(i), y, xs(i), y+7); }); y+=7;
+        pdf.setFillColor(31,56,100); pdf.rect(mL, y, RW, 7, 'F');
+        pdf.setFont(FONT,'bold'); pdf.setFontSize(fz+.5); pdf.setTextColor(255,255,255);
+        cab.forEach(function(c, i){ pdf.text(c, xs(i)+cw[i]/2, y+4.7, {align:'center'}); }); pdf.setTextColor(0,0,0); y+=7;
       }
       _gsN.forEach(function(g, gi){
         if(g.titulo){
-          if(y+altTit(fz)+7+altLinha(g.linhas[0], fz)>botY) novaPagina();     // título nunca fica sozinho no fim da página
+          if(y+3+altTit(fz)+7+altLinha(g.linhas[0], fz)>botY) novaPagina();     // título nunca fica sozinho no fim da página
           else if(gi) y+=3;
           pdf.setFont(FONT,'bold'); pdf.setFontSize(fz+1); pdf.setTextColor(31,78,121); pdf.text(g.titulo, mL, y+fz*.42+1.6); pdf.setTextColor(0,0,0); y+=altTit(fz);
         }
         cabTab();
         g.linhas.forEach(function(r){
           var h=altLinha(r, fz); if(y+h>botY){ novaPagina(); cabTab(); }
-          pdf.setFont(FONT,'bold'); pdf.setFontSize(fz);
-          var ls=pdf.splitTextToSize(r.conf||'—', cw[5]-2), yb=y+h/2-(ls.length-1)*fz*.21+fz*.13;
-          [r.de, r.E, r.N, r.para, r.mat||''].forEach(function(t, i){ pdf.text(String(t), xs(i)+cw[i]/2, yb, {align:'center'}); });
-          ls.forEach(function(t, k){ pdf.text(t, xs(5)+cw[5]/2, yb+k*fz*.42, {align:'center'}); });
-          pdf.rect(mL, y, RW, h); for(var i=1;i<6;i++) pdf.line(xs(i), y, xs(i), y+h);
-          y+=h;
+          pdf.setFont(FONT,'normal'); pdf.setFontSize(fz);
+          var L=lh(fz), ls=pdf.splitTextToSize(r.conf||'—', cw[3]-3), c0=y+h/2+fz*.13, c=function(i){ return xs(i)+cw[i]/2; };
+          ls.forEach(function(t, k){ pdf.text(t, c(3), c0+(k-(ls.length-1)/2)*L, {align:'center'}); });
+          pdf.text(r.mat||'-', c(2), c0, {align:'center'});
+          pdf.setFont(FONT,'italic'); pdf.text('Ao vértice', c(0), c0, {align:'center'});
+          pdf.setFont(FONT,'bold');
+          [[r.de, r.E, r.N, -L], [r.para, r.E2, r.N2, L]].forEach(function(p){
+            pdf.text(String(p[0]||'—'), c(0), c0+p[3], {align:'center'});
+            pdf.text('E: '+(p[1]||'—')+'   N: '+(p[2]||'—'), c(1), c0+p[3], {align:'center'});
+          });
+          y+=h; pdf.setDrawColor(90,90,90); pdf.setLineWidth(.25); pdf.line(mL, y, mL+RW, y);
         });
       });
       y+=8;
@@ -57864,19 +57873,23 @@ window.DRL_gerarWord=async function(opts){
         else K.push(new Paragraph({alignment:AlignmentType.JUSTIFIED,spacing:{after:200,line:300},children:String(ln).split('**').map(function(p, i){ return R(p, i%2 ? {bold:true} : {}); })}));
       });
     });
-    var _cfW = window.DRL_confrontacoesNota ? window.DRL_confrontacoesNota() : (window.MDP_drlConfrontacoes ? window.MDP_drlConfrontacoes() : null);
-    if(_cfW && _cfW.length){
+    var _gsW = window.DRL_confrontacoesXY ? window.DRL_confrontacoesXY() : null;   // 09/11/2026: uma tabela por perímetro; 15/12/2026: do ponto X ao ponto Y
+    if(_gsW && _gsW.length){
       var Tb=D.Table, Tr=D.TableRow, Tc=D.TableCell, WD=D.WidthType;
-      var _lw=[11,19,21,11,13,25];
-      var _c=function(t,i,b){ return new Tc({width:{size:_lw[i],type:WD.PERCENTAGE},verticalAlign:(D.VerticalAlign?D.VerticalAlign.CENTER:undefined),children:[new Paragraph({alignment:AlignmentType.CENTER,spacing:{before:40,after:40},children:[R(t,{bold:true,size:19})]})]}); };
-      var _gsW = window.DRL_confrontacoesGrupos ? window.DRL_confrontacoesGrupos() : null;   // 09/11/2026: uma tabela por perímetro
-      if(!_gsW) _gsW = [{ titulo:'', linhas:_cfW }];
+      var _lw=[1250,3660,1250,3470], _sb={style:D.BorderStyle.NONE,size:0,color:"auto"}, _fio={style:D.BorderStyle.SINGLE,size:6,color:"5A5A5A"};
+      // célula com 1 ou 3 parágrafos (vértice inicial, "Ao vértice", vértice final); só o filete de baixo, como no modelo
+      var _c=function(ts,i,cab){ return new Tc({width:{size:_lw[i],type:WD.DXA},verticalAlign:(D.VerticalAlign?D.VerticalAlign.CENTER:undefined),
+        shading:cab?{type:D.ShadingType.CLEAR,color:"auto",fill:"1F3864"}:undefined, borders:{top:_sb,left:_sb,right:_sb,bottom:cab?_sb:_fio},
+        children:ts.map(function(t){ return new Paragraph({alignment:AlignmentType.CENTER,spacing:{before:20,after:20},children:[R(t[0],Object.assign({size:19},cab?{bold:true,color:"FFFFFF"}:t[1]||{}))]}); })}); };
       K.push(new Paragraph({alignment:AlignmentType.CENTER,spacing:{before:120,after:60},children:[R("Confrontações",{bold:true})]}));
       _gsW.forEach(function(g){
-        var _rows=[new Tr({tableHeader:true,cantSplit:true,children:['Ponto','E','N','Ponto','Matrícula','Confrontante'].map(function(t,i){ return _c(t,i); })})];
-        g.linhas.forEach(function(r){ _rows.push(new Tr({cantSplit:true,children:[r.de,r.E,r.N,r.para,r.mat||'',r.conf||'—'].map(function(t,i){ return _c(t,i); })})); });
+        var _rows=[new Tr({tableHeader:true,cantSplit:true,children:['Vértice','Coordenadas','Matrícula','Confrontante'].map(function(t,i){ return _c([[t]],i,true); })})];
+        g.linhas.forEach(function(r){ _rows.push(new Tr({cantSplit:true,children:[
+          _c([[r.de||'—',{bold:true}],['Ao vértice',{italics:true}],[r.para||'—',{bold:true}]],0),
+          _c([['E: '+(r.E||'—')+'   N: '+(r.N||'—'),{bold:true}],[''],['E: '+(r.E2||'—')+'   N: '+(r.N2||'—'),{bold:true}]],1),
+          _c([[r.mat||'-']],2), _c([[r.conf||'—']],3)]})); });
         if(g.titulo) K.push(new Paragraph({keepNext:true,spacing:{before:140,after:60},children:[R(g.titulo,{bold:true,color:"1F4E79"})]}));
-        K.push(new Tb({width:{size:100,type:WD.PERCENTAGE},rows:_rows}));
+        K.push(new Tb({width:{size:9630,type:WD.DXA},columnWidths:_lw,layout:D.TableLayoutType?D.TableLayoutType.FIXED:undefined,rows:_rows}));
       });
     }
     K.push(new Paragraph({alignment:AlignmentType.RIGHT,spacing:{before:360,after:120},children:[R(_ld)]}));
@@ -70661,6 +70674,36 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
    mais de um = {"areas":[[linhas da Área 01], [linhas da Área 02], …]}. Tabela sem linha escolhida = automático daquela área. */
 (function(){
   var PADRAO = 4;
+  /* ---- contas da tabela "do ponto X ao ponto Y" (15/12/2026, Fernando: modelo da imagem, exemplo do CTD 006A) ----
+     Cada trecho sai com os DOIS pontos e suas coordenadas; trechos seguidos do mesmo confrontante viram um só; os trechos com o
+     próprio imóvel (área remanescente do expropriado) não são confrontação e não saem. */
+  function norm(s){ return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim(); }
+  function semEsp(s){ return s.replace(/^ESPOLIO D[EAO] /, ""); }
+  // o confrontante é o próprio expropriado? ("EXPROPRIADO: X POSSEIRO: …", "X - LOTE 01A", "X"); nome só parecido não vale
+  function proprio(conf, donos){
+    var c = semEsp(norm(conf).replace(/^EXPROPRIAD[OA](\(A\))?: */, "").replace(/ *\/? *POSSEIR[OA](\(A\))?:.*$/, "").trim());
+    return (donos || []).some(function(n){
+      n = semEsp(norm(n)); if(!n || c.indexOf(n) !== 0) return false;
+      return /^$|^ *[-–—(,;\/]|^ E (OUTR|S\/M|CONJ)/.test(c.slice(n.length));
+    });
+  }
+  function matFmt(m){ m = String(m || "").trim(); return /^\d{4,}$/.test(m) ? m.replace(/\B(?=(\d{3})+$)/g, ".") : m; }
+  // linhas: [{de,E,N,para,mat,conf}] · vs: vértices do perímetro [{v,E,N}] → [{de,E,N,para,E2,N2,mat,conf}]
+  function trechosXY(linhas, vs, donos){
+    var xy = {}; (vs || []).forEach(function(v){ xy[v.v] = v; }); (linhas || []).forEach(function(l){ if(l.de && l.E) xy[l.de] = l; });
+    var ch = function(r){ return norm(r.conf) + "|" + String(r.mat || "").replace(/\D/g, ""); }, g = [];
+    (linhas || []).forEach(function(r){
+      var u = g[g.length - 1];
+      if(u && ch(u) === ch(r) && u.para === r.de) u.para = r.para; else g.push({ de:r.de, E:r.E, N:r.N, para:r.para, mat:r.mat, conf:r.conf });
+    });
+    if(g.length > 1 && ch(g[0]) === ch(g[g.length - 1]) && g[g.length - 1].para === g[0].de){ var z = g.pop(); g[0].de = z.de; g[0].E = z.E; g[0].N = z.N; }
+    var fora = g.filter(function(r){ return !proprio(r.conf, donos); });
+    return (fora.length ? fora : g).map(function(r){
+      var f = xy[r.para] || {};
+      return { de:r.de, E:r.E || "", N:r.N || "", para:r.para || "", E2:f.E || "", N2:f.N || "", mat:matFmt(r.mat), conf:String(r.conf || "").trim() };
+    });
+  }
+  /* ---- fim das contas ---- */
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]; }); }
   var tabs = [[]], raw = null;
@@ -70716,14 +70759,14 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     while(tabs.length < nT) tabs.push(completar([]));
     var aviso = $("drl_nota_aviso"), algum = gs.some(function(g){ return g.vs && g.vs.length; });
     if(aviso) aviso.textContent = algum ? "" : "⚠ Sem vértices: insira o KML em Técnica › Áreas de Locação (a tabela da aba Planta e Memorial Descritivo alimenta esta lista).";
-    var varias = nT > 1, h = "";
+    var varias = nT > 1, dn = donos(), h = '<p class="drl-nota-xy">No documento, cada trecho sai <b>do ponto X ao ponto Y</b>, com as coordenadas dos dois pontos. Trechos seguidos do mesmo confrontante viram um só, e os trechos com o próprio imóvel (em cinza) não saem.</p>';
     for(var k = 0; k < nT; k++){
       var g = gs[k], vs = (g && g.vs) || [], ls = tabs[k];
       if(varias) h += '<div class="drl-nota-tit">' + esc((g && g.titulo) || titulo(k)) + (g ? "" : ' <span class="drl-nota-sem">— sem perímetro correspondente no KML</span>') + '</div>';
       h += '<div class="drl-nota-tab" data-t="' + k + '"><table><thead><tr><th>#</th><th>Ponto</th><th>E</th><th>N</th><th>Ponto</th><th>Matrícula</th><th>Confrontante</th><th></th></tr></thead><tbody>'
         + ls.map(function(l, i){
-          var pa = paraDe(ls, i);
-          return '<tr data-i="' + i + '"><td class="n">' + (i + 1) + '</td>'
+          var pa = paraDe(ls, i), pr = l.de && proprio(l.conf, dn);
+          return '<tr data-i="' + i + '"' + (pr ? ' class="drl-proprio" title="Trecho com o próprio imóvel: não é confrontação e não sai na tabela do documento"' : '') + '><td class="n">' + (i + 1) + '</td>'
             + '<td><select data-f="de" aria-label="Ponto inicial da linha ' + (i + 1) + '">' + opts(vs, l.de) + '</select></td>'
             + '<td><input type="text" data-f="E" value="' + esc(l.E) + '" aria-label="E"></td>'
             + '<td><input type="text" data-f="N" value="' + esc(l.N) + '" aria-label="N"></td>'
@@ -70781,6 +70824,16 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
       if(linhas.length) out.push({ titulo:n > 1 ? ((g && g.titulo) || titulo(k)) : "", linhas:linhas });
     }
     return out.length ? out : null;
+  };
+  function donos(){ var d = {}; try{ d = window.DRL_dados ? window.DRL_dados() : {}; }catch(e){} var f = $("fb_nome"); return [d.nome, f && f.value].filter(Boolean); }
+  // grupos prontos para o PDF/Word da Nota: trechos "do ponto X ao ponto Y"
+  window.DRL_confrontacoesXY = function(){
+    var g = window.DRL_confrontacoesGrupos(); if(!g) return null;
+    var gs = grupos(), vs = gs.reduce(function(a, x){ return a.concat(x.vs || []); }, []);   // a numeração dos vértices é contínua entre os perímetros
+    return g.map(function(x){
+      var m = gs.filter(function(y){ return x.titulo && y.titulo === x.titulo; })[0];
+      return { titulo:x.titulo, linhas:trechosXY(x.linhas, m ? m.vs : vs, donos()) };
+    });
   };
   function ligar(){
     var h = $("drl_nota_rows"); if(!h || h._l) return; h._l = true;
@@ -82956,7 +83009,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.15-5';
+window.APP_VERSAO = '2026.12.15-6';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.15-4';
