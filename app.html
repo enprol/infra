@@ -9527,7 +9527,7 @@ A Nota Agronômica (N.A.) varia de 0,00 a 1,00, sendo que valores mais próximos
     <input type="hidden" id="rel_kml_nome">
     </div>
     <div class="vfield grow" id="imv_remdesap_box">
-      <label>Área remanescente a desapropriar <span class="hint-auto"> quando existente — polígono (.kml ou .gpkg); soma na área abrangida pelo projeto</span></label>
+      <label>Área remanescente a desapropriar <span class="hint-auto"> quando existente — polígono (.kml ou .gpkg); entra sozinha nas Áreas de Locação, com KM e lado, e soma na área a desapropriar. Se ela já está no KML acima, não insira aqui: marque a área como “Área Remanescente” em Áreas de Locação</span></label>
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <button class="vbtn vbtn-ghost" type="button" data-imvbtn="remdesap" onclick="IMV_pick('remdesap')">📍 Escolher KML / GeoPackage…</button>
         <input type="file" data-imvfile="remdesap" accept=".kml,.gpkg,application/vnd.google-earth.kml+xml,text/xml,application/xml" style="display:none" onchange="IMV_escolher('remdesap',this)">
@@ -20925,7 +20925,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     campo(doc,ctx,"2.3 UF", val("av_uf"));
     subLbl(doc,ctx,"2.4 Locação — Áreas");
     estacas().forEach((e,i)=>{
-      const tipo = i===0? "FAIXA DE DOMÍNIO" : "ÁREA REMANESCENTE";
+      const tipo = (e.tipo || (i===0? "Faixa de Domínio" : "Área Remanescente")).toUpperCase();
       campo(doc,ctx,"Área "+String(e.num).padStart(2,"0")+" - Estaca (Km) — "+tipo, "KM Inicial "+(e.ini||"—")+" ao KM Final "+(e.fim||"—"));
     });
 
@@ -22397,17 +22397,12 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
 
 
   /* ---- Anexos Relatório Fotográfico (fotos da aba Campo) e ART (23/10/2026) ---- */
-  // 28/10/2026: o laudo (DESP 3) leva só a área abrangida pelo projeto e, como subtópico dela, as Benfeitorias (e as galerias antigas
-  // de benfeitorias). Acesso e Imagens gerais do imóvel ficam nos relatórios da DESP 1/2.
-  const GID_LAUDO = /^(fotosAreaDesap|fotosBenf|fotosBenfTotal|fotosBenfFaixa|(reprodutivas|pastagem|naoReprodutivas|acessorias)\.\d+\.fotos)$/;
-  // fotos da aba Campo desses tópicos (o arquivo morto nunca entra); Campo sem nenhuma foto: as da Ficha de Vistoria (5.3)
+  // 16/12/2026 (Fernando): na DESP 3 entram só as fotos ligadas às benfeitorias avaliadas (Técnica ou DESP 3 › 📷 Fotos, js/220), na ordem
+  // das linhas, com o nome da linha como legenda e sem o mapa dos alfinetes. Avaliação só de terra nua (ou nada) não tem fotos.
+  // As demais fotos do Campo ficam nos relatórios da DESP 1 e da DESP 2.
   function fotosCampoAnexo(){
-    let todas = []; try{ todas = ((window.CAMPO_getFotos ? window.CAMPO_getFotos() : []) || []).filter(function(f){ return f && f.src; }); }catch(e){}
-    // 12/12/2026: a foto ligada a uma benfeitoria calculada (Técnica › 📷 Fotos, js/220) entra mesmo estando em outro tópico do Campo
-    const daBenf = function(f){ try{ return !!(window.BNF_fotoVinculo && window.BNF_fotoVinculo(f.src)); }catch(e){ return false; } };
-    if(todas.length) return todas.filter(function(f){ return !f.gid || GID_LAUDO.test(f.gid) || daBenf(f); });
-    let l = []; try{ l = ((window.FB_getFotos ? window.FB_getFotos() : []) || []).filter(function(f){ return f && f.src; }); }catch(e){}
-    return l;
+    if(!abrang().b) return [];
+    try{ return window.BNF_fotosAvaliadas ? window.BNF_fotosAvaliadas() : []; }catch(e){ console.warn("fotos das benfeitorias:", e); return []; }
   }
   // ART: PDF do Anexo 11 ou, sem ele, a ART do responsável técnico escolhido no banco de profissionais
   function artDisponivel(){
@@ -22428,34 +22423,12 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     await juntar(out, await PDFLib.PDFDocument.load(b, {ignoreEncryption:true}));
   }
   async function anexoFoto(out, procRef){
-    const lista = fotosCampoAnexo(); if(!lista.length) throw new Error("sem fotografias na aba Campo");
-    let org = { itens:lista.map(function(f){ return { src:f.src, legenda:String(f.legenda || "").trim() }; }), temTopicos:false };
-    try{ if(window.CAMPO_organizarFotos){ const o = await window.CAMPO_organizarFotos(lista); if(o && o.itens && o.itens.length) org = o; } }catch(e){ console.warn("organizar fotos:", e); }
-    // só área abrangida pelo projeto + Benfeitorias (GID_LAUDO); a mesma imagem que também está em outro tópico pode ter caído nele: refiltra.
-    // Sem tópicos (fotos só da Ficha), vai tudo.
-    const subBenf = function(f){ return !!(f.benf || (f.ref && f.ref.gid !== "fotosAreaDesap")); };
-    if(org.temTopicos){
-      org.itens = org.itens.filter(function(f){ return f && (f.benf || (f.ref && GID_LAUDO.test(f.ref.gid))); });
-      if(!org.itens.some(function(f){ return f.src; })) throw new Error("sem fotografias da área abrangida pelo projeto nem de benfeitorias na aba Campo");
-      org.itens.forEach(function(f){ if(subBenf(f)) f.topico = "Benfeitorias"; });   // as galerias antigas de benfeitorias juntas no subtópico
-    }
-    const itens = org.itens.filter(function(f){ return f && f.src; });
-    let mapa = null; try{ if(window.CAMPO_mapaPara) mapa = await window.CAMPO_mapaPara(itens); }catch(e){ console.warn("mapa das fotos:", e); }
+    const itens = fotosCampoAnexo(); if(!itens.length) throw new Error("nenhuma foto ligada às benfeitorias avaliadas (Técnica › Benfeitorias › 📷 Fotos)");
     const {jsPDF} = window.jspdf, doc = new jsPDF({unit:"pt",format:"a4",compress:true}), ctx = ctxAnx(doc, procRef, "fot");
     capaAnx(doc, ctx, anxPlano().fot || "", "RELATÓRIO FOTOGRÁFICO");
     novaPagina(doc,ctx);
     secBar(doc,ctx,"RELATÓRIO FOTOGRÁFICO");
     const Lw = ctx.MR - ctx.ML;
-    if(mapa && mapa.url){                                                             // mapa de localização das fotografias, antes das fotos
-      const mw = Math.min(Lw, 380), mh = mw * mapa.h / mapa.w;
-      ensure(doc,ctx,mh+22);
-      try{ doc.addImage(mapa.url, "JPEG", ctx.ML + (Lw - mw) / 2, ctx.y, mw, mh); }catch(e){}
-      ctx.y += mh + 10;
-      doc.setFont("helvetica","italic"); doc.setFontSize(8); doc.setTextColor(70,80,95);
-      doc.text("Mapa de localização das fotografias", ctx.CX, ctx.y, {align:"center"}); ctx.y += 10;
-      if(window.CAMPO_OBS_MAPA){ doc.setFontSize(7.5); doc.text(window.CAMPO_OBS_MAPA, ctx.CX, ctx.y, {align:"center"}); ctx.y += 4; }   // 17/11/2026: alfinete = posição do observador
-      ctx.y += 4; doc.setTextColor(30,40,55);
-    }
     // 14/12/2026 (RCQ MED 22): 2 fotos por página, uma embaixo da outra (padrão da INFRA S.A.); eram 6 e saíam pequenas
     const FS = 9, LH = 10.8, fwMax = Lw;
     const cap = function(i){ const n = i + 1; return "Foto " + (n < 10 ? "0" : "") + n + (itens[i].legenda ? " – " + itens[i].legenda : ""); };
@@ -22464,19 +22437,11 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     const capH = 4 + nCap * LH, rowGap = 10;
     const fh = Math.min(fwMax * 0.75, (ctx.MB - ctx.MT - 8 - 20) / 2 - capH - rowGap), fw = fh / 0.75 > fwMax ? fwMax : fh / 0.75, x0 = ctx.ML + (Lw - fw) / 2;   // 20 = título do tópico, que cabe na mesma página
     const rowH = fh + capH + rowGap;
-    const grupos = []; itens.forEach(function(x, i){ const t = org.temTopicos ? (x.topico || "Demais fotografias") : ""; let g = grupos[grupos.length - 1]; if(!g || g.t !== t){ g = { t:t, idx:[], sub:org.temTopicos && subBenf(x) }; grupos.push(g); } g.idx.push(i); });
-    grupos.forEach(function(g){
-      if(g.t){
-        if(ctx.y + 24 + rowH > ctx.MB) novaPagina(doc,ctx);                           // título nunca fica sozinho no fim da página
-        const xi = ctx.ML + (g.sub ? 12 : 0);                                          // subtópico (Benfeitorias): recuado e menor
-        doc.setFont("helvetica","bold"); doc.setFontSize(g.sub ? 9 : 10); doc.setTextColor(27,58,92); doc.text(g.t, xi, ctx.y + 8);
-        doc.setDrawColor(190,200,212); doc.setLineWidth(0.5); doc.line(xi, ctx.y + 12, ctx.MR, ctx.y + 12);
-        doc.setTextColor(30,40,55); ctx.y += 20;
-      }
-      for(let k = 0; k < g.idx.length; k++){
+    {
+      for(let i = 0; i < itens.length; i++){
         if(ctx.y + rowH - rowGap > ctx.MB) novaPagina(doc,ctx);
         {
-          const i = g.idx[k], fx = x0;
+          const fx = x0;
           doc.setDrawColor(150,160,170); doc.setLineWidth(0.5); doc.rect(fx, ctx.y, fw, fh);
           try{ const pr = doc.getImageProperties(itens[i].src), e = Math.min(fw / pr.width, fh / pr.height), w = pr.width * e, h = pr.height * e;
             doc.addImage(itens[i].src, /^data:image\/png/i.test(itens[i].src) ? "PNG" : "JPEG", fx + (fw - w) / 2, ctx.y + (fh - h) / 2, w, h); }catch(e){}
@@ -22486,7 +22451,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
         }
         doc.setTextColor(30,40,55); ctx.y += rowH;
       }
-    });
+    }
     doc.deletePage(1);                                                               // a 1ª página (em branco) nasce com o documento
     await juntar(out, await PDFLib.PDFDocument.load(doc.output("arraybuffer")));
   }
@@ -26239,11 +26204,11 @@ function AV_gerarDescSituacao(){
   function PG_kmCelHTML(it){
     if(it.km_abrangido === undefined) return '<td class="pg-center pg-sem" style="color:#a7b2bf" title="Servidor desatualizado — reinstale o servidor para ver esta coluna">?</td>';
     // 07/12/2026: cada trecho termina no lado da ferrovia (DESP 3 › Aspectos Gerais › Lado em relação ao eixo)
-    // Faixa de domínio/alargamento sem lado (av_sg_lado vazio) = "lado ?"; Área remanescente não tem lado.
+    // Área sem lado (av_sg_lado vazio) = "lado ?"; vale também para a área remanescente a desapropriar (15/12/2026)
     var t = it.km_abrangido ? String(it.km_abrangido).split('\n').map(function(l){
       var m = l.match(/^(.*?) - (lados? [a-zçã ]+?|sobre o eixo)$/);
       if(m) return esc(m[1]) + ' – <span class="pg-km-lado">' + esc(m[2]) + '</span>';
-      if(/ - (faixa de dom[ií]nio|alargamento)$/i.test(l)) return esc(l) + ' – <span class="pg-km-lado pg-km-sem" title="Lado em relação ao eixo ainda não calculado: DESP 3 › Aspectos Gerais">lado ?</span>';
+      if(/ - (faixa de dom[ií]nio|alargamento|[aá]rea remanescente)$/i.test(l)) return esc(l) + ' – <span class="pg-km-lado pg-km-sem" title="Lado em relação ao eixo ainda não calculado: DESP 3 › Aspectos Gerais">lado ?</span>';
       return esc(l);
     }).join('\n') : '';
     return '<td class="pg-km">' + t + '</td>';
@@ -36664,16 +36629,47 @@ function AV_gerarDescSituacao(){
   var ORDEM = { k:"", rank:null, idx:null };
   function ordSig(){ return ANEIS.map(function(a){ return a.pts.length + "," + a.pts[0][0] + "," + a.pts[a.pts.length-1][1]; }).join(";"); }
   /* 15/12/2026 (Fernando): ÁREA REMANESCENTE A DESAPROPRIAR (Técnica, imv_kml_remdesap). Entra no fim de ANEIS com rem:true: ganha
-     prancha, memorial e hachura próprios e soma no total, sem mudar o índice (nem os dados gravados) das áreas do projeto. Não tem
-     KM (fica fora da faixa) e os dados dela são guardados com a chave "r0", "r1"… em vez de "a0". */
+     prancha, memorial e hachura próprios e soma no total, sem mudar o índice (nem os dados gravados) das áreas do projeto.
+     Os dados dela são guardados com a chave "r0", "r1"… em vez de "a0".
+     15/12/2026 (fiscal): ela é ÁREA do cadastro como as outras — tem número, KM e lado. Também é remanescente (rem) o perímetro do
+     KML do projeto cuja área está marcada "Área Remanescente" na Técnica (continua com a chave "a<i>"). */
+  var _AL = { k:null, l:[] };
+  function soPoligonos(l){ var pg = l.filter(function(a){ return a.tag === "Polygon"; }); return pg.length ? pg : l; }
+  function aneisLidos(){
+    var kml = gv("rel_kml_dados"), kr = gv("imv_kml_remdesap_dados"), m = []; if(!kml) return [];
+    try{ m = window.REL_aneisRem ? window.REL_aneisRem() : []; }catch(e){}
+    var mk = m.join(",");
+    if(_AL.k && _AL.k[0] === kml && _AL.k[1] === kr && _AL.k[2] === mk) return _AL.l;
+    var l = aneisDoKml(kml), n = l.length;
+    m = m.filter(function(j){ return j < n; });
+    l.forEach(function(a, i){ a.ch = "a" + i; a.rem = m.length < n && m.indexOf(i) >= 0; });   // todas marcadas: não há área do projeto, nada a separar
+    if(n && kr) soPoligonos(aneisDoKml(kr)).forEach(function(a, k){ a.ch = "r" + k; a.rem = true; l.push(a); });
+    _AL = { k:[kml, kr, mk], l:l }; return l;
+  }
+  window.MDP_nAneisRemKml = function(){ var kr = gv("imv_kml_remdesap_dados"); return kr ? soPoligonos(aneisDoKml(kr)).length : 0; };
+  // todos os perímetros do cadastro, na ordem das áreas: [{ ch, rem, pts:[[lon,lat]…] }]
+  window.MDP_aneisLL = function(){ return aneisLidos().map(function(a){ return { ch:a.ch, rem:!!a.rem, pts:a.pts }; }); };
+  // KML da área abrangida pelo projeto e KML da remanescente a desapropriar, venha ela de arquivo próprio ou marcada no KML único
+  window.MDP_kmlPartes = function(){
+    var kml = gv("rel_kml_dados"), kr = gv("imv_kml_remdesap_dados"), A = aneisLidos();
+    if(!A.some(function(a){ return a.rem && a.ch.charAt(0) === "a"; })) return { base:kml, rem:kr };
+    function doc(l){ return '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>' + l.map(function(a){
+      var p = a.pts.slice(), f = p[0], z = p[p.length-1]; if(f[0] !== z[0] || f[1] !== z[1]) p.push(f);
+      return "<Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>" + p.map(function(q){ return q[0] + "," + q[1] + ",0"; }).join(" ") + "</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>"; }).join("") + "</Document></kml>"; }
+    return { base:doc(A.filter(function(a){ return !a.rem; })), rem:doc(A.filter(function(a){ return a.rem; })) };
+  };
   function anelRem(i){ var a = ANEIS[i == null ? ST.area : i]; return !!(a && a.rem); }
-  function nBase(){ return ANEIS.filter(function(a){ return !a.rem; }).length; }
+  function nProj(){ return ANEIS.filter(function(a){ return a.ch.charAt(0) === "a"; }).length; }
   function temRemDesap(){ return ANEIS.some(function(a){ return a.rem; }); }
-  function chaveArea(i){ return anelRem(i) ? "r" + (i - nBase()) : "a" + i; }
-  function remSeq(i){ return ANEIS.length - nBase() > 1 ? " " + (i - nBase() + 1) : ""; }
-  function nomeArea(i){ return anelRem(i) ? "Área remanescente a desapropriar" + remSeq(i) : "Área " + numArea(i); }
+  function chaveArea(i){ return ANEIS[i] ? ANEIS[i].ch : "a" + i; }
+  function nomeArea(i){ return "Área " + numArea(i) + (anelRem(i) ? " (remanescente)" : ""); }
   function rotArea(i){ return nomeArea(i).toUpperCase(); }
-  function sufArea(i){ return anelRem(i) ? "_AREA-REMANESCENTE-A-DESAPROPRIAR" + remSeq(i).replace(" ", "-") : "_AREA-" + numArea(i); }
+  function sufArea(i){ return "_AREA-" + numArea(i) + (anelRem(i) ? "-REMANESCENTE" : ""); }
+  // com remanescente, o número é o da lista da Técnica (o mesmo das capas e dos relatórios); sem ela, segue o estaqueamento
+  function ordLista(){
+    var f = window.REL_posDoAnel, pos = ANEIS.map(function(a, i){ var p = f ? f(a.ch) : -1; return p >= 0 ? p : 1000 + i; });
+    return ANEIS.map(function(_, i){ return i; }).sort(function(a, b){ return pos[a] - pos[b]; });
+  }
   function ordCalcular(){
     if(ANEIS.length < 2 || !G || !CTX.pronto) return;
     var L = kmPorAnel() || [], km = {}; L.forEach(function(x){ km[x.i] = x.km; });
@@ -36686,8 +36682,8 @@ function AV_gerarDescSituacao(){
     var rank = {}; idx.forEach(function(i, r){ rank[i] = r; });
     ORDEM = { k:ordSig(), rank:rank, idx:idx };
   }
-  function ordemIdx(){ return (ORDEM.idx && ORDEM.k === ordSig()) ? ORDEM.idx.slice() : ANEIS.map(function(_, i){ return i; }); }
-  function numArea(i){ return (ORDEM.rank && ORDEM.k === ordSig() && ORDEM.rank[i] != null) ? (ORDEM.rank[i] + 1) : (i + 1); }
+  function ordemIdx(){ if(temRemDesap()) return ordLista(); return (ORDEM.idx && ORDEM.k === ordSig()) ? ORDEM.idx.slice() : ANEIS.map(function(_, i){ return i; }); }
+  function numArea(i){ if(temRemDesap()) return ordLista().indexOf(i) + 1; return (ORDEM.rank && ORDEM.k === ordSig() && ORDEM.rank[i] != null) ? (ORDEM.rank[i] + 1) : (i + 1); }
 
   /* ---- vários perímetros no mesmo cadastro (05/10/2026): planta geral + escala própria de cada um ---- __AJ0510__
      escalas guardadas em extras().escalas = { geral:N, a0:N, a1:N… }. Formato antigo (extras().escala, uma só)
@@ -36870,10 +36866,8 @@ function AV_gerarDescSituacao(){
   function analisar(){
     var kml = gv("rel_kml_dados");
     if(!kml){ G = null; ANEIS = []; return { erro:"Nenhum KML inserido em Técnica › Áreas de Locação." }; }
-    ANEIS = aneisDoKml(kml);
+    ANEIS = aneisLidos().slice();
     if(!ANEIS.length){ G = null; return { erro:"Não encontrei um perímetro (Polygon/LinearRing/LineString) neste KML." }; }
-    var kmlR = gv("imv_kml_remdesap_dados");
-    if(kmlR){ var pR = aneisDoKml(kmlR), pgR = pR.filter(function(a){ return a.tag === "Polygon"; }); (pgR.length ? pgR : pR).forEach(function(a){ a.rem = true; ANEIS.push(a); }); }
     if(ST.area >= ANEIS.length) ST.area = 0;
     if(ANEIS.length < 2) ST.geral = false;
     var anel = ANEIS[ST.area];
@@ -36949,11 +36943,9 @@ function AV_gerarDescSituacao(){
   // ha da área remanescente a desapropriar (0 sem o KML), com o mesmo arredondamento do total; não depende da planta já aberta
   var _REMHA = { t:null, v:0 };
   window.MDP_areaRemDesapHa = function(){
-    var t = gv("imv_kml_remdesap_dados"); if(!t) return 0;
+    var t = aneisLidos(), an = t.filter(function(a){ return a.rem; }); if(!an.length) return 0;
     if(_REMHA.t === t) return _REMHA.v;
-    var an = aneisDoKml(t), pg = an.filter(function(a){ return a.tag === "Polygon"; }); if(pg.length) an = pg;
-    if(!an.length) return 0;
-    var base = aneisDoKml(gv("rel_kml_dados"))[0], fz = fusoDe((base || an[0]).pts[0][0]), s = 0;
+    var fz = fusoDe(t[0].pts[0][0]), s = 0;
     an.forEach(function(a){
       var u = a.pts.map(function(p){ var q = utm(p[0], p[1], fz); return { E:mm3(q.E), N:mm3(q.N) }; }), t2 = 0;
       for(var i = 0; i < u.length; i++){ var j = (i+1)%u.length; t2 += u[i].E*u[j].N - u[j].E*u[i].N; }
@@ -37090,8 +37082,8 @@ function AV_gerarDescSituacao(){
   /* 13/11/2026 (Fernando): P01 escolhido à mão na área i (índice do anel) — [E,N] ou null (automático). Com ele, o KM inicial
      da área passa a ser o desse vértice (projeção perpendicular no eixo), na planta, no memorial, nos mapas e na Técnica. */
   function p1ManualAnel(i){
-    var ex = extras(); if(anelRem(i | 0)) return null;
-    if(nBase() > 1){ var m = ex.p1a && ex.p1a["a" + (i | 0)]; return (m && m.p && m.p.length === 2 && m.m === 2) ? m.p : null; }
+    var ex = extras(), ch = chaveArea(i | 0);
+    if(nProj() > 1 || ch.charAt(0) === "r"){ var m = ex.p1a && ex.p1a[ch]; return (m && m.p && m.p.length === 2 && m.m === 2) ? m.p : null; }
     return (ex.p1manual && ex.p1km && ex.p1 && ex.p1.length === 2) ? ex.p1 : null;
   }
   /* Só vale para a escolha feita a partir de 13/11/2026 (marca m:2 / extras.p1km): cadastro que já tinha o P01 escolhido à mão
@@ -37099,7 +37091,7 @@ function AV_gerarDescSituacao(){
   function kmAuto(i){ var e = eixoIniFim(); return (e && (i === e.ini || i === e.fim) && e.km.v[i].ch != null) ? kmTxt(e.km.v[i].ch) : ""; }
   // 13/10/2026: KM digitado na Técnica (Áreas de Locação, selo "manual") substitui o calculado nos vértices do eixo
   function kmNumTxt(s){ var m = String(s || "").replace(/\s/g, "").match(/^(\d+)\+(\d+(?:[.,]\d+)?)$/); return m ? (+m[1]*1000 + parseFloat(m[2].replace(",", "."))) : NaN; }
-  function relKm(j){ if(anelRem(j)) return null; var f = window.REL_kmDoAnel; try{ return (typeof f === "function") ? f(j) : null; }catch(e){ return null; } }
+  function relKm(j){ var f = window.REL_kmDoAnel; try{ return (typeof f === "function") ? f(chaveArea(j)) : null; }catch(e){ return null; } }
   function anelAtivo(){ return (ANEIS.length > 1) ? (ST.area | 0) : 0; }
   function kmRelVert(i){ var m = relKm(anelAtivo()); if(!m) return ""; var e = eixoIniFim(); if(!e) return ""; if(i === e.ini) return m.ini || ""; if(i === e.fim && e.fim !== e.ini) return m.fim || ""; return ""; }
   function kmDe(i){ return kmManual(i) || kmRelVert(i) || kmAuto(i); }
@@ -37114,13 +37106,13 @@ function AV_gerarDescSituacao(){
      de uma área apagava o da outra, e cada troca de área regravava o campo. Agora: uma poligonal → extras.p1 / p1manual
      (como sempre); várias → extras.p1a = { "a<índice do anel>": { p:[E,N], m:1 se escolhido à mão } }. O p1 antigo ainda é
      lido (vale na área em que o vértice estiver) até a área ganhar a própria entrada. */
-  function p1Chave(){ return (anelRem() || nBase() > 1) ? chaveArea(ST.area | 0) : ""; }
+  function p1Chave(){ var ch = chaveArea(ST.area | 0); return (ch.charAt(0) === "r" || nProj() > 1) ? ch : ""; }
   function p1Ler(){
     var ex = extras(), k = p1Chave();
     if(!k) return { p:ex.p1 || null, manual:!!ex.p1manual };
     var m = ex.p1a && ex.p1a[k];
     if(m && m.p && m.p.length === 2) return { p:m.p, manual:!!m.m };
-    if(anelRem()) return { p:null, manual:false };
+    if(k.charAt(0) === "r") return { p:null, manual:false };
     var p = ex.p1 || null;
     return { p:p, manual:!!(ex.p1manual && p && p.length === 2 && G && Math.abs(G.v[0].E - p[0]) < .01 && Math.abs(G.v[0].N - p[1]) < .01) };
   }
@@ -37401,11 +37393,11 @@ function AV_gerarDescSituacao(){
   // vários perímetros no mesmo cadastro: título e nome do arquivo identificam a área (antes todos saíam com o mesmo nome)
   // 19/10/2026: título do memorial = "FAIXA DE DOMÍNIO - " + o Subtítulo do carimbo (Carimbo › 01), se houver; senão o texto de sempre
   // 26/11/2026: o 1º termo segue o tipo da área em Técnica › Áreas de Locação (antes era sempre "FAIXA DE DOMÍNIO")
-  function tipoAreaAtiva(){ if(anelRem()) return rotArea(ST.area); var f = window.REL_tipoDoAnel, t = null; try{ if(typeof f === "function") t = f(anelAtivo()); }catch(e){} return String(t || "Faixa de Domínio").trim().toUpperCase(); }
-  function tituloMemorial(){ if(anelRem()) return rotArea(ST.area); var sb = String(extras().subtitulo || "").trim().toUpperCase(); return tipoAreaAtiva() + " - " + (sb || "ÁREA ABRANGIDA PELO PROJETO") + tituloArea(); }
+  function tipoAreaAtiva(){ if(anelRem()) return "ÁREA REMANESCENTE A DESAPROPRIAR"; var f = window.REL_tipoDoAnel, t = null; try{ if(typeof f === "function") t = f(anelAtivo()); }catch(e){} return String(t || "Faixa de Domínio").trim().toUpperCase(); }
+  function tituloMemorial(){ if(anelRem()) return tipoAreaAtiva() + tituloArea(); var sb = String(extras().subtitulo || "").trim().toUpperCase(); return tipoAreaAtiva() + " - " + (sb || "ÁREA ABRANGIDA PELO PROJETO") + tituloArea(); }
   function tituloArea(){ return ANEIS.length > 1 ? " – ÁREA " + String(numArea(ST.area)).padStart(2,"0") : ""; }
   function rotuloAreaMem(){ return anelRem() ? "ÁREA REMANESCENTE A DESAPROPRIAR" : "ÁREA ABRANGIDA PELO PROJETO"; }
-  function sufixoArea(){ return anelRem() ? sufArea(ST.area) : ANEIS.length > 1 ? "_AREA-" + String(numArea(ST.area)).padStart(2,"0") : ""; }
+  function sufixoArea(){ return ANEIS.length > 1 ? "_AREA-" + String(numArea(ST.area)).padStart(2,"0") + (anelRem() ? "-REMANESCENTE" : "") : ""; }
 
   // QR em PNG (mesmo quadro preto "SCAN ME" do PDF) para o Word
   async function qrPng(qr){
@@ -37637,7 +37629,7 @@ function AV_gerarDescSituacao(){
       try{ analisar(); OPC.escala = escLer(); sincronizarBarras(); renderTudo(); agendarPreview(60); }catch(e){}
     }
   }
-  function nomeVisao(m){ return m.g ? "GERAL" : (anelRem(m.i) ? "AREA REMANESCENTE A DESAPROPRIAR" + remSeq(m.i) : "AREA " + numArea(m.i)); }
+  function nomeVisao(m){ return m.g ? "GERAL" : ("AREA " + numArea(m.i) + (anelRem(m.i) ? " (REMANESCENTE)" : "")); }
   // junta PDFs (blobs) num só com a pdf-lib
   async function juntarPdfs(blobs){
     if(!window.PDFLib) throw new Error("a biblioteca de PDF (pdf-lib) ainda não carregou");
@@ -38471,7 +38463,6 @@ function AV_gerarDescSituacao(){
     return Object.keys(s).map(Number);
   }
   function calcularKm(grupo, fixo, vs, anel){
-    if(anelRem(vs ? anel : ST.area)) return null;      // a área remanescente a desapropriar não tem KM no eixo
     var K = estacasUtm(grupo); if(!K || !G) return null;
     var _ck = K.length + "|" + K[0].ch + "|" + K[K.length-1].ch;
     var EJ = (fixo && fixo._ejc && fixo._ejc.k === _ck) ? fixo._ejc.v : eixoCalibrado(K, fixo);   // eixo real (polilinha desenhada), calibrado uma vez por 'fixo'; sem ele, cai na corda entre estacas
@@ -38531,7 +38522,20 @@ function AV_gerarDescSituacao(){
   function kmTotais(){
     var L = kmPorAnel(); if(!L) return null;
     var ini = Math.min.apply(null, L.map(function(x){ return x.km.ini; })), fim = Math.max.apply(null, L.map(function(x){ return x.km.fim; }));
-    return { L:L, ini:ini, fim:fim, soma:cm2(L.reduce(function(s, x){ return s + (cm2(x.km.fim) - cm2(x.km.ini)); }, 0)), span:fim - ini };
+    return { L:L, ini:ini, fim:fim, soma:somaExt(L.map(function(x){ return { i:x.i, a:x.km.ini, b:x.km.fim }; })), span:fim - ini };
+  }
+  /* extensão total = soma do que cada área ocupa no eixo. A remanescente fica ao lado da faixa: o trecho dela que já é de outra
+     área não se soma de novo (senão a extensão passaria da que a ferrovia percorre no imóvel). */
+  function somaExt(L){
+    var s = 0, usados = [];
+    L.slice().sort(function(x, y){ return (anelRem(x.i) - anelRem(y.i)) || (x.a - y.a); }).forEach(function(x){
+      var a = cm2(x.a), b = cm2(x.b); if(!(b > a)) return;
+      if(!anelRem(x.i)){ s += b - a; usados.push([a, b]); return; }
+      var livre = [[a, b]];
+      usados.forEach(function(u){ var n = []; livre.forEach(function(t){ if(u[1] <= t[0] || u[0] >= t[1]){ n.push(t); return; } if(u[0] > t[0]) n.push([t[0], u[0]]); if(u[1] < t[1]) n.push([u[1], t[1]]); }); livre = n; });
+      livre.forEach(function(t){ s += t[1] - t[0]; }); usados.push([a, b]);
+    });
+    return cm2(s);
   }
   // contexto (projeto + faixa + KM) do cadastro aberto; recalculado quando o polígono muda
   var CTX = { chave:"", proj:null, fixo:null, km:null, pronto:false };
@@ -39616,7 +39620,7 @@ function AV_gerarDescSituacao(){
     var ESC = geralAtivo() ? 2 : 1, tam = TAM.confMapa*.9*ESC*1.5, tam2 = TAM.dist*(ESC > 1 ? 1.8 : 1)*1.5;
     if(ROT_P !== P){ ROT_P = P; ROT_OCUP = []; }
     var tamBase = tam, postos = [];
-    aneisUtm().forEach(function(a){ tam = anelRem(a.i) ? tamBase*.55 : tamBase;   // "ÁREA REMANESCENTE A DESAPROPRIAR": nome comprido
+    aneisUtm().forEach(function(a){ tam = anelRem(a.i) ? tamBase*.7 : tamBase;   // "ÁREA 3 (REMANESCENTE)": nome comprido
       var pol = a.v.map(function(q){ return [T.x(q.E), T.y(q.N)]; });
       pol = polVisivel(pol); if(!pol) return;
       var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -39638,7 +39642,7 @@ function AV_gerarDescSituacao(){
     var ESC_GERAL_TXT = geralAtivo() ? 2 : 1;   // planta geral: identificação das áreas bem maior
     var tam = TAM.confMapa*.9*ESC_GERAL_TXT*1.5, tam2 = TAM.dist*(ESC_GERAL_TXT > 1 ? 1.8 : 1)*1.5;   // 19/10/2026: identificação da área 1,5x maior
     var tamBase = tam, postos = [];
-    aneisUtm().forEach(function(a){ tam = anelRem(a.i) ? tamBase*.55 : tamBase;   // "ÁREA REMANESCENTE A DESAPROPRIAR": nome comprido
+    aneisUtm().forEach(function(a){ tam = anelRem(a.i) ? tamBase*.7 : tamBase;   // "ÁREA 3 (REMANESCENTE)": nome comprido
       var pol = a.v.map(function(q){ return [T.x(q.E), T.y(q.N)]; });
       pol = polVisivel(pol); if(!pol) return;                      // perímetro fora desta prancha
       var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -39677,7 +39681,7 @@ function AV_gerarDescSituacao(){
       P.linha(x, y + alt, x + larg, y + alt, { cor:"#c9d3de", peso:.08 });
       y += alt;
     }
-    L.slice().sort(function(x, y){ return numArea(x.i) - numArea(y.i); }).forEach(function(a, k){ linha([anelRem(a.i) ? "Reman." + remSeq(a.i) : "Área " + numArea(a.i), br(a.area_m2/10000, 4), br(a.perim, 2), String(a.v.length)], false, k); });
+    L.slice().sort(function(x, y){ return numArea(x.i) - numArea(y.i); }).forEach(function(a, k){ linha(["Área " + numArea(a.i) + (anelRem(a.i) ? " (rem.)" : ""), br(a.area_m2/10000, 4), br(a.perim, 2), String(a.v.length)], false, k); });
     linha(["TOTAL", br(somaAreasHa(), 4), br(somaPerim(), 2), ""], true, L.length);
     P.ret(x, y0, larg, y - y0, { peso:.18 });
     CX.slice(0, 3).forEach(function(c){ P.linha(c[1], y0, c[1], y, { cor:"#c9d3de", peso:.1 }); });
@@ -41403,13 +41407,13 @@ function AV_gerarDescSituacao(){
   function segmentoAuto(km){
     if(geralAtivo()){
       var kt = kmTotais(); if(!kt) return "";
-      var gi = Infinity, gf = -Infinity, soma = 0;
+      var gi = Infinity, gf = -Infinity, ext = [];
       kt.L.forEach(function(x){
         var a = x.km.ini, b = x.km.fim, m = relKm(x.i);
         if(m){ var mi = kmNumTxt(m.ini), mf = kmNumTxt(m.fim); if(isFinite(mi)) a = mi; if(isFinite(mf)) b = mf; }
-        gi = Math.min(gi, a); gf = Math.max(gf, b); soma += Math.max(0, cm2(b) - cm2(a));   // diferença dos KM impressos
+        gi = Math.min(gi, a); gf = Math.max(gf, b); ext.push({ i:x.i, a:a, b:b });   // diferença dos KM impressos
       });
-      return "KM=" + kmTxt(gi) + " ao KM=" + kmTxt(gf) + " = " + br(soma, 2) + "m";
+      return "KM=" + kmTxt(gi) + " ao KM=" + kmTxt(gf) + " = " + br(somaExt(ext), 2) + "m";
     }
     km = km || kmAtual();
     var m = relKm(anelAtivo());
@@ -41766,7 +41770,7 @@ function AV_gerarDescSituacao(){
       var ini = pt(k.iIni), fim = pt(k.iFim);
       var mR = (opc && opc.semManual) ? null : relKm(x.i);        // KM digitado na Técnica vale nos mapas
       if(mR){ if(ini && mR.ini) ini.km = mR.ini; if(fim && mR.fim) fim.km = mR.fim; }
-      return { i:x.i, nome:a.nome || "", ini:ini, fim:((fim && ini && fim.i === ini.i) ? null : fim), ext:k.ext };
+      return { i:x.i, ch:chaveArea(x.i), rem:anelRem(x.i), nome:a.nome || "", ini:ini, fim:((fim && ini && fim.i === ini.i) ? null : fim), ext:k.ext };
     }).filter(Boolean);
   };
   window.MDP_layout = { FL:FL, MAPA:MAPA, TAB:TAB, CAR:CAR, formatos:FORMATOS };
@@ -44550,7 +44554,7 @@ function AV_gerarDescSituacao(){
         ST.geral = false; ST.area = i;
         if(!est0.geral && i === est0.area){ ST.inicio = est0.ini; ST.inverter = est0.inv; } else { ST.inicio = 0; ST.inverter = false; }
         G = null; analisar();
-        var n = numArea(i), t = anelRem(i) ? nomeArea(i) : "Área " + (n < 10 ? "0" : "") + n;
+        var n = numArea(i), t = "Área " + (n < 10 ? "0" : "") + n + (anelRem(i) ? " (remanescente)" : "");
         out.push({ n:n, titulo:t, r:fn(n, t) });
       });
     } finally {
@@ -45973,6 +45977,7 @@ function AV_gerarDescSituacao(){
       k._mdpLigado = true;
       k.addEventListener("input", function(){ CACHE_SAT.chave = ""; CTX.pronto = false; analisar(); renderTudo(); agendarPreview(400); });
     }
+    if(!p._mdpRem){ p._mdpRem = true; document.addEventListener("areas-rem", function(){ CACHE_SAT.chave = ""; CTX.pronto = false; analisar(); renderTudo(); agendarPreview(400); }); }   // área marcada/desmarcada "Área Remanescente" na Técnica
     ligarBarras();
     v2Ligar();
     var mo = new MutationObserver(function(){
@@ -46899,6 +46904,10 @@ function AV_gerarDescSituacao(){
           var mudou=false;
           Array.prototype.forEach.call(el.options,function(o){ if(o.selected!==o.defaultSelected){ o.selected=o.defaultSelected; mudou=true; } });
           if(mudou) el.dispatchEvent(new Event("change",{bubbles:true}));
+        } else if(el.type==="hidden"){
+          // 15/12/2026: em campo oculto value e defaultValue são o mesmo, e ele nunca era limpo: o nome do KML e os valores dos mapas da
+          // DESP 2 de um cadastro passavam para o próximo que não os tivesse
+          if(/^(imv_kml_|rel_kml_nome$|d2m2_v_)/.test(el.id)) el.value="";
         } else if(el.value!==el.defaultValue){
           el.value=el.defaultValue;
           el.dispatchEvent(new Event("input",{bubbles:true}));
@@ -50123,15 +50132,35 @@ window.UFOTO_rodapeHTML=rodapeHTML;
   const areas=[];  // cada item: {ini, fim, tipo, kmFonte}
   const TIPOS_AREA=['Faixa de Domínio','Alargamento','Área Remanescente'], TIPOS_DESAP=['Faixa de Domínio','Alargamento'];
   function ehDesap(a){ return !!a && typeof a==="object" && TIPOS_DESAP.indexOf(a.tipo||"Faixa de Domínio")>=0; }
+  /* 15/12/2026 (Fernando; pedido do fiscal): a ÁREA REMANESCENTE a desapropriar também é área do cadastro — conta nas capas, relatórios,
+     parecer, planta, memorial e lados, com KM inicial/final do KML. Dois caminhos, com o mesmo efeito:
+     1. KML próprio (imv_kml_remdesap): cada perímetro dele cria sozinho, no fim da lista, uma área {tipo:"Área Remanescente", kml:"rem"};
+     2. KML único com todas as áreas: a área marcada "Área Remanescente" na lista é a do perímetro correspondente.
+     O perímetro j do KML do projeto é a j-ésima área que não veio do KML da remanescente (a0, a1…); os do KML próprio são r0, r1… */
+  const REM="Área Remanescente";
+  function ehRemKml(a){ return !!a && typeof a==="object" && a.kml==="rem"; }
+  function idxProj(){ return areas.map((a,k)=>(a && typeof a==="object" && !ehRemKml(a) && TIPOS_AREA.indexOf(a.tipo||"Faixa de Domínio")>=0)?k:-1).filter(k=>k>=0); }
+  function idxRemKml(){ return areas.map((a,k)=>ehRemKml(a)?k:-1).filter(k=>k>=0); }
+  // posição na lista da área do perímetro ch ("a0", "r0" ou o número j do KML do projeto); -1 sem área
+  function posDoAnel(ch){ const m=/^([ar]?)(\d+)$/.exec(String(ch)); if(!m) return -1; const k=(m[1]==="r"?idxRemKml():idxProj())[+m[2]]; return k==null?-1:k; }
+  let nProj=0;                                        // perímetros do KML do projeto no último cálculo do KM
+  function temAnel(i){ return ehRemKml(areas[i]) || (ehDesap(areas[i]) ? true : (()=>{ const j=idxProj().indexOf(i); return j>=0 && j<nProj; })()); }
+  let _sigRem="";
+  function avisarRem(){                               // mudou quem é remanescente: planta, áreas do imóvel, lado e DESP 3 se refazem
+    let s=areas.map(a=>ehRemKml(a)?"r":(a&&a.tipo===REM)?"m":".").join(""); if(!/[rm]/.test(s)) s="";
+    if(s===_sigRem) return; _sigRem=s;
+    const ir=()=>{ if(window.__CAD_RESTAURANDO){ setTimeout(ir,300); return; } document.dispatchEvent(new CustomEvent("areas-rem")); };
+    setTimeout(ir,60);
+  }
   function escA(v){ return String(v==null?"":v).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
   function kmNum(v){ const m=String(v||"").replace(/\s/g,"").match(/^(\d+)\+(\d+(?:[.,]\d+)?)$/); return m?(+m[1]*1000+parseFloat(m[2].replace(",","."))):NaN; }
   function mesmoKm(x,y){ x=String(x||"").trim(); y=String(y||"").trim(); if(x===y) return true; const a=kmNum(x), b=kmNum(y); return isFinite(a)&&isFinite(b)&&Math.abs(a-b)<0.01; }
   let kmEstado={st:"inicio"};   // inicio | semkml | calc | ok | falha
   function seloKm(a,i){
-    if(!ehDesap(a)) return '<span class="rel-km-selo" title="Área remanescente: KM digitado">digitado</span>';
+    if(!temAnel(i)) return '<span class="rel-km-selo" title="Área sem perímetro no KML: KM digitado">digitado</span>';
     if(a.kmFonte==="manual") return '<span class="rel-km-selo man" title="KM digitado: vale na planta, no memorial, nos mapas, relatórios e capas">manual</span>'+
       (kmEstado.st==="ok"?'<button type="button" class="rel-km-usar" onclick="REL_kmUsarKml('+i+')" title="Volta ao KM calculado pelo KML">↺ usar KML</button>':'');
-    if(a.kmFonte==="auto") return '<span class="rel-km-selo auto" title="Calculado pelo KML da área abrangida pelo projeto, no eixo da ferrovia">automático (KML)</span>';
+    if(a.kmFonte==="auto") return '<span class="rel-km-selo auto" title="Calculado pelo KML da '+(ehRemKml(a)?'área remanescente a desapropriar':'área abrangida pelo projeto')+', no eixo da ferrovia">automático (KML)</span>';
     return '';
   }
   function avisoKm(){
@@ -50139,7 +50168,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     const st=kmEstado.st;
     el.className="hint-inline rel-km-aviso"+(st==="falha"?" alerta":"");
     el.textContent =
-      st==="ok" ? "KM inicial e final preenchidos automaticamente pelo KML da área abrangida pelo projeto"+(kmEstado.n>1?(" ("+kmEstado.n+" perímetros, um por área de Faixa de Domínio/Alargamento)"):"")+". Se digitar outro valor, o digitado passa a valer em todo o app — planta, memorial, mapas, relatórios e capas."
+      st==="ok" ? "KM inicial e final preenchidos automaticamente pelo KML da área abrangida pelo projeto"+(kmEstado.n>1?(" ("+kmEstado.n+" perímetros, um por área)"):"")+". Se digitar outro valor, o digitado passa a valer em todo o app — planta, memorial, mapas, relatórios e capas."
       : st==="calc" ? "Calculando o KM pelo KML…"
       : st==="falha" ? "Não foi possível calcular o KM pelo KML"+(kmEstado.msg?(" ("+kmEstado.msg+")"):"")+". Preencha o KM inicial e final manualmente."
       : st==="semkml" ? "KM inicial e final: insira o KML da área abrangida pelo projeto (Arquivos KML do imóvel) para o preenchimento automático, ou digite."
@@ -50157,14 +50186,14 @@ window.UFOTO_rodapeHTML=rodapeHTML;
         '<span class="rot">ÁREA '+(i+1)+'</span>'+
         '<div class="par"><span>KM Inicial</span><input type="text" value="'+escA(a.ini)+'" placeholder="939+921,31" aria-label="KM inicial da área '+(i+1)+'" oninput="REL_setArea('+i+',\'ini\',this.value)"></div>'+
         '<div class="par"><span>KM Final</span><input type="text" value="'+escA(a.fim)+'" placeholder="940+002,28" aria-label="KM final da área '+(i+1)+'" oninput="REL_setArea('+i+',\'fim\',this.value)"></div>'+
-        '<div class="par"><span>Tipo da área</span><select aria-label="Tipo da área '+(i+1)+'" onchange="REL_setArea('+i+',\'tipo\',this.value)">'+
+        '<div class="par"><span>Tipo da área</span><select aria-label="Tipo da área '+(i+1)+'"'+(ehRemKml(a)?' disabled title="Vem do KML da área remanescente a desapropriar"':'')+' onchange="REL_setArea('+i+',\'tipo\',this.value)">'+
           TIPOS_AREA.concat(TIPOS_AREA.indexOf(tipo)<0?[tipo]:[]).map(o=>'<option'+(tipo===o?' selected':'')+'>'+escA(o)+'</option>').join('')+
         '</select></div>'+
         '<div class="rel-km-fonte" id="rel_km_fonte_'+i+'">'+seloKm(a,i)+'</div>'+
-        '<button class="rm" type="button" title="Remover área" aria-label="Remover área '+(i+1)+'" onclick="REL_remArea('+i+')">✕</button>';
+        (ehRemKml(a) ? '' : '<button class="rm" type="button" title="Remover área" aria-label="Remover área '+(i+1)+'" onclick="REL_remArea('+i+')">✕</button>');
       host.appendChild(div);
     });
-    avisoKm();
+    avisoKm(); avisarRem();
   }
   // Item 2: envia as Áreas de Locação para a DESP 3 (Áreas — Estacas Km), com correspondência direta
   function syncDESP3(){ if(window.FV_setEstacas){ window.FV_setEstacas(areas.map(a=> (typeof a==="object"&&a)?{ini:a.ini||"",fim:a.fim||"",tipo:a.tipo||""}:{ini:"",fim:"",tipo:""})); } }
@@ -50175,36 +50204,52 @@ window.UFOTO_rodapeHTML=rodapeHTML;
   window.REL_setArea=function(i,campo,v){
     if(typeof areas[i]!=="object"){ areas[i]={ini:"",fim:"",tipo:"Faixa de Domínio"}; }
     areas[i][campo]=v;
-    if(campo==="ini"||campo==="fim"){ if(ehDesap(areas[i])) areas[i].kmFonte="manual"; const e=document.getElementById("rel_km_fonte_"+i); if(e) e.innerHTML=seloKm(areas[i],i); }
-    if(campo==="tipo"){ renderSelos(); agendarKm(300); if(window.TEC_areasRecalc) window.TEC_areasRecalc(); }   // 25/11/2026: Faixa × Alargamento muda a área ocupada (js/205)
+    if(campo==="ini"||campo==="fim"){ if(temAnel(i)) areas[i].kmFonte="manual"; const e=document.getElementById("rel_km_fonte_"+i); if(e) e.innerHTML=seloKm(areas[i],i); }
+    if(campo==="tipo"){ avisarRem(); renderSelos(); agendarKm(300); if(window.TEC_areasRecalc) window.TEC_areasRecalc(); }   // 25/11/2026: Faixa × Alargamento muda a área ocupada (js/205)
     syncDESP3();
   };
   window.REL_getAreas=function(){ return areas; };
   window.REL_setAreas=function(arr){ areas.length=0; (Array.isArray(arr)?arr:[]).forEach(a=>areas.push(a)); renderAreas(); syncDESP3(); agendarKm(400); };
   // KM digitado (manual) do j-ésimo perímetro do KML — a planta, o memorial e os mapas usam no lugar do calculado
   window.REL_kmDoAnel=function(j){
-    const idx=areas.map((a,k)=>ehDesap(a)?k:-1).filter(k=>k>=0), a=areas[idx[j]];
+    const a=areas[posDoAnel(j)];
     if(!a || a.kmFonte!=="manual") return null;
     const ini=String(a.ini||"").trim(), fim=String(a.fim||"").trim();
     return (ini||fim) ? {ini:ini, fim:fim} : null;
   };
   // 26/11/2026: tipo da área do j-ésimo perímetro do KML (mesma correspondência do KM) — o título do memorial segue o tipo
   window.REL_tipoDoAnel=function(j){
-    const idx=areas.map((a,k)=>ehDesap(a)?k:-1).filter(k=>k>=0), a=areas[idx[j]];
+    const a=areas[posDoAnel(j)];
     return a ? (a.tipo||"Faixa de Domínio") : null;
   };
+  window.REL_posDoAnel=posDoAnel;
+  // perímetros do KML do projeto (j) marcados como "Área Remanescente" na lista
+  window.REL_aneisRem=function(){ return idxProj().map((k,j)=>areas[k].tipo===REM?j:-1).filter(j=>j>=0); };
+  // trecho(s) da área remanescente: "KM x ao KM y"
+  window.REL_trechoRem=function(){ return areas.filter(a=>a && a.tipo===REM && (a.ini||a.fim)).map(a=>"KM "+(a.ini||"___")+" ao KM "+(a.fim||"___")).join(" e "); };
+  // KML próprio da remanescente: uma área por perímetro, no fim da lista; sem o KML (arquivo retirado), elas saem
+  function sincRemKml(){
+    const v=id=>((document.getElementById(id)||{}).value||"").trim(), tem=!!v("imv_kml_remdesap_dados"), idx=idxRemKml();
+    if(!tem && v("imv_kml_remdesap_nome")) return false;      // arquivo do cadastro que não carregou: não mexe
+    const n=tem && window.MDP_nAneisRemKml ? window.MDP_nAneisRemKml() : (tem ? idx.length : 0);
+    for(let k=idx.length;k<n;k++) areas.push({ini:"",fim:"",tipo:REM,kml:"rem"});
+    idx.slice(n).reverse().forEach(k=>areas.splice(k,1));
+    return idx.length!==n;
+  }
   window.REL_kmUsarKml=function(i){ if(areas[i] && typeof areas[i]==="object"){ areas[i].kmFonte="auto"; agendarKm(0, true); } };
   let _kmTm=null, _kmVez=0;
   function agendarKm(ms, forcar){ clearTimeout(_kmTm); _kmTm=setTimeout(()=>{ kmAuto(!!forcar); }, ms==null?600:ms); }
   window.REL_kmAgendar=agendarKm;
   async function kmAuto(forcar){
+    if(window.__CAD_RESTAURANDO){ agendarKm(400, forcar); return; }
     const vez=++_kmVez;
+    if(sincRemKml()){ renderAreas(); syncDESP3(); sujo(); }
     const kml=((document.getElementById("rel_kml_dados")||{}).value||"").trim();
     let mudouValor=false;
     function limparAutos(desde){   // perímetro que não existe mais: KM automático antigo sai
-      areas.map((a,k)=>ehDesap(a)?k:-1).filter(k=>k>=0).slice(desde).forEach(k=>{ const a=areas[k]; if(a.kmFonte==="auto"){ if(a.ini||a.fim) mudouValor=true; a.ini=""; a.fim=""; delete a.kmFonte; } });
+      idxProj().slice(desde).forEach(k=>{ const a=areas[k]; if(a.kmFonte==="auto"){ if(a.ini||a.fim) mudouValor=true; a.ini=""; a.fim=""; delete a.kmFonte; } });
     }
-    if(!kml){ kmEstado={st:"semkml"}; limparAutos(0); if(mudouValor){ renderAreas(); syncDESP3(); sujo(); } else renderSelos(); return; }
+    if(!kml){ kmEstado={st:"semkml"}; nProj=0; limparAutos(0); if(mudouValor){ renderAreas(); syncDESP3(); sujo(); } else renderSelos(); return; }
     if(typeof window.MDP_kmAneis!=="function"){ kmEstado={st:"falha", msg:"módulo da planta indisponível"}; renderSelos(); return; }
     kmEstado={st:"calc"}; avisoKm();
     let L=null, erro="";
@@ -50212,20 +50257,22 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     if(vez!==_kmVez) return;                                   // chegou um pedido mais novo
     if(!L || !L.length){ kmEstado={st:"falha", msg: erro || "o KML não cruza o eixo do projeto, ou o SPS não tem as estacas carregadas"}; renderSelos(); return; }
     L=L.slice().sort((x,y)=>x.i-y.i);
-    let novas=0;
-    L.forEach((x,j)=>{
+    let novas=0, maior=0;
+    L.forEach(x=>{
+      const doRem=/^r/.test(x.ch||""), j=+String(x.ch||("a"+x.i)).slice(1); if(!doRem) maior=Math.max(maior, j+1);
       const ai=(x.ini&&x.ini.km)||"", af=(x.fim&&x.fim.km)||"";
-      let idx=areas.map((a,k)=>ehDesap(a)?k:-1).filter(k=>k>=0), a=areas[idx[j]];
-      if(!a){                                                  // KML com mais perímetros que áreas: cria a área
-        a={ini:"",fim:"",tipo:"Faixa de Domínio"};
-        const pos=idx.length?idx[idx.length-1]+1:0; areas.splice(pos,0,a); novas++;
+      let idx=doRem?idxRemKml():idxProj(), a=areas[idx[j]];
+      if(!a && doRem) return;
+      while(!a){                                               // KML com mais perímetros que áreas: cria a área
+        const pos=idx.length?idx[idx.length-1]+1:0; areas.splice(pos,0,{ini:"",fim:"",tipo:"Faixa de Domínio"}); novas++;
+        idx=idxProj(); a=areas[idx[j]];
       }
       if(a.kmFonte==="manual") return;
       if(a.kmFonte!=="auto" && (String(a.ini||"").trim()||String(a.fim||"").trim()) && !(mesmoKm(a.ini,ai)&&mesmoKm(a.fim,af))){ a.kmFonte="manual"; return; }
       if(a.ini!==ai || a.fim!==af) mudouValor=true;
       a.ini=ai; a.fim=af; a.kmFonte="auto";
     });
-    limparAutos(L.length);
+    nProj=maior; limparAutos(maior);
     kmEstado={st:"ok", n:L.length};
     if(mudouValor || novas){ renderAreas(); syncDESP3(); sujo(); } else renderSelos();
     if(forcar && window.MDP_render && document.querySelector("#panel-desp1-planta.ativa")) try{ window.MDP_render(); }catch(e){}
@@ -50238,13 +50285,14 @@ window.UFOTO_rodapeHTML=rodapeHTML;
   }
   // 02/12/2026 (Fernando): lado do eixo depois do tipo — "KM x ao KM y (Faixa de Domínio) – Lado Direito".
   // Fonte: DESP 3 › Aspectos Gerais › av_sg_lado ("Perímetro N: Direito", calculado pelo KML × estacas).
-  // O perímetro N do KML é a N-ésima área de Faixa de Domínio/Alargamento (mesma ordem do KM automático);
-  // Área Remanescente não tem perímetro e fica sem lado. Texto de uma linha só ("Direito") vale para todas.
+  // O perímetro N do KML do projeto é a N-ésima área da lista (mesma ordem do KM automático). Os do KML da área remanescente vêm
+  // depois, com a marca "(área remanescente)" na linha. Texto de uma linha só ("Direito") vale para todas.
   function ladosDosPerimetros(){
-    const t=f19("av_sg_lado"); if(!t) return {por:[], unico:""};
-    const por=[]; let achou=false;
-    t.split(/\r?\n/).forEach(l=>{ const m=l.match(/^\s*per[ií]metro\s*(\d+)\s*:\s*(.+?)\s*$/i); if(m){ achou=true; por[+m[1]-1]=m[2]; } });
-    return achou ? {por:por, unico:""} : {por:[], unico:t.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).length===1 ? t.trim() : ""};
+    const t=f19("av_sg_lado"); if(!t) return {por:[], rem:[], unico:""};
+    const por=[], marca=[]; let achou=false;
+    t.split(/\r?\n/).forEach(l=>{ const m=l.match(/^\s*per[ií]metro\s*(\d+)\s*(\(.*?reman.*?\))?\s*:\s*(.+?)\s*$/i); if(m){ achou=true; por[+m[1]-1]=m[3]; marca[+m[1]-1]=!!m[2]; } });
+    const n=idxRemKml().length, rem=n ? por.slice(-n).map((x,k)=>marca[por.length-n+k]?x:"") : [];
+    return achou ? {por:por, rem:rem, unico:""} : {por:[], rem:[], unico:t.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).length===1 ? t.trim() : ""};
   }
   function ladoFrase(v){
     v=String(v||"").trim(); if(!v) return "";
@@ -50253,11 +50301,11 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     return d&&e ? "Lados Direito e Esquerdo" : d ? "Lado Direito" : e ? "Lado Esquerdo" : "";
   }
   window.REL_areasTextoComLado=function(){
-    const L=ladosDosPerimetros(); let j=0;
-    return areas.map(a=>{
-      const t=areaTexto(a);
-      if(!ehDesap(a)) return t;
-      const lado=ladoFrase(L.unico || L.por[j++]);   // conta o perímetro mesmo se esta área estiver sem KM
+    const L=ladosDosPerimetros(), P=idxProj(), R=idxRemKml();
+    return areas.map((a,i)=>{
+      const t=areaTexto(a), j=P.indexOf(i), k=R.indexOf(i);
+      if(j<0 && k<0) return t;
+      const lado=ladoFrase(L.unico || (k>=0 ? L.rem[k] : L.por[j]));
       if(!t) return t;
       return lado ? (t+" – "+lado) : t;
     }).filter(x=>x);
@@ -51374,7 +51422,6 @@ window.UFOTO_rodapeHTML=rodapeHTML;
   }
   function syncParAreaKm(){
     var el=document.getElementById("par_area_km"); if(!el) return;
-    if(el.value && el.dataset.auto!=="1") return;
     var areas=(window.REL_getAreas?window.REL_getAreas():[])||[];
     var partes=[];
     areas.forEach(function(a){
@@ -51382,7 +51429,9 @@ window.UFOTO_rodapeHTML=rodapeHTML;
       if(!a||(!a.ini&&!a.fim)) return;
       partes.push("Km inicial "+(a.ini||"___")+" ao Km final "+(a.fim||"___"));
     });
-    el.value = partes.join("; ");
+    var novo=partes.join("; ");
+    if(el.value && el.dataset.auto!=="1" && novo.indexOf(el.value+"; ")!==0) return;   // digitado fica; o automático de antes de entrar uma área (ex.: a remanescente) acompanha a lista
+    el.value = novo;
     el.dataset.auto="1";
   }
   function aplicarAutoFillPAR(force){
@@ -59572,8 +59621,9 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       if(cam==='hidro')  return (window.IMV_get?window.IMV_get('hidro').kml:'');
       if(cam==='cercas') return (window.IMV_get?window.IMV_get('cercas').kml:'');
       if(cam==='culturas') return (window.IMV_get?window.IMV_get('culturas').kml:'');
-      if(cam==='desap')  return d2fecharLinhas(window.REL_getKML?window.REL_getKML().kml:'');
-      if(cam==='remdesap') return d2fecharLinhas(window.IMV_get?window.IMV_get('remdesap').kml:'');
+      // 15/12/2026: a remanescente vem do KML próprio ou da área marcada "Área Remanescente" no KML único (js/110)
+      if(cam==='desap')  return d2fecharLinhas(window.MDP_kmlPartes?window.MDP_kmlPartes().base:(window.REL_getKML?window.REL_getKML().kml:''));
+      if(cam==='remdesap') return d2fecharLinhas(window.MDP_kmlPartes?window.MDP_kmlPartes().rem:'');
     }catch(e){}
     return '';
   }
@@ -60876,7 +60926,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     if(itens.length>FIDS.length){ falhou.push('só '+FIDS.length+' das '+itens.length+' áreas'); itens=itens.slice(0,FIDS.length); }
     itens.forEach(function(it,i){
       aplicarFig(FIDS[i], it.url, 'planta-de-situacao'+(multi?('-area-'+(i+1)):'')+'.jpg');
-      var c=D2DOC.caps[FIDS[i]]; if(multi && it.rot){ var n=(/^Imagem\s+(\d+)/.exec((c&&c.t)||'')||[])[1]||''; D2DOC.caps[FIDS[i]]={ t:(n?'Imagem '+n+' – ':'')+(/^ÁREA REMANESCENTE/.test(it.rot)?'Planta de situação da '+it.rot.toLowerCase():'Planta de situação da área abrangida pelo projeto ('+it.rot+')'), f:(c&&c.f)||'' }; }
+      var c=D2DOC.caps[FIDS[i]]; if(multi && it.rot){ var n=(/^Imagem\s+(\d+)/.exec((c&&c.t)||'')||[])[1]||''; D2DOC.caps[FIDS[i]]={ t:(n?'Imagem '+n+' – ':'')+(/REMANESCENTE/.test(it.rot)?'Planta de situação da área remanescente a desapropriar ('+it.rot.replace(' (REMANESCENTE)','')+')':'Planta de situação da área abrangida pelo projeto ('+it.rot+')'), f:(c&&c.f)||'' }; }
     });
     for(var j=itens.length;j<FIDS.length;j++){ if(figs[FIDS[j]]){ delete figs[FIDS[j]]; delete figNames[FIDS[j]]; delete D2DOC.caps[FIDS[j]]; } }
     try{ if(window.CAD_marcarSujo) window.CAD_marcarSujo(); }catch(e){}
@@ -61585,7 +61635,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
         var fid=FIDS[i];
         if(i===0 && figs.f3b && !figManualBackup.f3b) figManualBackup.f3b=figs.f3b;
         aplicarFig(fid, it.url, "planta-de-situacao"+(multi?("-area-"+(i+1)):"")+".jpg");
-        if(multi){ D2DOC.caps[fid]={ t:"Figura 3B – Planta de situação da "+(/^ÁREA REMANESCENTE/.test(it.rot)?it.rot.toLowerCase():"área abrangida pelo projeto ("+it.rot+")"), f:"" }; }
+        if(multi){ D2DOC.caps[fid]={ t:"Figura 3B – Planta de situação da "+(/REMANESCENTE/.test(it.rot)?"área remanescente a desapropriar ("+it.rot.replace(" (REMANESCENTE)","")+")":"área abrangida pelo projeto ("+it.rot+")"), f:"" }; }
         else delete D2DOC.caps[fid];
       });
       for(var j=itens.length;j<FIDS.length;j++){ var fj=FIDS[j]; if(j>0 && figs[fj]){ delete figs[fj]; delete figNames[fj]; delete D2DOC.caps[fj]; var wj=document.getElementById("d2_figwrap_"+fj); if(wj) wj.outerHTML=figSlotHtml(fj); } }
@@ -66055,13 +66105,21 @@ window.MG_motion={abertura:abertura,cadastro:cadastro,fichas:fichas};
     var k = $("imv_kml_area_dados");
     if(k && !k._auto){ k._auto = true; ["input", "change"].forEach(function(t){ k.addEventListener(t, function(){ setTimeout(areasAuto, 300); setTimeout(recalcAreas, 600); }); }); }
     var r = $("imv_kml_remdesap_dados");   // 15/12/2026: área remanescente a desapropriar — muda o total e a remanescente do seu lado
-    if(r && !r._auto){ r._auto = true; ["input", "change"].forEach(function(t){ r.addEventListener(t, function(){ if(window.__CAD_RESTAURANDO) return; setTimeout(recalcAreas, 800); }); }); }
+    if(r && !r._auto){ r._auto = true; ["input", "change"].forEach(function(t){ r.addEventListener(t, function(){ if(window.__CAD_RESTAURANDO) return; if(window.REL_kmAgendar) window.REL_kmAgendar(500); setTimeout(recalcAreas, 800); setTimeout(ladoAuto, 1500); }); }); }
+    if(!ligarAuto._rem){ ligarAuto._rem = true; document.addEventListener("areas-rem", function(){ setTimeout(recalcAreas, 300); setTimeout(ladoAuto, 600); }); }
   }
 
   /* ---- liga e reage à Técnica / ao KML ---- */
   function aoMostrarTecnica(){ puxar(); foto(); marcar(); selarDesap(); areasAuto(); recalcAreas(); ladoAuto(); if(window.REL_kmAgendar) window.REL_kmAgendar(150); }
   // 12/12/2026 (Fernando): Localização (perímetros) mora na Técnica e é calculada sozinha (KML da abrangida × estacas); só preenche se estiver vazia, o ↻ refaz
-  function ladoAuto(){ var l = $("av_sg_lado"); if(l && !String(l.value || "").trim() && window.AVSG_calcularLado) window.AVSG_calcularLado(true); }
+  function ladoAuto(){ var l = $("av_sg_lado"); if(l && (!String(l.value || "").trim() || ladoVelho(l.value)) && window.AVSG_calcularLado) window.AVSG_calcularLado(true); }
+  // 15/12/2026: texto calculado antes de entrar (ou sair) uma área remanescente — as linhas não casam com os perímetros de hoje
+  function ladoVelho(t){
+    var A = window.MDP_aneisLL ? window.MDP_aneisLL() : [], L = String(t).split(/\r?\n/).filter(function(x){ return x.trim(); }), RE = /^\s*per[ií]metro\s*\d+\s*(\(área remanescente\))?\s*:/i;
+    if(!A.length || !L.every(function(x){ return RE.test(x); })) return false;
+    if(!A.some(function(a){ return a.rem; }) && !L.some(function(x){ return RE.exec(x)[1]; })) return false;
+    return L.length !== A.length || A.some(function(a, i){ return !!RE.exec(L[i])[1] !== a.rem; });
+  }
   function ligar(){
     ligarEspelhos(); ligarRem(); ligarDesap(); ligarAuto(); puxar(); foto(); selarDesap();
     var k = $("rel_kml_dados");
@@ -69037,7 +69095,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   // pontos numa grade dentro dos polígonos (até ~80), consultados na camada de solos; devolve a classe mais frequente
   async function solosNaArea(){
     var kml = (window.REL_getKML ? window.REL_getKML().kml : "") || "";
-    var polys = lerKml(kml);
+    var polys = lerKml(kml).concat(lerKml(gv("imv_kml_remdesap_dados")));
     if(!polys.length) return { erro:"sem KML da área abrangida pelo projeto (Técnica)" };
     if(!window.SOLOS || !window.SOLOS.identificar) return { erro:"camada de solos indisponível" };
     var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -69146,7 +69204,9 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   var calculandoLado = false;
   window.AVSG_calcularLado = async function(auto){
     var ta = G("av_sg_lado"), st = G("av_sg_lado_st"); if(!ta || calculandoLado) return;
-    var polys = lerKml((window.REL_getKML ? window.REL_getKML().kml : "") || "");
+    // os mesmos perímetros, na mesma ordem, das Áreas de Locação (js/110 e js/123); a remanescente a desapropriar leva a marca na linha
+    var aneis = window.MDP_aneisLL ? window.MDP_aneisLL() : lerKml((window.REL_getKML ? window.REL_getKML().kml : "") || "").map(function(r){ return { pts:r }; });
+    var polys = aneis.map(function(a){ return a.pts; });
     if(!polys.length){ if(!auto && st){ st.className = "av-sg-st erro"; st.textContent = "Sem KML da área abrangida pelo projeto (Técnica)."; } return; }
     calculandoLado = true; if(st){ st.className = "av-sg-st"; st.textContent = "Calculando pelas estacas do projeto…"; }
     try{
@@ -69155,7 +69215,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
       polys.forEach(function(r, i){
         var x = ladoDoPerimetro(r, k);
         if(x.longe) aviso = "Algum perímetro está a mais de 3 km do eixo: confira o lote (SPS) da Ficha.";
-        linhas.push("Perímetro " + (i + 1) + ": " + (x.lado || "sobre o eixo"));
+        linhas.push("Perímetro " + (i + 1) + (aneis[i].rem ? " (área remanescente)" : "") + ": " + (x.lado || "sobre o eixo"));
       });
       var novo = linhas.join("\n");
       if(ta.value !== novo) (window.CAD_automatico || function(f){ f(); })(function(){ ta.value = novo; ta.dispatchEvent(new Event("input", { bubbles:true })); sujo(); });   // 12/12/2026: mora na aba Técnica e sai sozinho
@@ -69431,7 +69491,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
       ["Processo administrativo", campo("sei") || v("fb_proc_sei") || "_____"],
       ["Trecho interceptado", campo("km") || "_____"],
       ["Área abrangida pelo projeto da ferrovia", RD() ? RD().baseTxt + " ha" : campo("areaDesap") ? campo("areaDesap") + " ha" : "_____"]
-    ].concat(RD() ? [["Área remanescente a desapropriar", RD().remTxt + " ha"], ["Área total a desapropriar", RD().totalTxt + " ha"]] : []);
+    ].concat(RD() ? [["Área remanescente a desapropriar", RD().remTxt + " ha" + (RD().trecho ? " (" + RD().trecho + ")" : "")], ["Área total a desapropriar", RD().totalTxt + " ha"]] : []);
   }
   function txtCaract(){ return dadosLinhas().map(function(d){ return "**" + d[0] + ":** " + d[1]; }).join("\n"); }   // como no modelo: só o rótulo em negrito
   function txtPadrao(){
@@ -70349,7 +70409,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
      a versão SÓ da planta, junto do MAPVER em d2m2_v_mapver ("15|pl2"): planta salva de versão anterior é refeita uma vez, sozinha. */
   /* 15/12/2026: KML da área remanescente a desapropriar incluído, trocado ou retirado — os mapas salvos não a mostram (ou mostram a
      antiga) e as remanescentes do texto mudam: refaz todos uma vez. Sem o KML e sem marca, nada acontece. */
-  function remdesHa(){ var d = RD(); return d ? d.remTxt : ""; }
+  function remdesHa(){ var d = RD(); return d ? d.remTxt + " · área" : ""; }   // "· área": mapas de antes de ela ter número e KM próprios são refeitos uma vez
   function remdesMudou(){ return !!$("d2m2_v_remdes") && v("d2m2_v_remdes") !== remdesHa(); }
   function refazRemdes(){ setv("d2m2_v_remdes", remdesHa()); setv("d2m2_v_mapver", VERMAP); sujo(); return D2M2_gerarTodos(true); }
   function plVelha(){ return !fora("m2_pl") && !!window.D2_m2Fig("m2_pl") && v("d2m2_v_mapver") !== VERMAP; }
@@ -71541,7 +71601,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   }
   var _cache = { d:null, t:null, ad:[], at:[] };
   function dados(){
-    var d = val("rel_kml_dados"), t = val("imv_kml_area_dados");
+    var d = val("rel_kml_dados") + val("imv_kml_remdesap_dados"), t = val("imv_kml_area_dados");
     if(d !== _cache.d){ _cache.d = d; _cache.ad = aneisDe(d); }
     if(t !== _cache.t){ _cache.t = t; _cache.at = aneisDe(t); }
     var ha = val("fb_area_desap"), tot = val("fb_area_ocupada") || val("fb_area_total");
@@ -75555,7 +75615,7 @@ body.fbx-com-modal { overflow:hidden; }
     MAPA = L.map(el, { layers:[ruas], doubleClickZoom:false });
     L.control.layers({ "Mapa de ruas":ruas, "Satélite":sat }, null, { collapsed:false }).addTo(MAPA);
     L.control.scale({ imperial:false }).addTo(MAPA);
-    var lim = [], total = geometrias(val("imv_kml_area_dados")), desap = geometrias(val("rel_kml_dados"));
+    var lim = [], total = geometrias(val("imv_kml_area_dados")), desap = geometrias(val("rel_kml_dados")).concat(geometrias(val("imv_kml_remdesap_dados")));
     total.forEach(function(g){ L.polygon(g, { color:"#e5312b", weight:2.4, dashArray:"7 5", fill:false, interactive:false }).addTo(MAPA); lim = lim.concat(g); });
     desap.forEach(function(g){ L.polygon(g, { color:"#d9a400", weight:2.2, fillColor:"#ffd400", fillOpacity:.28, interactive:false }).addTo(MAPA); lim = lim.concat(g); });
     ["A", "B"].forEach(function(q){ if(PT[q]) lim.push(PT[q]); });
@@ -76999,7 +77059,8 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
     var f = { ocupada:{ nome:v("imv_kml_area_nome"), h:hashTxt(v("imv_kml_area_dados")) },
              desap:{ nome:v("rel_kml_nome"), h:hashTxt(v("rel_kml_dados")) },
              faixa:{ nome:"faixa de domínio do projeto (mapas fixos do SPS" + (v("fb_proc_lote") ? " " + v("fb_proc_lote") : "") + ")" } };
-    if(v("imv_kml_remdesap_dados")) f.remdesap = { nome:v("imv_kml_remdesap_nome"), h:hashTxt(v("imv_kml_remdesap_dados")) };
+    var rk = window.MDP_kmlPartes ? window.MDP_kmlPartes().rem : v("imv_kml_remdesap_dados");   // KML próprio ou área marcada "Área Remanescente" no KML único
+    if(rk) f.remdesap = { nome:v("imv_kml_remdesap_nome") || (v("rel_kml_nome") + " (área marcada como remanescente)"), h:hashTxt(rk) };
     return f;
   }
   function semData(o){ if(!o) return null; var c = {}; Object.keys(o).forEach(function(k){ if(k !== "calculado" && k !== "versao") c[k] = o[k]; }); return c; }
@@ -81663,7 +81724,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
     _gerando = true;
     try{
       var kml = (window.REL_getKML ? window.REL_getKML().kml : "") || "";
-      var area = lerKml(kml);
+      var area = lerKml(kml).concat(lerKml((G("imv_kml_remdesap_dados") || {}).value || ""));
       // 27/11/2026 (RGV-2, js/209): a camada são os raios das sedes municipais e a decisão é pelo perímetro do imóvel (D3)
       var P2 = (typeof window.AVRGV_ativo === "function") ? window.AVRGV_ativo() : null;
       var imovel = P2 && window.AVRGV_aneisImovel ? window.AVRGV_aneisImovel() : [];
@@ -81761,7 +81822,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
   // refaz sozinho quando o KML da área abrangida pelo projeto muda (inclui abrir outro cadastro)
   setInterval(function(){
     try{
-      var k = (window.REL_getKML ? window.REL_getKML().kml : "") || "", ch = k.length + ":" + k.slice(0, 80) + k.slice(-80);
+      var k = ((window.REL_getKML ? window.REL_getKML().kml : "") || "") + ((G("imv_kml_remdesap_dados") || {}).value || ""), ch = k.length + ":" + k.slice(0, 80) + k.slice(-80);
       if(ch !== _chave && !_gerando){ _chave = ch; window.AVVILA_gerar(false); }
     }catch(e){}
   }, 2500);
@@ -81895,7 +81956,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
   function semDocs(it){ return it.k === "ckd" && typeof window.PAR_totalDocs === "function" && !window.PAR_totalDocs(); }
   function todos(){ return P1.concat([D2M2, MEM], ANX); }
   var MEM = { k:"memorial", get t(){ return window.AVFTN_tituloMemorial ? window.AVFTN_tituloMemorial() : "Memorial de Cálculo"; } };   // 23/10/2026: Terra Nua e/ou Benfeitorias conforme o cadastro
-  var MOTIVO = { drl:"ainda não recebida: confirme ou anexe a assinada em DESP 1 › DRL", pla:"sem KML da área em Técnica › Áreas de Locação", orc:"sem benfeitorias com tabela do RGV", met:"sem valores de terra nua ou benfeitorias", est:"sem amostra de terra nua (SisDEA)", amo:"sem amostra de terra nua (SisDEA)" };
+  var MOTIVO = { fot:"nenhuma foto ligada às benfeitorias avaliadas (Técnica › Benfeitorias › 📷 Fotos)", drl:"ainda não recebida: confirme ou anexe a assinada em DESP 1 › DRL", pla:"sem KML da área em Técnica › Áreas de Locação", orc:"sem benfeitorias com tabela do RGV", met:"sem valores de terra nua ou benfeitorias", est:"sem amostra de terra nua (SisDEA)", amo:"sem amostra de terra nua (SisDEA)" };
   var ROMANO = ["I","II","III","IV","V","VI","VII","VIII","IX","X"];
   /* 15/12/2026: "Avaliação abrangida" (DESP 3 › Avaliação FTN, js/224) desliga o que não se aplica */
   function abr(){ return typeof window.AVFTN_abrangencia === "function" ? window.AVFTN_abrangencia() : { v:"", rot:"", tn:true, b:true }; }
@@ -81903,7 +81964,8 @@ html.apr-ativa #appver-selo{ display:none !important; }
     var a = abr();
     if(a.v === "nada" && /^(met|est|amo|orc|memorial)$/.test(k)) return "nada será avaliado neste cadastro";
     if(!a.tn && /^(est|amo)$/.test(k)) return "a avaliação é só de benfeitorias";
-    if(!a.b && k === "orc") return "a avaliação é só da terra nua";
+    if(a.v === "nada" && k === "fot") return "nada será avaliado neste cadastro";
+    if(!a.b && /^(orc|fot)$/.test(k)) return "a avaliação é só da terra nua";
     return MOTIVO[k] || "sem dados";
   }
   function semMemorial(it){ return it === MEM && disp.memorial === false; }
@@ -83224,10 +83286,10 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.15-10';
+window.APP_VERSAO = '2026.12.15-11';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
-window.SERVIDOR_RECOMENDADO = '2026.12.15-9';
+window.SERVIDOR_RECOMENDADO = '2026.12.15-11';
 window.SERVIDOR_NOCIVAS = [];
 window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
 (function(){
@@ -84474,6 +84536,14 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
 .bnf-fot-dlg .ft .ok{position:absolute; right:8px; top:8px; width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font:700 13px/1 Bahnschrift, "Segoe UI", sans-serif; color:#fff; background:#0B2F55; box-shadow:0 0 0 2px #fff, 0 3px 8px rgba(0,0,0,.3);}
 .bnf-fot-dlg .ft .ok.vz{background:rgba(255,255,255,.55); box-shadow:0 0 0 2px #fff inset, 0 2px 6px rgba(0,0,0,.25);}
 .bnf-fot-dlg .ft .lg{display:block; padding:8px 10px 10px; font-size:12px; line-height:1.35; color:#3d5672; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; min-height:2.7em;}
+.bnf-fot-dlg .ft .amp{position:absolute; right:40px; top:8px; width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#fff; background:rgba(8,26,46,.62); box-shadow:0 2px 6px rgba(0,0,0,.25); cursor:zoom-in; transition:background .15s;}
+.bnf-fot-dlg .ft .amp svg{width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round;}
+.bnf-fot-dlg .ft .amp:hover{background:#1B5A96;}
+.bnf-fot-dlg .ft.ocup .amp{right:8px;}
+.bnf-fot-mini{cursor:zoom-in;}
+.bnf-fot-mini img{transition:transform .18s;}
+.bnf-fot-mini:hover img{transform:scale(1.08);}
+#campo_lightbox.bnf-ver{z-index:10070;}
 .bnf-fot-dlg .ft.on{box-shadow:0 0 0 3px #0B2F55, 0 8px 22px rgba(11,47,85,.22);}
 .bnf-fot-dlg .ft.ocup{cursor:not-allowed;}
 .bnf-fot-dlg .ft.ocup .im{filter:grayscale(.85) brightness(.9); opacity:.55;}
@@ -84559,8 +84629,9 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
     e.dispatchEvent(new Event("input", { bubbles:true }));       // marca o cadastro como alterado (mesmo caminho dos outros campos)
     e.dispatchEvent(new Event("change", { bubbles:true }));
   }
+  function nomeInteiro(tr){ return String((tr.querySelector(".bnf-disc") || {}).value || "").split(/\r?\n/)[0].trim().replace(/\s+/g, " "); }
   function nomeBenf(tr){
-    var t = String((tr.querySelector(".bnf-disc") || {}).value || "").split(/\r?\n/)[0].trim().replace(/\s+/g, " ");
+    var t = nomeInteiro(tr);
     return t.length > 110 ? t.slice(0, 107).trim() + "…" : t;
   }
   // chave da foto → benfeitoria (para o relatório fotográfico e para o seletor)
@@ -84573,6 +84644,14 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
     });
     return m;
   }
+  /* fotos do Relatório Fotográfico da DESP 3 (16/12/2026, Fernando): só as ligadas às benfeitorias avaliadas, na ordem das linhas
+     dos itens 12 e 13; a legenda é o nome da linha. Foto fora do Campo (removida ou no arquivo morto) não entra. */
+  window.BNF_fotosAvaliadas = function(){
+    var por = {}; fotosCampo().forEach(function(f){ por[f.k] = f; });
+    var v = vinculos();
+    return Object.keys(v).filter(function(k){ return por[k]; }).map(function(k){ return { src:por[k].src, legenda:nomeInteiro(v[k].tr) || v[k].nome, item:v[k].item, o:v[k].ordem, j:v[k].j }; })
+      .sort(function(a, b){ return (a.o - b.o) || (a.j - b.j); });
+  };
   window.BNF_fotoVinculo = function(src){ var v = vinculos()[chave(src)]; return v ? { item:v.item, nome:v.nome, ordem:v.ordem } : null; };
   // foto excluída do Campo (14/12/2026): sai da linha da benfeitoria; devolve as funções que religam (Desfazer)
   window.BNF_fotoDesligar = function(src){
@@ -84595,7 +84674,7 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
     bt.textContent = achadas.length ? "📷 Fotos (" + achadas.length + ")" : "📷 Fotos";
     bt.classList.toggle("tem", achadas.length > 0);
     th.innerHTML = achadas.map(function(f){
-      return '<button type="button" class="bnf-fot-mini" style="--c:' + f.cor + '" title="Foto ' + f.n + (f.leg ? " · " + esc(f.leg) : "") + '"><img src="' + f.src + '" alt="Foto ' + f.n + '"><b>' + f.n + '</b></button>';
+      return '<button type="button" class="bnf-fot-mini" data-k="' + esc(f.k) + '" style="--c:' + f.cor + '" aria-label="Ampliar a foto ' + f.n + '" title="Ampliar a foto ' + f.n + (f.leg ? " · " + esc(f.leg) : "") + '"><img src="' + f.src + '" alt="Foto ' + f.n + '"><b>' + f.n + '</b></button>';
     }).join("") + (fora ? '<span class="bnf-fot-fora" title="Essas fotos saíram da aba Campo (removidas ou no arquivo morto) e não vão para o relatório.">' + fora + ' fora do Campo</span>' : "");
   }
   function pintarTodas(){
@@ -84619,10 +84698,10 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
       if(box._sig === sig) return; box._sig = sig;
       var ach = ks.map(function(k){ return por[k]; }).filter(Boolean);
       box.classList.toggle("vazia", !ach.length);
-      box.innerHTML = '<div class="h"><b>Fotografias</b><span>' + (ach.length ? ach.length + (ach.length === 1 ? " foto vai" : " fotos vão") + " para o relatório fotográfico, em Benfeitorias" : "Nenhuma foto ligada a esta benfeitoria") + '</span>'
+      box.innerHTML = '<div class="h"><b>Fotografias</b><span>' + (ach.length ? ach.length + (ach.length === 1 ? " foto vai" : " fotos vão") + " para o relatório fotográfico" : "Nenhuma foto ligada a esta benfeitoria") + '</span>'
         + '<button type="button" class="bnf-card-fot-esc">📷 ' + (ach.length ? "Trocar fotos" : "Escolher fotos") + '</button></div>'
         + (ach.length ? '<div class="tira">' + ach.map(function(f){
-            return '<button type="button" class="bnf-card-fot-ft" data-n="' + f.n + '" style="--c:' + f.cor + '" title="Ampliar a foto ' + f.n + '"><img src="' + f.src + '" alt="Foto ' + f.n + '" loading="lazy"><b>Foto ' + f.n + '</b></button>';
+            return '<button type="button" class="bnf-card-fot-ft" data-k="' + esc(f.k) + '" style="--c:' + f.cor + '" title="Ampliar a foto ' + f.n + '"><img src="' + f.src + '" alt="Foto ' + f.n + '" loading="lazy"><b>Foto ' + f.n + '</b></button>';
           }).join("") + '</div>' : "");
     });
   }
@@ -84631,9 +84710,45 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
     var c = t.closest(".bnf-esp-lista > *"); if(!c || !c._tr) return;
     ev.preventDefault(); ev.stopPropagation();
     if(t.classList.contains("bnf-card-fot-esc")) abrir(c._tr, t);
-    else if(window.CAMPO_ampliar) window.CAMPO_ampliar(+t.dataset.n - 1);   // mesmo visualizador da aba Campo (Foto N = posição N)
+    else verDaLinha(c._tr, t.dataset.k, t);
   }, true);
   setInterval(function(){ pintarTodas(); cartoes(); }, 1500);
+
+  /* ---------- foto grande (16/12/2026, Fernando) ----------
+     Clicar na miniatura abre a foto em tamanho grande, navegando só entre as da benfeitoria (no seletor, entre as da grade).
+     Mesma aparência do visualizador da aba Campo (#campo_lightbox), por cima do seletor. */
+  function ver(lista, k, rot, foco){
+    var i = Math.max(0, lista.findIndex(function(f){ return f.k === k; })); if(!lista.length) return;
+    var velho = document.getElementById("campo_lightbox"); if(velho) velho.remove();
+    var ov = document.createElement("div"); ov.id = "campo_lightbox"; ov.className = "bnf-ver";
+    ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-label", "Foto ampliada");
+    function des(){
+      var f = lista[i];
+      ov.innerHTML = '<button type="button" class="cl-x" aria-label="Fechar">×</button>'
+        + (lista.length > 1 ? '<button type="button" class="cl-nav cl-prev" aria-label="Foto anterior"' + (i <= 0 ? " disabled" : "") + '>‹</button>'
+        + '<button type="button" class="cl-nav cl-next" aria-label="Próxima foto"' + (i >= lista.length - 1 ? " disabled" : "") + '>›</button>' : "")
+        + '<img src="' + f.src + '" alt="Foto ' + f.n + '">'
+        + '<div class="cl-leg"><b>Foto ' + f.n + '</b>' + (lista.length > 1 ? ' <span class="cl-g">· ' + (i + 1) + " de " + lista.length + '</span>' : "") + '<br>' + esc(rot || f.leg || f.grupo) + '</div>'
+        + '<div class="cl-dica">' + (lista.length > 1 ? "← → navegam · " : "") + 'Esc fecha</div>';
+    }
+    function ir(d){ if(lista[i + d]){ i += d; des(); } }
+    function sair(){ ov.remove(); window.removeEventListener("keydown", tc, true); if(foco && document.contains(foco)) foco.focus(); }
+    function tc(ev){
+      if(!document.contains(ov)) return window.removeEventListener("keydown", tc, true);
+      if(ev.key === "Escape") sair(); else if(ev.key === "ArrowLeft") ir(-1); else if(ev.key === "ArrowRight") ir(1);
+      else if(ev.key === "Tab"){ var x = ov.querySelector(".cl-x"); if(x) x.focus(); } else return;
+      ev.preventDefault(); ev.stopImmediatePropagation();                       // não fecha o seletor que está atrás
+    }
+    ov.addEventListener("click", function(ev){
+      var t = ev.target; ev.stopPropagation();
+      if(t === ov || t.classList.contains("cl-x")) sair(); else if(t.classList.contains("cl-prev")) ir(-1); else if(t.classList.contains("cl-next")) ir(1);
+    });
+    des(); document.body.appendChild(ov); window.addEventListener("keydown", tc, true); ov.querySelector(".cl-x").focus();
+  }
+  function verDaLinha(tr, k, foco){
+    var por = {}; fotosCampo().forEach(function(f){ por[f.k] = f; });
+    ver(lerChaves(tr).map(function(x){ return por[x]; }).filter(Boolean), k, nomeBenf(tr), foco);
+  }
 
   /* ---------- seletor ---------- */
   var OV = null, voltar = null;
@@ -84667,6 +84782,7 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
           + (dono ? ' aria-disabled="true" title="Já está em: ' + esc(dono.item + " · " + dono.nome) + '"' : ' aria-pressed="' + (i >= 0) + '"') + '>'
           + '<span class="im"><img src="' + f.src + '" alt="" loading="lazy"></span>'
           + '<span class="n">Foto ' + f.n + '</span>'
+          + '<span class="amp" data-amp="' + esc(f.k) + '" title="Ver a foto grande"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></span>'
           + (i >= 0 ? '<span class="ok">' + (i + 1) + '</span>' : '<span class="ok vz"></span>')
           + '<span class="lg">' + (dono ? 'Já em ' + esc(dono.item) + ' · ' + esc(dono.nome) : esc(f.leg || f.grupo)) + '</span></button>';
       }).join("") || '<div class="vazio">Nenhuma foto neste tópico.</div>';
@@ -84674,6 +84790,8 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
     }
     OV.addEventListener("click", function(ev){
       if(ev.target === OV) return fechar();
+      var am = ev.target.closest("[data-amp]");
+      if(am){ ver(fotos.filter(function(f){ return !filtro || f.gid === filtro; }), am.dataset.amp, "", am.closest(".ft")); return; }
       var a = ev.target.closest("[data-a]"), fb = ev.target.closest("[data-f]"), ft = ev.target.closest(".ft");
       if(a && a.dataset.a === "fechar") return fechar();
       if(a && a.dataset.a === "usar"){ gravarChaves(tr, sel); tr._fotSig = null; pintar(tr, fotos); fechar(); cartoes(); return; }
@@ -84692,7 +84810,8 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
   document.addEventListener("click", function(ev){
     var b = ev.target && ev.target.closest && ev.target.closest(".bnf-fot-tg, .bnf-fot-mini"); if(!b) return;
     var tr = b.closest("tr.bnf-lin"); if(!tr) return;
-    ev.preventDefault(); abrir(tr, b);
+    ev.preventDefault();
+    if(b.classList.contains("bnf-fot-mini")) verDaLinha(tr, b.dataset.k, b); else abrir(tr, b);
   });
 
   /* ---------- relatórios fotográficos: foto da benfeitoria vai para "Benfeitorias", com a legenda da benfeitoria ---------- */
@@ -86235,7 +86354,8 @@ body.mf-aberta{overflow:hidden}
   }
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else iniciar();
 })();
-</script><script>/* Área remanescente a desapropriar (15/12/2026, Fernando) — textos e conta, só quando existe o KML dela na Técnica (imv_kml_remdesap).
+</script><script>/* Área remanescente a desapropriar (15/12/2026, Fernando) — textos e conta, só quando o cadastro tem essa área: KML próprio na
+   Técnica (imv_kml_remdesap) ou, no KML único, a área marcada "Área Remanescente" em Áreas de Locação (js/123) — mesmo efeito.
    Parcela que fica inutilizável com a ferrovia e é indenizada junto da área abrangida pelo projeto:
      total a desapropriar (fb_area_desap) = abrangida pelo projeto + remanescente a desapropriar.
    Quem lê: js/181 (subtópico da DESP 2, com a justificativa em d2m2_remdesap_just), js/131 (capítulo 3 e conclusão), js/104, js/106 e
@@ -86249,11 +86369,12 @@ body.mf-aberta{overflow:hidden}
   function num(v){ var t = String(v == null ? "" : v).replace(/[^0-9,.-]/g, ""); if(t.indexOf(",") >= 0) t = t.replace(/\./g, "").replace(",", "."); var n = parseFloat(t); return isFinite(n) ? n : NaN; }
   function fmt(x, d){ var v = (Math.round(x * Math.pow(10, d) + 1e-6) / Math.pow(10, d)).toFixed(d).split("."); return v[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + v[1]; }
   // total = área a desapropriar do cadastro (já com a remanescente); rem = área do KML da remanescente
-  function dados(total, rem){
+  // trecho (opcional) = "KM x ao KM y" da remanescente, como nas Áreas de Locação
+  function dados(total, rem, trecho){
     if(!(rem > 0) || !(total > rem)) return null;
-    var base = Math.round((total - rem) * 1e4) / 1e4, b = fmt(base, 4), r = fmt(rem, 4), t = fmt(total, 4);
-    return { base:base, rem:rem, total:total, baseTxt:b, remTxt:r, totalTxt:t,
-      topico:"Além da área abrangida pelo projeto, de **" + b + " ha**, será desapropriada a **área remanescente a desapropriar**, de **" + r + " ha**, parcela do imóvel que se torna **inutilizável** com a implantação da ferrovia e, por isso, deve ser indenizada integralmente."
+    var base = Math.round((total - rem) * 1e4) / 1e4, b = fmt(base, 4), r = fmt(rem, 4), t = fmt(total, 4), k = trecho ? ", entre o " + trecho.replace(/ ao KM /g, " e o KM ") + "," : ",";
+    return { base:base, rem:rem, total:total, baseTxt:b, remTxt:r, totalTxt:t, trecho:trecho || "",
+      topico:"Além da área abrangida pelo projeto, de **" + b + " ha**, também será desapropriada a **área remanescente** de **" + r + " ha**" + k + " parcela do imóvel que se torna **inutilizável** com a implantação da ferrovia e, por isso, deve ser indenizada integralmente."
         + "\nA área total a desapropriar é de **" + t + " ha**, soma da área abrangida pelo projeto (" + b + " ha) e da área remanescente a desapropriar (" + r + " ha). O cálculo da indenização de todas essas áreas é apresentado no Produto **DESP-3**.",
       composicao:"A área total a desapropriar, de **" + t + " ha**, compõe-se da área abrangida pelo projeto, de **" + b + " ha**, e da área remanescente a desapropriar, de **" + r + " ha**, que se torna inutilizável com a implantação da ferrovia. O cálculo da indenização do total consta no Produto DESP-3.",
       conclusao:" Desse total, **" + b + " ha** correspondem à área abrangida pelo projeto e **" + r + " ha** à área remanescente a desapropriar, que se torna inutilizável com a implantação da ferrovia; o cálculo de todas essas áreas consta no Produto DESP-3.",
@@ -86272,7 +86393,7 @@ body.mf-aberta{overflow:hidden}
   /* ---------------- fim da conta ---------------- */
 
   function remHa(){ try{ return window.MDP_areaRemDesapHa ? window.MDP_areaRemDesapHa() : 0; }catch(e){ return 0; } }
-  window.REMDESAP_dados = function(){ var r = remHa(); return r > 0 ? dados(num((G("fb_area_desap") || {}).value), r) : null; };
+  window.REMDESAP_dados = function(){ var r = remHa(); return r > 0 ? dados(num((G("fb_area_desap") || {}).value), r, window.REL_trechoRem ? window.REL_trechoRem() : "") : null; };
   window.REMDESAP_composicao = function(){ var d = window.REMDESAP_dados(); return d ? d.composicao : ""; };
   window.REMDESAP_conclusao = function(){ var d = window.REMDESAP_dados(); return d ? d.conclusao : ""; };
   // valor de desapropriação do total: o mesmo do quadro da Terra Nua (VTN/ha × área total)
@@ -86315,6 +86436,7 @@ body.mf-aberta{overflow:hidden}
   function agendar(){ clearTimeout(t); t = setTimeout(function(){ soma(); if(!window.__CAD_RESTAURANDO && window.AV_recalc) window.AV_recalc(); window.REMDESAP_telaDesp3(); }, 900); }
   function iniciar(){
     ["imv_kml_remdesap_dados", "fb_area_desap", "rel_kml_dados"].forEach(function(id){ var e = G(id); if(e) ["input", "change"].forEach(function(ev){ e.addEventListener(ev, agendar); }); });
+    document.addEventListener("areas-rem", agendar);
     soma();
   }
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else iniciar();
