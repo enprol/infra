@@ -1,9 +1,9 @@
 {
   "alg": "ed25519",
   "kid": "51d6b4d4c1dcab60",
-  "sha256": "e066b646df8f475cd87e2f349ec65cbf9883b1f9ec6ae2a99068d8c908a29617",
-  "tamanho": 7133820,
-  "assinatura": "oZSTO+fdgdAcD6o9NYSmIZ1dR+Mmu17PVwo9ECuZS0Mlsh7wtjdSqDovYdyG6p0+KybAMtEnblYGSQRGBIYQDA==",
-  "assinado_em": "2026-12-15T14:32:26.999Z",
+  "sha256": "291ce0b99a565b18adc8b2a03a87a2e8f4a6b160e0aa10bd6fe74a18a72a2267",
+  "tamanho": 7154406,
+  "assinatura": "4mJGZrv9t/vBVp8RoNs7t6SANwrD1nS46NYCoKLdgt9/rMVqU5hfxXSdV6RXIuqxfCQWyC8NYwBCGImisPyPBg==",
+  "assinado_em": "2026-12-15T15:34:32.208Z",
   "arquivo": "app.html"
 }

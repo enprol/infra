@@ -8369,6 +8369,13 @@ RGV - Relatório Genérico de Valores - FIOL - Lote-5F - 4ª Revisão (SEI/MT n�
 </div>
   </section>
 <section class="tab-panel rel-pad" id="panel-avaliacao-ftn">
+<!-- 15/12/2026: o que este cadastro avalia (js/224). Comanda a capa, o corpo do memorial e os anexos do material técnico. -->
+<div id="av_abr_box" data-sem-doc>
+  <h2 id="av_abr_tit">Avaliação abrangida</h2>
+  <select id="av_abrangencia" aria-labelledby="av_abr_tit"><option value="" selected></option><option value="tnb">Terra nua e benfeitorias</option><option value="tn">Só terra nua</option><option value="bf">Só benfeitorias</option><option value="nada">Nada será avaliado</option></select>
+  <div id="av_abr_ops" role="radiogroup" aria-labelledby="av_abr_tit"></div>
+  <p id="av_abr_aviso" hidden></p>
+</div>
 <div class="vwrap">
   <div class="doc-head">
     <h1>Avaliação da terra nua (FTN)</h1>
@@ -9397,6 +9404,9 @@ A Nota Agronômica (N.A.) varia de 0,00 a 1,00, sendo que valores mais próximos
     <p class="sub">Ajuste o texto e os campos abaixo; a prévia à direita mostra exatamente como a declaração vai imprimir. Os dados básicos (nome, CPF, matrícula, comarca…) são puxados automaticamente das outras abas.</p>
     <div class="drl-split">
       <div class="drl-form">
+        <!-- 15/12/2026: recebimento da DRL (js/225); recebida = formulário travado (inert) -->
+        <div id="drl_rec" data-sem-pend></div>
+        <div id="drl_campos">
         <div class="drl-card">
           <label for="drl_modelo">Modelo da declaração</label>
           <select id="drl_modelo" onchange="DRL_trocarModelo()">
@@ -9454,6 +9464,7 @@ A Nota Agronômica (N.A.) varia de 0,00 a 1,00, sendo que valores mais próximos
         </div>
         <div class="drl-actions">
           <button type="button" class="drl-btn" onclick="DRL_gerarPDF()">📄 Gerar PDF</button>
+        </div>
         </div>
       </div>
     </div>
@@ -20699,8 +20710,12 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
 
   /* 23/10/2026: nome do memorial conforme o que o cadastro tem: os dois = "… de Terra Nua e Benfeitorias"; só um = só a parte pertinente.
      Capa, cabeçalho das páginas e lista do "Baixar material técnico" usam o mesmo. */
+  // 15/12/2026: o que o cadastro avalia (js/224, campo av_abrangencia); sem escolha = as duas partes, como antes
+  function abrang(){ return typeof window.AVFTN_abrangencia === "function" ? window.AVFTN_abrangencia() : { v:"", tn:true, b:true }; }
   function memorialTitulo(){
     let c = { tn:false, br:false, bnr:false }; try{ c = anxCasos(); }catch(e){}
+    const ab = abrang(); if(ab.v === "nada") return "Memorial de Cálculo";
+    if(ab.v) c = { tn:ab.tn, br:ab.b, bnr:ab.b };                                     // 15/12/2026: a escolha da aba manda no nome
     const b = c.br || c.bnr;
     return "Memorial de Cálculo" + (c.tn && b ? " de Terra Nua e Benfeitorias" : c.tn ? " de Terra Nua" : b ? " de Benfeitorias" : "");
   }
@@ -21340,13 +21355,19 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     { k:"art", t:"Anotação de Responsabilidade Técnica (ART)", capa:["ANOTAÇÃO DE RESPONSABILIDADE", "TÉCNICA (ART)"] }
   ];
   let ANX_SEL = null;                                                                // seleção do "Baixar material técnico" (null = todos os disponíveis)
+  // só benfeitorias: Orçamentos e Metodologia vêm primeiro (15/12/2026); nos demais casos, a ordem de sempre
+  function anxOrdem(){
+    if(abrang().v !== "bf") return ANX_ORDEM;
+    const pri = ["orc","met"];
+    return pri.map(function(k){ return ANX_ORDEM.filter(function(a){ return a.k === k; })[0]; }).concat(ANX_ORDEM.filter(function(a){ return pri.indexOf(a.k) < 0; }));
+  }
   function anxDisponiveis(){
-    const c = anxCasos(), kml = ((document.getElementById("rel_kml_dados") || {}).value || "").trim();
-    return { rot:true, pla:!!kml && typeof window.MDP_pdfsTodos === "function", orc:benfTabelasRGV().length > 0, met:!!(c.tn || c.br || c.bnr), est:!!c.tn, amo:!!c.tn, fot:fotosCampoAnexo().length > 0, art:artDisponivel() };
+    const ab = abrang(), c = anxCasos(), kml = ((document.getElementById("rel_kml_dados") || {}).value || "").trim();
+    return { rot:true, pla:!!kml && typeof window.MDP_pdfsTodos === "function", orc:ab.b && benfTabelasRGV().length > 0, memorial:ab.v !== "nada", met:!!(c.tn || c.br || c.bnr), est:!!c.tn, amo:!!c.tn, fot:fotosCampoAnexo().length > 0, art:artDisponivel() };
   }
   function anxPlano(){
-    const d = anxDisponiveis(), R = ["I","II","III","IV","V","VI","VII","VIII"]; let n = 0; const o = {};
-    ANX_ORDEM.forEach(function(a){ if(d[a.k] && (!ANX_SEL || ANX_SEL[a.k])) o[a.k] = R[n++]; });
+    const d = anxDisponiveis(), R = ["I","II","III","IV","V","VI","VII","VIII","IX","X"]; let n = 0; const o = {};
+    anxOrdem().forEach(function(a){ if(d[a.k] && (!ANX_SEL || ANX_SEL[a.k])) o[a.k] = R[n++]; });
     return o;
   }
   // folha de rosto do anexo (centrada na área de texto: manual §2.1)
@@ -21585,10 +21606,10 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
 
     // --- sumário: o memorial de cálculo e os anexos que acompanham este PDF
     (function(){
-      const itens = ["Memorial de Cálculo"];
-      if(window.__AV_VILA_IMG__ && window.__AV_MODO__ !== "obs") itens.push(rgvAtivo() ? "Mapa da Influência da Sede" : "Mapa da Influência Vila");
+      const itens = abrang().tn ? ["Memorial de Cálculo"] : [];
+      if(abrang().tn && window.__AV_VILA_IMG__ && window.__AV_MODO__ !== "obs") itens.push(rgvAtivo() ? "Mapa da Influência da Sede" : "Mapa da Influência Vila");
       benfIndice().forEach(function(t){ itens.push(t); });
-      { const pl = anxPlano(); ANX_ORDEM.forEach(function(x){ if(pl[x.k]) itens.push("Anexo " + pl[x.k] + " — " + x.t); }); }
+      { const pl = anxPlano(); anxOrdem().forEach(function(x){ if(pl[x.k]) itens.push("Anexo " + pl[x.k] + " — " + x.t); }); }
       n1("SUMÁRIO");
       itens.forEach(function(t){
         ensure(doc,ctx, mm(6.2));
@@ -21598,6 +21619,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
       });
     })();
 
+    if(!abrang().tn) return;                                                        // só benfeitorias: sem nota agronômica, variáveis e mapa; seguem os anexos (Orçamentos primeiro)
     n1("MEMORIAL DE CÁLCULO");
 
     // --- explicação das variáveis (os mesmos textos da tela)
@@ -22043,10 +22065,11 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
   // o que foi calculado neste cadastro (mesma base do Painel Geral: valor da amostra / totais das benfeitorias)
   function anxCasos(){
     const amo = window.__AV_AMOSTRA__ || {}, bt = window.__AV_BENF__ || {};
+    const ab = abrang();
     return {
-      tn:  anxNum(amo.vt_med) > 0 || anxEl("av_fd_result") > 0,        // há valores de Terra Nua
-      br:  anxNum(bt.tot12) > 0   || anxEl("rs_12") > 0,               // há benfeitorias reprodutivas
-      bnr: anxNum(bt.tot13) > 0   || anxEl("rs_13") > 0                // há benfeitorias não reprodutivas
+      tn:  ab.tn && (anxNum(amo.vt_med) > 0 || anxEl("av_fd_result") > 0),       // há valores de Terra Nua
+      br:  ab.b && (anxNum(bt.tot12) > 0 || anxEl("rs_12") > 0),               // há benfeitorias reprodutivas
+      bnr: ab.b && (anxNum(bt.tot13) > 0 || anxEl("rs_13") > 0)                // há benfeitorias não reprodutivas
     };
   }
   // recortes do PDF da Metodologia (página 0-based, topo e base em pt, de cima para baixo)
@@ -22578,6 +22601,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
   // opts: { sel:{rot,pla,orc,met,est,amo} (o que entra/numera), memorial:false (sem o memorial), so:"rot"|... (só aquele anexo; "nenhum" = só o memorial) }
   window.AVFTN_buildBytes = async function(opts){
     opts = opts || {};
+    if(opts.memorial !== false && abrang().v === "nada") throw new Error("este cadastro está marcado como \"Nada será avaliado\" (DESP 3 › Avaliação FTN), então não há Memorial de Cálculo.");
     return window.AV_comModo("ftn", async function(){
       ANX_SEL = opts.sel || null;
       try{
@@ -22604,8 +22628,9 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
           catch(err){ console.error("benfeitorias:", err); alert("O memorial foi gerado, mas as benfeitorias não puderam ser incluídas: " + (err && err.message || err)); }
         }
         const FN = { rot:anexoRoteiro, pla:anexoPla, orc:anexoOrcamentos, met:anexoMet, est:anexoEst, amo:anexoAmo, fot:anexoFoto, art:anexoArt }, pl = anxPlano();
-        for(let i = 0; i < ANX_ORDEM.length; i++){
-          const x = ANX_ORDEM[i];
+        const ordem = anxOrdem();
+        for(let i = 0; i < ordem.length; i++){
+          const x = ordem[i];
           if(!pl[x.k] || (opts.so && opts.so !== x.k)) continue;
           try{ await FN[x.k](out, procRef); }
           catch(err){
@@ -22669,7 +22694,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
   };
   // o que este cadastro tem para os anexos (o botão "Baixar material técnico" usa para habilitar/numerar)
   window.AVFTN_disponiveis = function(){ try{ return anxDisponiveis(); }catch(e){ return { rot:true }; } };
-  window.AVFTN_anexosOrdem = function(){ return ANX_ORDEM.map(function(x){ return { k:x.k, t:x.t }; }); };
+  window.AVFTN_anexosOrdem = function(){ return anxOrdem().map(function(x){ return { k:x.k, t:x.t }; }); };
   // folha de rosto de uma parte do material técnico (PDF de uma página)
   // capa única do material técnico (15/10/2026): CTD/SPS no título, sumário numerado por DESP.
   // grupos = [{ n:1, t:"DESP 1", itens:["Ficha …", …] }, …]
@@ -46534,7 +46559,7 @@ function AV_gerarDescSituacao(){
   window.WORD_ficha = function(){ gerarWord("panel-vistoria", "Ficha_de_Vistoria.docx"); };
   window.WORD_gerarPainel = gerarWord;
   window.WORD_avaliacao = async function(){ await window.AV_comModo("obs", async function(){ await gerarWord("panel-avaliacao", "Laudo_de_Avaliacao.docx"); }); };
-  window.WORD_avaliacaoFtn = async function(){ await window.AV_comModo("ftn", async function(){ await gerarWord("panel-avaliacao-ftn", "Avaliacao_da_Terra_Nua.docx"); }); };
+  window.WORD_avaliacaoFtn = async function(){ if(window.AVFTN_abrangencia && !window.AVFTN_abrangencia().tn){ alert("Este cadastro não avalia terra nua (Avaliação abrangida). O Word desta aba traz só a avaliação da terra nua."); return; } await window.AV_comModo("ftn", async function(){ await gerarWord("panel-avaliacao-ftn", "Avaliacao_da_Terra_Nua.docx"); }); };
 })();
 </script>
 <script>
@@ -46602,6 +46627,7 @@ function AV_gerarDescSituacao(){
       fotos: (window.FB_getFotos?window.FB_getFotos():[]),
       fbObsImgs: (window.FB_getObsImgs?window.FB_getObsImgs():[]),   // 17/11/2026: imagens do 1.5 Observações (js/199)
       fbOrigemDocs: (window.FB_getOrigemDocs?window.FB_getOrigemDocs():[]),   // 25/11/2026: PDF do laudo de origem (Nº Origem, js/199)
+      drlRecebida: (window.DRL_getRecebida?window.DRL_getRecebida():[]),   // 15/12/2026: DRL confirmada ou assinada (js/225)
       tecMapas: (window.MAV_get?window.MAV_get():[]),   // 19/11/2026: mapas avulsos da Técnica (js/202)
       d2figs: (window.D2_getFigs?window.D2_getFigs():{}),
       familia: (window.FB_getFamilia?window.FB_getFamilia():[]),
@@ -46784,6 +46810,7 @@ function AV_gerarDescSituacao(){
     etapa("fotografias", function(){ if(pacote.fotos && window.FB_setFotos) window.FB_setFotos(pacote.fotos); });
     etapa("imagens das Observações (Ficha)", function(){ if(window.FB_setObsImgs) window.FB_setObsImgs(pacote.fbObsImgs || []); });
     etapa("PDF do laudo de origem (Ficha)", function(){ if(window.FB_setOrigemDocs) window.FB_setOrigemDocs(pacote.fbOrigemDocs || []); });
+    etapa("DRL recebida", function(){ if(window.DRL_setRecebida) window.DRL_setRecebida(pacote.drlRecebida || []); });
     etapa("mapas avulsos (Técnica)", function(){ if(window.MAV_set) window.MAV_set(pacote.tecMapas || []); });
     etapa("figuras (DESP 2)", function(){ if(pacote.d2figs && window.D2_setFigs) window.D2_setFigs(pacote.d2figs); });
     etapa("benfeitorias reprodutivas/não reprodutivas (itens 12/13)", function(){ if(pacote.avBenf && window.BNF_setLinhas) window.BNF_setLinhas(pacote.avBenf, pacote.avBenfTotais); });
@@ -47330,7 +47357,7 @@ function AV_gerarDescSituacao(){
   });
   var _NOME_CHAVE = { radios: "opções marcadas", imagens: "imagens da Avaliação", d2figs: "figuras do DESP 2", d2fotos: "fotos do DESP 2",
     d2ressalvas: "ressalvas do DESP 2", d2atividades: "atividades do DESP 2", d2impacto: "impacto (DESP 2)", d2fund: "situação fundiária (DESP 2)",
-    d2doc: "documentação (DESP 2)", d2resp: "responsável (DESP 2)", fotos: "fotos da Ficha", fbObsImgs: "imagens das Observações (Ficha)", fbOrigemDocs: "PDF do laudo de origem (Ficha)", tecMapas: "mapas avulsos (Técnica)", familia: "família", estacas: "estacas",
+    d2doc: "documentação (DESP 2)", d2resp: "responsável (DESP 2)", fotos: "fotos da Ficha", fbObsImgs: "imagens das Observações (Ficha)", fbOrigemDocs: "PDF do laudo de origem (Ficha)", tecMapas: "mapas avulsos (Técnica)", drlRecebida: "DRL recebida", familia: "família", estacas: "estacas",
     na: "nota agronômica", ccuGlebas: "glebas (CCU)", relAreas: "áreas do Relatório", relTabelas: "tabelas do Relatório", assinaturas: "assinaturas",
     parChecklist: "checklist do Parecer", parPendencias: "pendências do Parecer", parPendExtras: "pendências extras do Parecer",
     parPendExcluidas: "pendências excluídas do Parecer", campoFicha: "Ficha de Campo", avBenf: "benfeitorias (Avaliação)",
@@ -54032,11 +54059,13 @@ function DRL_aplicarLinks(t){
   ps[i]=base+', e os documentos técnicos disponíveis no SIGEF, através '+(links.length>1 ? 'dos endereços eletrônicos das parcelas:' : 'do endereço eletrônico da parcela:')+'\n'+links.map(function(l){ return '• '+l; }).join('\n');
   return ps.join('\n\n');
 }
+// 15/12/2026 (Fernando): o item 1 fala só das benfeitorias; o texto já gravado com a frase antiga passa para a nova
+function DRL_item1Novo(t){ return String(t||'').replace('instaurado para indenizar a terra nua e as benfeitorias do imóvel', 'instaurado para indenizar as benfeitorias do imóvel'); }
 function DRL_textoNota(d, plain, semLinks){
   var inc=DRL_codIncra(d), url=DRL_sigefUrl(), links=semLinks ? [] : DRL_sigefLinks();
   function B(x){ return plain ? x : '**'+x+'**'; }
   function doc(num, tipo){ return /\d/.test(num || '') /* "Não informado" = sem o documento */ ? ', inscrito(a) no '+DRL_docRotulo({cpfTipo:tipo})+' nº '+B(num.trim()) : ''; }
-  var p1='1. O processo supracitado foi instaurado para indenizar a terra nua e as benfeitorias do imóvel '+B(DRL_bl(d.propId))+
+  var p1='1. O processo supracitado foi instaurado para indenizar as benfeitorias do imóvel '+B(DRL_bl(d.propId))+
     ', matrícula(s) nº '+B(DRL_bl(d.matricula))+(inc ? ', cadastrado no INCRA sob o código '+B(inc) : '')+
     ', situado no município de '+B(DRL_bl(d.municipio)+(d.uf ? '-'+d.uf : ''))+', interceptado pela '+DRL_ferroviaTxt()+
     ', cujo(a) proprietário(a) é '+B(DRL_bl(d.nome))+doc(d.cpf, d.cpfTipo)+
@@ -54055,7 +54084,7 @@ async function DRL_textoNotaAtual(t, d){
   autos.push(novo.trim(), DRL_textoNota(d, true).trim(), DRL_textoNota(d, false, true).trim(), DRL_textoNota(d, true, true).trim(), DRL_paragrafo(d).trim(), DRL_paragrafoSemAnuencia(d).trim());
   // texto no formato do modelo sem anuência (retirado em 25/10/2026: parágrafo único da ENPROL, sem os itens) não cabe na Nota: refaz
   var doSemAnuencia=/^A ENPROL ENGENHARIA E PROJETOS LTDA, declara que esteve presente/i.test((t||'').trim()) && !/^1\. /m.test(t||'');
-  t=(t||'').trim(); return (!t || doSemAnuencia || autos.indexOf(t)>=0 || DRL_ehAutoAntigoSemAnuencia(t, d)) ? novo : DRL_aplicarLinks(t);
+  t=DRL_item1Novo(t).trim(); return (!t || doSemAnuencia || autos.indexOf(t)>=0 || DRL_ehAutoAntigoSemAnuencia(t, d)) ? novo : DRL_aplicarLinks(t);
 }
 function DRL_refNota(){
   function v(){ for(var i=0;i<arguments.length;i++){ var e=document.getElementById(arguments[i]); var x=e?String(e.value||'').trim():''; if(x) return x; } return ''; }
@@ -54129,7 +54158,7 @@ window.DRL_trocarModelo=async function(){
   await DRL_carregarKm();
   var e=document.getElementById('drl_texto'), d=window.DRL_dados();
   if(e){
-    var t=(e.value||'').trim();
+    var t=DRL_item1Novo(e.value).trim();
     var auto = !t || t===DRL_paragrafo(d).trim() || t===DRL_paragrafoSemAnuencia(d).trim() || DRL_ehAutoAntigoSemAnuencia(t, d) || t===antes || t===DRL_textoNota(d).trim();
     if(auto || confirm('O texto da declaração foi editado.\n\nSubstituir pelo texto automático do modelo escolhido?')){
       e.value=DRL_textoAuto(d); e.dispatchEvent(new Event('input',{bubbles:true}));
@@ -54198,6 +54227,9 @@ window.DRL_gerarTexto=async function(){
   e.dispatchEvent(new Event('input',{bubbles:true}));
 };
 window.DRL_gerarPDF=async function(opts){
+  // 15/12/2026: DRL recebida (js/225) = sai o arquivo guardado, não uma nova geração (novo:true é só para confirmar)
+  var _rc=(window.DRL_recebidaPdf && !(opts&&opts.novo)) ? window.DRL_recebidaPdf() : null;
+  if(_rc){ if(opts&&opts.retornar) return _rc; if(window.FS_salvar) await window.FS_salvar(_rc.blob, _rc.nome); return; }
   if(!window.jspdf){ alert('Biblioteca de PDF ainda carregando. Tente novamente em instantes.'); return; }
   var jsPDF=window.jspdf.jsPDF; var pdf=new jsPDF({unit:'mm',format:'a4'});
   // 25/10/2026: moldura do motor (MANUAL-PADRAO-DE-DOCUMENTO §2.1–2.3): margens 30/20, cabeçalho com identificação e
@@ -57719,6 +57751,7 @@ window.DRL_gerarPDF=async function(opts){
     _set('drl_texto', DRL_textoAuto(window.DRL_dados()));
     try{
       var _t=document.getElementById('drl_texto'), _d=window.DRL_dados();
+      if(_t && DRL_item1Novo(_t.value)!==_t.value && !(window.DRL_recebida && DRL_recebida())){ _t.value=DRL_item1Novo(_t.value); _t.dispatchEvent(new Event('input',{bubbles:true})); }
       if(_t && DRL_modelo()==='sem_anuencia' && DRL_ehAutoAntigoSemAnuencia(_t.value, _d) && _t.value.trim()!==DRL_paragrafoSemAnuencia(_d).trim()){
         _t.value=DRL_paragrafoSemAnuencia(_d); _t.dispatchEvent(new Event('input',{bubbles:true}));
       }
@@ -57785,6 +57818,7 @@ window.DRL_gerarPDF=async function(opts){
   else ligar();
 })();
 window.DRL_gerarWord=async function(opts){
+  if(window.DRL_recebida && window.DRL_recebida()){ if(opts&&opts.retornar) return null; alert('A DRL deste cadastro já foi recebida e está travada. Use o PDF recebido ou reabra a DRL (DESP 1 › DRL).'); return; }
   var D=window.docx;
   if(!D){ alert('Biblioteca Word ainda carregando. Tente novamente em instantes.'); return; }
   var Document=D.Document,Packer=D.Packer,Paragraph=D.Paragraph,TextRun=D.TextRun,BorderStyle=D.BorderStyle,AlignmentType=D.AlignmentType,ImageRun=D.ImageRun,Header=D.Header,Footer=D.Footer,TabStopType=D.TabStopType;
@@ -73613,9 +73647,11 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     var previaOrig = window.__PDF_PREVIA; window.__PDF_PREVIA = true;
     try{
       await pdfjs();
-      for(var i = 0; i < GERADORES.length; i++){
-        var g = GERADORES[i], antes = alertas.length;
-        aviso("Gerando " + (i + 1) + " de " + GERADORES.length + ": " + g[1] + "…", i / GERADORES.length);
+      /* 15/12/2026: DRL recebida é arquivo fechado (a assinada costuma ser digitalização, sem texto); "Nada será avaliado" não tem memorial de cálculo */
+      var lista = GERADORES.filter(function(x){ return !(x[0] === "drl" && window.DRL_recebida && window.DRL_recebida()) && !(x[0] === "calc" && window.AVFTN_abrangencia && window.AVFTN_abrangencia().v === "nada"); });
+      for(var i = 0; i < lista.length; i++){
+        var g = lista[i], antes = alertas.length;
+        aviso("Gerando " + (i + 1) + " de " + lista.length + ": " + g[1] + "…", i / lista.length);
         try{
           var by = await bytesDe(await g[2]());
           if(!by || !by.length){ docs[g[0]] = { rot:g[1], opcional:!!g[3], erro:alertas.slice(antes).join(" ").slice(0, 260) || "O gerador não devolveu o PDF (dados insuficientes para este documento)." }; continue; }
@@ -75861,7 +75897,7 @@ body.fbx-com-modal { overflow:hidden; }
   // blocos inteiros do pacote
   var BLOCOS = {
     campoFicha: "d1-campo",
-    fotos: "d1-social", fbObsImgs: "d1-social", fbOrigemDocs: "d1-social", familia: "d1-social", relAreas: "d1-social", relTabelas: "d1-social", assinaturas: "d1-social",
+    fotos: "d1-social", fbObsImgs: "d1-social", fbOrigemDocs: "d1-social", drlRecebida: "d1-social", familia: "d1-social", relAreas: "d1-social", relTabelas: "d1-social", assinaturas: "d1-social",
     avBenf: "d1-tecnica", tecMapas: "d1-tecnica",                 // tecMapas: mapas avulsos da Técnica (19/11/2026, js/202) · DÚVIDA 1: benfeitorias (itens 12/13) — editadas na Técnica e na DESP 3
     estacas: "livre",                                             // DÚVIDA 3: estacas da Ficha antiga (#fv_estacas, aba Obsoleto)
     na: "desp3", ccuGlebas: "desp3", avBenfTotais: "desp3", avAmostra: "desp3",
@@ -81562,6 +81598,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
     { k:"fb",  fn:"FB_gerarPDF",  t:"Ficha de Vistoria e Cadastro Socioeconômico (Anexo B)" },
     { k:"rel", fn:"REL_gerarPDF", t:"Relatório Socioeconômico" },
     { k:"par", fn:"PAR_gerarPDF", t:"Relatório Jurídico", op:{ sel:{ semParecer:false, semAnexos:true } } },
+    { k:"drl", fn:"DRL_gerarPDF", t:"Declaração de Respeito de Limites (DRL)" },   // 15/12/2026: só depois de recebida (js/225): vai o arquivo guardado
     { k:"ckd", fn:"PAR_gerarPDF", t:"Checklist Documental (folha de rosto e documentos anexados)", op:{ sel:{ semParecer:true, semAnexos:false } } }
   ];
   // 22/10/2026: o relatório da DESP 2 que sai por padrão é o Modelo 02 (aba própria, js/181); o original fica disponível, desmarcado
@@ -81575,11 +81612,21 @@ html.apr-ativa #appver-selo{ display:none !important; }
     return !!(p && !p[produtoDe(it)]);
   }
   function txtNaoContratado(it){ return "não entregue neste cadastro — " + ({ d1:"DESP 1", d2:"DESP 2", d3:"DESP 3" })[produtoDe(it)] + " desmarcada no Painel Geral (Medição e produtos)"; }
-  function semDocs(it){ return it.k === "ckd" && typeof window.PAR_totalDocs === "function" && !window.PAR_totalDocs(); }
+  function semDocs(it){ if(it.k === "drl") return !(window.DRL_recebida && window.DRL_recebida()); return it.k === "ckd" && typeof window.PAR_totalDocs === "function" && !window.PAR_totalDocs(); }
   function todos(){ return P1.concat([D2M2, MEM], ANX); }
   var MEM = { k:"memorial", get t(){ return window.AVFTN_tituloMemorial ? window.AVFTN_tituloMemorial() : "Memorial de Cálculo"; } };   // 23/10/2026: Terra Nua e/ou Benfeitorias conforme o cadastro
   var MOTIVO = { pla:"sem KML da área em Técnica › Áreas de Locação", orc:"sem benfeitorias com tabela do RGV", met:"sem valores de terra nua ou benfeitorias", est:"sem amostra de terra nua (SisDEA)", amo:"sem amostra de terra nua (SisDEA)" };
-  var ROMANO = ["I","II","III","IV","V","VI","VII","VIII"];
+  var ROMANO = ["I","II","III","IV","V","VI","VII","VIII","IX","X"];
+  /* 15/12/2026: "Avaliação abrangida" (DESP 3 › Avaliação FTN, js/224) desliga o que não se aplica */
+  function abr(){ return typeof window.AVFTN_abrangencia === "function" ? window.AVFTN_abrangencia() : { v:"", rot:"", tn:true, b:true }; }
+  function motivo(k){
+    var a = abr();
+    if(a.v === "nada" && /^(met|est|amo|orc|memorial)$/.test(k)) return "nada será avaliado neste cadastro";
+    if(!a.tn && /^(est|amo)$/.test(k)) return "a avaliação é só de benfeitorias";
+    if(!a.b && k === "orc") return "a avaliação é só da terra nua";
+    return MOTIVO[k] || "sem dados";
+  }
+  function semMemorial(it){ return it === MEM && disp.memorial === false; }
   var sel = { d2:false }, disp = {}, ANX = [], gerando = false;
   // Versões entregues (E2, 03/12/2026 — docs/decisoes/2026-12-02-versoes-entregues.md §6.1/§6.5.2): passo 1 escolher,
   // 2 confirmar, 3 registrada. ult = manifesto do servidor (null = ainda não leu / sem servidor); pend = PDF à espera do registro.
@@ -81600,16 +81647,18 @@ html.apr-ativa #appver-selo{ display:none !important; }
     $("mtec_ident").innerHTML = "<b>" + esc(ctd) + "</b>" + (dono ? " · " + esc(dono) : "") + (v("fv_processo") ? " · " + esc(v("fv_processo")) : "") + '<span id="ent_pil"></span>';
     pilula();
     var h = '<section class="mtec-parte" data-num="I"><header><span class="rot">Parte I</span><h3>DESP 1</h3><button type="button" class="todos" data-todos="1">Marcar todos</button></header>';
-    P1.forEach(function(it){ h += linha(it, naoContratado(it) ? { off:txtNaoContratado(it) } : (typeof window[it.fn] !== "function" ? { off:"gerador indisponível" } : (semDocs(it) ? { off:"nenhum documento anexado ao check list" } : null))); });
+    P1.forEach(function(it){ h += linha(it, naoContratado(it) ? { off:txtNaoContratado(it) } : (typeof window[it.fn] !== "function" ? { off:"gerador indisponível" } : (semDocs(it) ? { off:it.k === "drl" ? "ainda não recebida: confirme ou anexe a assinada em DESP 1 › DRL" : "nenhum documento anexado ao check list" } : null))); });
     h += '</section><section class="mtec-parte" data-num="II"><header><span class="rot">Parte II</span><h3>DESP 2 e DESP 3</h3><button type="button" class="todos" data-todos="2">Marcar todos</button></header>';
+    var ab = abr();
+    h += '<p class="mtec-abr' + (ab.v ? "" : " falta") + '">Avaliação abrangida: <b>' + esc(ab.rot || "não escolhida") + '</b> (DESP 3 › Avaliação FTN)</p>';
     h += linha(D2M2, naoContratado(D2M2) ? { off:txtNaoContratado(D2M2) } : (typeof window[D2M2.fn] === "function" ? null : { off:"gerador indisponível" }));
-    h += linha(MEM, naoContratado(MEM) ? { off:txtNaoContratado(MEM) } : null);
-    ANX.forEach(function(a){ h += linha(a, { anx:true, sub:true, off: naoContratado(a) ? txtNaoContratado(a) : (disp[a.k] ? "" : ("não se aplica — " + (MOTIVO[a.k] || "sem dados"))) }); });
+    h += linha(MEM, naoContratado(MEM) ? { off:txtNaoContratado(MEM) } : semMemorial(MEM) ? { off:"não se aplica — " + motivo("memorial") } : null);
+    ANX.forEach(function(a){ h += linha(a, { anx:true, sub:true, off: naoContratado(a) ? txtNaoContratado(a) : (disp[a.k] ? "" : ("não se aplica — " + motivo(a.k))) }); });
     h += '</section>';
     $("mtec_corpo").innerHTML = h;
     atualizar();
   }
-  function marcados(){ return todos().filter(function(it){ return sel[it.k] && !semDocs(it) && !naoContratado(it) && (it.fn ? typeof window[it.fn] === "function" : (it.k === "memorial" || disp[it.k])); }); }
+  function marcados(){ return todos().filter(function(it){ return sel[it.k] && !semDocs(it) && !naoContratado(it) && (it.fn ? typeof window[it.fn] === "function" : (it.k === "memorial" ? !semMemorial(it) : disp[it.k])); }); }
   function atualizar(){
     var num = numeracao();
     Array.prototype.forEach.call(document.querySelectorAll("#mtec_corpo [data-anx]"), function(e){ var k = e.getAttribute("data-anx"); e.textContent = num[k] ? "Anexo " + num[k] : "Anexo —"; });
@@ -82895,10 +82944,10 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.15-3';
+window.APP_VERSAO = '2026.12.15-4';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
-window.SERVIDOR_RECOMENDADO = '2026.12.14-6';
+window.SERVIDOR_RECOMENDADO = '2026.12.15-4';
 window.SERVIDOR_NOCIVAS = [];
 window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
 (function(){
@@ -85685,6 +85734,203 @@ body.mf-aberta{overflow:hidden}
   };
   window.AREAS_006_quadro = function(){ var q = quadro006(window.AREAS_006()); if(q) q.fmt = br4; return q; };
   window.RS006_areas = { paragrafos:paragrafos006, analise:analise006, analiseAntiga:analiseAntiga, semVazias:semVazias };
+})();
+</script><style>/* DESP 3 › Avaliação FTN — seletor "Avaliação abrangida" (15/12/2026), antes das abas; js/224 */
+#av_abr_box{max-width:1080px; margin:0 auto 14px; padding:14px 18px 16px; background:#fff; border:1px solid #dce1e8; border-radius:12px;}
+#av_abr_box.falta{border-color:#e0a526; background:#fffbf0;}
+#av_abr_box h2{margin:0 0 10px; padding:0; border:0; background:none; font-size:15px; font-weight:700; color:#0f2236;}
+#av_abr_box select{display:none;}
+#av_abr_ops{display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px;}
+#av_abr_ops button{display:flex; flex-direction:column; gap:4px; padding:11px 13px; text-align:left; font:inherit; color:#26384a; background:#fff;
+  border:1px solid #cdd8e4; border-radius:10px; cursor:pointer;}
+#av_abr_ops button:hover:not(:disabled){border-color:#1F6FC0;}
+#av_abr_ops button:focus-visible{outline:2px solid #1F6FC0; outline-offset:2px;}
+#av_abr_ops button:disabled{cursor:not-allowed; opacity:.65;}
+#av_abr_ops b{font-size:13.5px;}
+#av_abr_ops small{font-size:12px; line-height:1.35; color:#5d6b7a;}
+#av_abr_ops button[aria-checked="true"]{background:#eaf3fc; border-color:#1F6FC0; box-shadow:inset 0 0 0 1px #1F6FC0;}
+#av_abr_ops button[aria-checked="true"] b{color:#0e3a66;}
+#av_abr_aviso{margin:10px 0 0; font-size:12.5px; color:#7a4a00;}
+#av_abr_aviso[hidden]{display:none;}
+@media (max-width:900px){ #av_abr_ops{grid-template-columns:repeat(2, minmax(0, 1fr));} }
+@media (max-width:520px){ #av_abr_ops{grid-template-columns:1fr;} }
+/* aba da parte que não é avaliada: apagada, mas continua abrindo */
+#panel-avaliacao-ftn:is([data-abr="bf"],[data-abr="nada"]) .ftn-aba[data-g="g2"]:not(.ativa),
+#panel-avaliacao-ftn:is([data-abr="tn"],[data-abr="nada"]) .ftn-aba:is([data-g="g3"],[data-g="g4"]):not(.ativa){opacity:.5;}
+/* modal Baixar material técnico */
+.mtec-abr{margin:0 0 6px; font-size:12.5px; color:#3d5062;}
+.mtec-abr.falta{color:#7a4a00;}
+</style><script>/* DESP 3 › Avaliação FTN — "Avaliação abrangida" (15/12/2026, Fernando): o que este cadastro avalia, escolhido antes de tudo.
+     tnb = terra nua e benfeitorias · tn = só terra nua · bf = só benfeitorias · nada = nada é avaliado · "" = ainda não escolhida.
+   Grava no <select id="av_abrangencia"> (campo do cadastro como os outros). Quem lê: js/098 (título da capa, corpo do memorial e
+   anexos) e js/173 (Baixar material técnico). Sem escolha, tudo sai como saía antes. Não apaga nem recalcula valor nenhum. */
+(function(){
+  "use strict";
+  var OPC = [
+    { v:"tnb",  t:"Terra nua e benfeitorias", d:"Memorial completo, com os anexos das duas partes" },
+    { v:"tn",   t:"Só terra nua",             d:"Sem orçamentos de benfeitorias" },
+    { v:"bf",   t:"Só benfeitorias",          d:"Orçamentos no Anexo I; sem nota agronômica, mapa, estatística e amostra" },
+    { v:"nada", t:"Nada será avaliado",       d:"Sem Memorial de Cálculo no material técnico" }
+  ];
+  function G(id){ return document.getElementById(id); }
+  function num(s){ var n = parseFloat(String(s == null ? "" : s).replace(/[^\d,.\-]/g, "").replace(/\./g, "").replace(",", ".")); return isFinite(n) ? n : 0; }
+  function opcao(v){ return OPC.filter(function(o){ return o.v === v; })[0] || null; }
+
+  /* { v, rot, tn, b }: tn/b = a parte entra no memorial. Sem escolha, as duas entram (comportamento de antes). */
+  function ler(v){
+    if(v == null){ var e = G("av_abrangencia"); v = e ? e.value : ""; }
+    var o = opcao(v);
+    return { v:o ? v : "", rot:o ? o.t : "", tn:!o || v === "tnb" || v === "tn", b:!o || v === "tnb" || v === "bf" };
+  }
+  window.AVFTN_abrangencia = ler;
+
+  /* valor calculado numa parte que a escolha deixou de fora: avisa, porque os totais do Painel continuam somando */
+  function sobra(a){
+    if(!a.v) return "";
+    var am = window.__AV_AMOSTRA__ || {}, bt = window.__AV_BENF__ || {}, l = [];
+    if(!a.tn && num(am.vt_med) > 0) l.push("valor de terra nua");
+    if(!a.b && num(bt.tot12) + num(bt.tot13) > 0) l.push("valor de benfeitorias");
+    return l.length ? "Este cadastro tem " + l.join(" e ") + " calculado, que fica fora do memorial mas continua no total do Painel Geral. Confira a escolha." : "";
+  }
+
+  var ultimo = null;
+  function desenhar(){
+    var box = G("av_abr_box"), sel = G("av_abrangencia"), P = G("panel-avaliacao-ftn"); if(!box || !sel || !P) return;
+    var a = ler(), s = sobra(a), k = a.v + "|" + s + "|" + sel.disabled; if(k === ultimo) return; ultimo = k;
+    P.setAttribute("data-abr", a.v);
+    box.classList.toggle("falta", !a.v);
+    Array.prototype.forEach.call(box.querySelectorAll("[data-abr-op]"), function(b, i){
+      var on = b.getAttribute("data-abr-op") === a.v;
+      b.setAttribute("aria-checked", String(on)); b.tabIndex = on || (!a.v && i === 0) ? 0 : -1; b.disabled = sel.disabled;
+    });
+    var av = G("av_abr_aviso"); av.hidden = !!a.v && !s; av.textContent = s || (a.v ? "" : "Escolha o que será avaliado neste cadastro. Enquanto não escolher, o memorial sai completo, como antes.");
+  }
+  function escolher(v){
+    var sel = G("av_abrangencia"); if(!sel || sel.disabled || sel.value === v) return;
+    sel.value = v;
+    sel.dispatchEvent(new Event("input", { bubbles:true })); sel.dispatchEvent(new Event("change", { bubbles:true }));
+    desenhar();
+  }
+  function iniciar(){
+    var h = G("av_abr_ops"); if(!h) return;
+    h.innerHTML = OPC.map(function(o){ return '<button type="button" role="radio" aria-checked="false" data-abr-op="' + o.v + '"><b>' + o.t + '</b><small>' + o.d + '</small></button>'; }).join("");
+    h.addEventListener("click", function(ev){ var b = ev.target.closest("[data-abr-op]"); if(b) escolher(b.getAttribute("data-abr-op")); });
+    h.addEventListener("keydown", function(ev){
+      var d = /^Arrow(Right|Down)$/.test(ev.key) ? 1 : /^Arrow(Left|Up)$/.test(ev.key) ? -1 : 0, b = ev.target.closest("[data-abr-op]"); if(!d || !b) return;
+      var l = Array.prototype.slice.call(h.querySelectorAll("[data-abr-op]")), n = l[(l.indexOf(b) + d + l.length) % l.length];
+      ev.preventDefault(); escolher(n.getAttribute("data-abr-op")); n.focus();
+    });
+    G("av_abrangencia").addEventListener("change", desenhar);
+    desenhar();
+    setInterval(function(){ var P = G("panel-avaliacao-ftn"); if(P && P.classList.contains("ativa")) desenhar(); }, 1000);   // abrir outro cadastro repõe o select
+  }
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else iniciar();
+})();
+</script><style>/* DESP 1 › DRL — recebimento (15/12/2026); js/225 */
+#panel-desp1-drl #drl_campos{display:flex; flex-direction:column; gap:14px;}
+#panel-desp1-drl #drl_campos[inert]{opacity:.55;}
+#drl_rec{background:#fff; border:1px solid #cdd8e4; border-radius:12px; padding:14px 16px 16px;}
+#drl_rec.ok{background:#f1faf4; border-color:#1f8a4c;}
+#drl_rec h2{margin:0 0 6px; padding:0; border:0; background:none; font-size:15px; font-weight:700; color:#0f2236;}
+#drl_rec.ok h2{color:#176b3a;}
+#drl_rec p{margin:0 0 8px; font-size:13px; line-height:1.45; color:#3d5062; overflow-wrap:anywhere;}
+.drl-rec-acts{display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:10px;}
+#panel-desp1-drl .drl-rec-arq{cursor:pointer; text-transform:none; letter-spacing:normal; margin:0;}
+.drl-rec-arq input{position:absolute; width:1px; height:1px; opacity:0;}
+.drl-rec-arq span{display:inline-block; padding:10px 18px; font-size:14px; font-weight:700; color:#175a9f; background:#eaf3fc; border:1px solid #1F6FC0; border-radius:9px;}
+.drl-rec-arq:hover span{background:#d8ebfb;}
+.drl-rec-arq input:focus-visible + span{outline:2px solid #1F6FC0; outline-offset:2px;}
+.drl-rec-arq input:disabled + span{opacity:.6; cursor:not-allowed;}
+#drl_rec .drl-rec-erro{margin:10px 0 0; color:#AE3F38;}
+#drl_rec .drl-rec-salvar{margin:10px 0 0; color:#7a4a00;}
+</style><script>/* DESP 1 › DRL — recebimento (15/12/2026, Fernando): confirmar a DRL gerada pelo sistema OU anexar a assinada. Daí em diante a DRL fica
+   travada como recebida: o formulário não edita e todo lugar que pede a DRL (Baixar material técnico, pré-visualização, PRODUTO) usa
+   exatamente este arquivo, e não uma nova geração.
+   Guarda em pacote.drlRecebida = [{ nome, src:"data:image/pdf;base64,…", origem:"sistema"|"assinada", em, por }] (0 ou 1 item), no mesmo
+   formato dos outros PDFs do cadastro (js/199): o servidor troca o src por arquivo em DESP 1/IMAGENS. */
+(function(){
+  "use strict";
+  var LIMITE = 30 * 1048576, atual = null, ocupado = false, erro = "", avisarSalvar = false;
+  function G(id){ return document.getElementById(id); }
+  function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]; }); }
+  function sujo(){ try{ if(window.CAD_marcarSujo) window.CAD_marcarSujo(); }catch(e){} }
+  function quem(){ try{ var u = window.SESSAO && window.SESSAO.usuario && window.SESSAO.usuario(); return u ? String(u.nome || u.usuario || u.login || (typeof u === "string" ? u : "")) : ""; }catch(e){ return ""; } }
+  function dataHora(iso){ var d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("pt-BR") + " às " + d.toLocaleTimeString("pt-BR", { hour:"2-digit", minute:"2-digit" }); }
+  function bytes(){ var s = String(atual.src), b = atob(s.slice(s.indexOf(",") + 1)), u = new Uint8Array(b.length); for(var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+  function paraSrc(u){ var s = "", P = 0x8000; for(var i = 0; i < u.length; i += P) s += String.fromCharCode.apply(null, u.subarray(i, i + P)); return "data:image/pdf;base64," + btoa(s); }
+  function setorTravado(){ var e = G("drl_modelo"); return !!(e && e.disabled); }   // trava por setor (js/201): outra pessoa está editando
+
+  window.DRL_recebida = function(){ return atual ? { nome:atual.nome, origem:atual.origem, em:atual.em, por:atual.por } : null; };
+  window.DRL_recebidaPdf = function(){ return atual ? { blob:new Blob([bytes()], { type:"application/pdf" }), nome:atual.nome } : null; };
+  window.DRL_getRecebida = function(){ return atual ? [atual] : []; };
+  window.DRL_setRecebida = function(l){ var x = Array.isArray(l) ? l[0] : null; atual = x && x.src ? x : null; erro = ""; avisarSalvar = false; render(); };
+
+  function receber(u, nome, origem){
+    atual = { nome:nome, src:paraSrc(u), origem:origem, em:new Date().toISOString(), por:quem() };
+    avisarSalvar = true; sujo();
+  }
+  // foto/digitalização em imagem vira uma página A4
+  async function imagemEmPdf(u, png){
+    var d = await PDFLib.PDFDocument.create(), im = png ? await d.embedPng(u) : await d.embedJpg(u), p = d.addPage([595.28, 841.89]);
+    var k = Math.min(555 / im.width, 802 / im.height), w = im.width * k, h = im.height * k;
+    p.drawImage(im, { x:(595.28 - w) / 2, y:(841.89 - h) / 2, width:w, height:h });
+    return d.save();
+  }
+  async function tarefa(f){
+    if(ocupado) return; if(setorTravado()){ erro = "Outra pessoa está editando esta parte do cadastro."; render(); return; }
+    ocupado = true; erro = ""; render();
+    try{ await f(); }catch(e){ console.error("DRL recebida:", e); erro = String(e && e.message || e); }
+    ocupado = false; render();
+  }
+  function confirmar(){
+    if(!confirm("Confirmar a DRL gerada pelo sistema?\n\nEla fica guardada como está agora e o formulário é travado. Para mudar depois, será preciso reabrir.")) return;
+    tarefa(async function(){
+      var r = await window.DRL_gerarPDF({ retornar:true, novo:true });
+      if(!r || !r.blob) throw new Error("A DRL não foi gerada. Confira os dados do formulário.");
+      receber(new Uint8Array(await r.blob.arrayBuffer()), r.nome, "sistema");
+    });
+  }
+  function anexar(f){
+    if(!f) return;
+    tarefa(async function(){
+      if(f.size > LIMITE) throw new Error("O arquivo tem mais de 30 MB.");
+      var u = new Uint8Array(await f.arrayBuffer()), pdf = u[0] === 0x25 && u[1] === 0x50, png = u[0] === 0x89 && u[1] === 0x50, jpg = u[0] === 0xFF && u[1] === 0xD8;
+      if(png || jpg) u = await imagemEmPdf(u, png);
+      else if(!pdf) throw new Error("Use um arquivo PDF, JPG ou PNG.");
+      else { try{ await PDFLib.PDFDocument.load(u); }catch(e){ throw new Error("Não consegui abrir este PDF. Ele pode estar danificado ou protegido por senha."); } }
+      receber(u, f.name.replace(/\.[A-Za-z0-9]{1,5}$/, "") + ".pdf", "assinada");
+      try{ await window.DRL_gerarPDF({ retornar:true }); }catch(e){ console.warn("DRL › PRODUTO:", e); }   // passa pelo js/140: a cópia em PRODUTO/3. DRL vira a assinada
+    });
+  }
+  function reabrir(){
+    if(setorTravado()) return;
+    if(!confirm("Reabrir a DRL?\n\nO arquivo recebido \"" + atual.nome + "\" sai do cadastro e a DRL deixa de ir no material técnico até ser confirmada de novo.")) return;
+    atual = null; avisarSalvar = true; sujo(); render();
+  }
+  function abrir(){ var u = URL.createObjectURL(window.DRL_recebidaPdf().blob); window.open(u, "_blank"); setTimeout(function(){ URL.revokeObjectURL(u); }, 120000); }
+
+  function render(){
+    var box = G("drl_rec"), campos = G("drl_campos"); if(!box) return;
+    if(campos){ if(atual) campos.setAttribute("inert", ""); else campos.removeAttribute("inert"); }
+    box.classList.toggle("ok", !!atual);
+    var h;
+    if(atual) h = '<h2>DRL recebida</h2><p><b>' + esc(atual.nome) + '</b><br>' + (atual.origem === "assinada" ? "Assinada, anexada" : "Gerada pelo sistema e confirmada") + ' em ' + esc(dataHora(atual.em)) + (atual.por ? " por " + esc(atual.por) : "") + '.</p>'
+      + '<p>O formulário está travado e este arquivo vai no material técnico.</p>'
+      + '<div class="drl-rec-acts"><button type="button" class="drl-btn" data-drl="abrir">Abrir a DRL recebida</button><button type="button" class="drl-mini" data-drl="reabrir">Reabrir a DRL</button></div>';
+    else h = '<h2>Recebimento da DRL</h2><p>Quando a DRL estiver pronta, confirme a do sistema ou anexe a assinada. Ela fica travada e passa a ir no material técnico.</p>'
+      + '<div class="drl-rec-acts"><button type="button" class="drl-btn" data-drl="confirmar"' + (ocupado ? " disabled" : "") + '>' + (ocupado ? "Aguarde…" : "Confirmar a DRL do sistema") + '</button>'
+      + '<label class="drl-rec-arq"><input type="file" id="drl_rec_arq" accept=".pdf,application/pdf,image/jpeg,image/png"' + (ocupado ? " disabled" : "") + '><span>Anexar DRL assinada</span></label></div>';
+    if(erro) h += '<p class="drl-rec-erro" role="alert">' + esc(erro) + '</p>';
+    else if(avisarSalvar) h += '<p class="drl-rec-salvar" role="status">Salve o cadastro para gravar esta mudança.</p>';
+    box.innerHTML = h;
+  }
+  function iniciar(){
+    var box = G("drl_rec"); if(!box) return;
+    box.addEventListener("click", function(ev){ var b = ev.target.closest("[data-drl]"); if(!b) return; ({ abrir:abrir, reabrir:reabrir, confirmar:confirmar })[b.getAttribute("data-drl")](); });
+    box.addEventListener("change", function(ev){ if(ev.target.id === "drl_rec_arq"){ var f = ev.target.files[0]; ev.target.value = ""; anexar(f); } });
+    render();
+  }
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else iniciar();
 })();
 </script>
 <!--APPVER:FIM-->
