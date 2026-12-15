@@ -66663,6 +66663,9 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
 #relprev_ov iframe{ position:absolute; inset:0; width:100%; height:100%; border:0; }
 #relprev_ov .relprev-msg{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:24px; text-align:center; color:#fff; font:500 14px var(--doc-fonte); }
 #relprev_ov footer{ display:flex; align-items:center; gap:10px; padding:10px 16px; border-top:1px solid #E6EAF0; }
+#relprev_ov #relprev_extra{ display:contents; }
+#relprev_ov #relprev_extra[hidden]{ display:none; }
+@media (max-width:700px){ #relprev_ov .relprev-box footer{ flex-wrap:wrap; } #relprev_ov footer #relprev_nota{ flex:1 1 100%; } }
 #relprev_ov footer small{ flex:1; color:var(--doc-sub); font-size:12px; }
 
 /* ===== Padrões de documento (fase 3, 16/10/2026) — tela #pad_tela, js/179, aberta pelo Painel Geral ===== */
@@ -67375,7 +67378,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   <div class="relprev-box" role="dialog" aria-modal="true" aria-labelledby="relprev_tit">
     <header><h3 id="relprev_tit">Pré-visualização do PDF</h3><button type="button" id="relprev_x" aria-label="Fechar">Fechar</button></header>
     <div class="relprev-corpo"><div class="relprev-msg" id="relprev_msg">Gerando a pré-visualização…</div><iframe id="relprev_if" title="Pré-visualização do PDF" hidden></iframe></div>
-    <footer><small id="relprev_nota">Só para conferir — nada foi salvo nem enviado ao servidor.</small><button type="button" class="pri" id="relprev_salvar">Gerar e salvar o PDF</button></footer>
+    <footer><small id="relprev_nota">Só para conferir — nada foi salvo nem enviado ao servidor.</small><span id="relprev_extra" hidden></span><button type="button" class="pri" id="relprev_salvar">Gerar e salvar o PDF</button></footer>
   </div>
 </div>
 <script id="lote6-rel-js">
@@ -67411,7 +67414,8 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     { painel:"panel-desp1-vist", grupo:D1 + " · Assistência Social", docs:[
       { id:"ficha", nome:"Ficha de Vistoria e Cadastro Socioeconômico (Anexo B)", soPrevia:true, formatos:{ pdf:{ fn:"FB_gerarPDF", previa:"retornar" }, word:{ fn:"WORD_anexoB" } } } ] },
     { painel:"panel-desp1-drl", grupo:D1 + " · Assistência Social", docs:[
-      { id:"drl", nome:"DRL — Declaração de Respeito de Limites", formatos:{ pdf:{ fn:"DRL_gerarPDF", previa:"retornar" }, word:{ fn:"DRL_gerarWord" } } } ] },
+      { id:"drl", nome:"DRL — Declaração de Respeito de Limites", formatos:{ pdf:{ fn:"DRL_gerarPDF", previa:"retornar" }, word:{ fn:"DRL_gerarWord" } },
+        naPrevia:function(host, nota, refazer){ if(window.DRL_acoesPrevia) window.DRL_acoesPrevia(host, nota, refazer); } } ] },   // 15/12/2026: confirmar/anexar a assinada na própria janela
     { painel:"panel-desp1-rel", grupo:D1 + " · Assistência Social", docs:[
       { id:"rel", nome:"Relatório Técnico de Caracterização Socioeconômica", soPrevia:true, formatos:{ pdf:{ fn:"REL_gerarPDF", previa:"retornar" }, word:{ fn:"REL_gerarWord" } } } ] },
     { painel:"panel-desp1-planta", grupo:D1 + " · Técnica", titulo:"Planta e Memorial Descritivo", docs:[
@@ -67658,6 +67662,13 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     prev.gen++;
     try{ if(prev.voltar && prev.voltar.focus) prev.voltar.focus(); }catch(e){}
   }
+  // ações próprias do documento no rodapé da janela (doc.naPrevia); sem elas, o rodapé de sempre
+  var NOTA_PREVIA = "Só para conferir — nada foi salvo nem enviado ao servidor.";
+  function rodapePrevia(doc, refazer){
+    var ex = $("relprev_extra"), nt = $("relprev_nota"); if(nt) nt.textContent = NOTA_PREVIA; if(!ex) return;
+    ex.innerHTML = ""; ex.hidden = !(doc && doc.naPrevia);
+    if(doc && doc.naPrevia) doc.naPrevia(ex, nt, refazer);
+  }
   async function previa(doc, partes, origem){
     var ov = $("relprev_ov"); if(!ov) return;
     if(ov.parentNode !== document.body) document.body.appendChild(ov);
@@ -67666,6 +67677,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     prev.salvar = (doc.soPrevia || doc.semBaixar) ? null : function(){ return baixar(doc, "pdf", partes); };
     var bs = $("relprev_salvar"); if(bs) bs.hidden = !!(doc.soPrevia || doc.semBaixar);   // sem "Gerar e salvar" nos documentos só de pré-visualização
     $("relprev_tit").textContent = "Pré-visualização — " + nomeDoc(doc);
+    rodapePrevia(doc, function(){ if(prev.url){ URL.revokeObjectURL(prev.url); prev.url = null; } return previa(doc, partes, prev.voltar); });
     var msg = $("relprev_msg"), fr = $("relprev_if");
     msg.textContent = "Gerando a pré-visualização…"; msg.hidden = false; fr.hidden = true; ov.hidden = false; $("relprev_x").focus();
     var r = null;
@@ -67681,7 +67693,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
      Abre já com "Gerando…"; o chamador entrega o PDF com .mostrar(blob) ou o erro com .falhar(texto). Fica por cima de outros modais. */
   window.DOCS_previaJanela = function(titulo, origem, salvar, nota){
     var ov = $("relprev_ov"); if(!ov) return null;
-    var nt = $("relprev_nota"); if(nt) nt.textContent = nota || "Só para conferir — nada foi salvo nem enviado ao servidor.";   // 03/12/2026: a entrega (js/173) diz o que é
+    rodapePrevia(null); var nt = $("relprev_nota"); if(nt && nota) nt.textContent = nota;   // 03/12/2026: a entrega (js/173) diz o que é
     if(ov.parentNode !== document.body) document.body.appendChild(ov);
     var meu = ++prev.gen, msg = $("relprev_msg"), fr = $("relprev_if");
     prev.voltar = origem || document.activeElement; prev.salvar = salvar || null;
@@ -83009,7 +83021,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.15-6';
+window.APP_VERSAO = '2026.12.15-7';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.15-4';
@@ -85944,11 +85956,11 @@ body.mf-aberta{overflow:hidden}
     if(ocupado) return; if(setorTravado()){ erro = "Outra pessoa está editando esta parte do cadastro."; render(); return; }
     ocupado = true; erro = ""; render();
     try{ await f(); }catch(e){ console.error("DRL recebida:", e); erro = String(e && e.message || e); }
-    ocupado = false; render();
+    ocupado = false; render(); return !erro;
   }
   function confirmar(){
     if(!confirm("Confirmar a DRL gerada pelo sistema?\n\nEla fica guardada como está agora e o formulário é travado. Para mudar depois, será preciso reabrir.")) return;
-    tarefa(async function(){
+    return tarefa(async function(){
       var r = await window.DRL_gerarPDF({ retornar:true, novo:true });
       if(!r || !r.blob) throw new Error("A DRL não foi gerada. Confira os dados do formulário.");
       receber(new Uint8Array(await r.blob.arrayBuffer()), r.nome, "sistema");
@@ -85956,7 +85968,7 @@ body.mf-aberta{overflow:hidden}
   }
   function anexar(f){
     if(!f) return;
-    tarefa(async function(){
+    return tarefa(async function(){
       if(f.size > LIMITE) throw new Error("O arquivo tem mais de 30 MB.");
       var u = new Uint8Array(await f.arrayBuffer()), pdf = u[0] === 0x25 && u[1] === 0x50, png = u[0] === 0x89 && u[1] === 0x50, jpg = u[0] === 0xFF && u[1] === 0xD8;
       if(png || jpg) u = await imagemEmPdf(u, png);
@@ -85966,6 +85978,30 @@ body.mf-aberta{overflow:hidden}
       try{ await window.DRL_gerarPDF({ retornar:true }); }catch(e){ console.warn("DRL › PRODUTO:", e); }   // passa pelo js/140: a cópia em PRODUTO/3. DRL vira a assinada
     });
   }
+  // rodapé da pré-visualização (js/166, naPrevia): as mesmas duas opções do quadro "Recebimento da DRL", sem sair da janela
+  window.DRL_acoesPrevia = function(host, nota, refazer){
+    if(atual){
+      host.hidden = true;
+      if(nota) nota.textContent = "DRL recebida (" + (atual.origem === "assinada" ? "assinada" : "confirmada") + "): é este arquivo que vai no material técnico." + (avisarSalvar ? " Salve o cadastro para gravar." : "");
+      return;
+    }
+    host.innerHTML = '<input type="file" accept=".pdf,application/pdf,image/jpeg,image/png" hidden>'
+      + '<button type="button" data-p="anexar">Anexar DRL assinada</button><button type="button" data-p="confirmar">Confirmar esta DRL</button>';
+    var inp = host.querySelector("input"), bts = host.querySelectorAll("button");
+    function rodar(f){
+      var p = f(); if(!p) return;
+      Array.prototype.forEach.call(bts, function(b){ b.disabled = true; }); if(nota) nota.textContent = "Aguarde…";
+      p.then(function(ok){
+        if(!host.contains(inp)) return;                                    // a janela já mostra outro documento
+        if(ok){ if(!document.getElementById("relprev_ov").hidden) refazer(); return; }
+        Array.prototype.forEach.call(bts, function(b){ b.disabled = false; });
+        if(nota) nota.textContent = erro || "Não foi possível receber a DRL.";
+      });
+    }
+    bts[0].onclick = function(){ inp.click(); };
+    bts[1].onclick = function(){ rodar(confirmar); };
+    inp.onchange = function(){ var f = inp.files[0]; inp.value = ""; if(f) rodar(function(){ return anexar(f); }); };
+  };
   function reabrir(){
     if(setorTravado()) return;
     if(!confirm("Reabrir a DRL?\n\nO arquivo recebido \"" + atual.nome + "\" sai do cadastro e a DRL deixa de ir no material técnico até ser confirmada de novo.")) return;
