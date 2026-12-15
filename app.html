@@ -21350,6 +21350,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     { k:"rot", t:"Roteiro de Acesso",                 capa:"ROTEIRO DE ACESSO" },
     { k:"fot", t:"Relatório Fotográfico",                capa:"RELATÓRIO FOTOGRÁFICO" },   // 17/11/2026 (Fernando): logo depois do Roteiro de Acesso
     { k:"pla", t:"Planta e Memorial Descritivo",      capa:"PLANTA E MEMORIAL DESCRITIVO" },
+    { k:"drl", t:"Declaração de Respeito de Limites (DRL)", cab:"DRL", capa:["DECLARAÇÃO DE RESPEITO", "DE LIMITES (DRL)"] },   // 15/12/2026 (Fernando): na DESP 3, depois da planta; só depois de recebida (js/225)
     { k:"orc", t:"Orçamentos",                        capa:"ORÇAMENTOS" },   // 25/10/2026: sem o nome das tabelas (sai assim na capa do material técnico)
     { k:"met", t:"Metodologia",                       capa:"METODOLOGIA" },
     { k:"est", t:"Relatório Estatístico",             capa:"RELATÓRIO ESTATÍSTICO" },
@@ -21365,7 +21366,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
   }
   function anxDisponiveis(){
     const ab = abrang(), c = anxCasos(), kml = ((document.getElementById("rel_kml_dados") || {}).value || "").trim();
-    return { rot:true, pla:!!kml && typeof window.MDP_pdfsTodos === "function", orc:ab.b && benfTabelasRGV().length > 0, memorial:ab.v !== "nada", met:!!(c.tn || c.br || c.bnr), est:!!c.tn, amo:!!c.tn, fot:fotosCampoAnexo().length > 0, art:artDisponivel() };
+    return { rot:true, pla:!!kml && typeof window.MDP_pdfsTodos === "function", orc:ab.b && benfTabelasRGV().length > 0, memorial:ab.v !== "nada", met:!!(c.tn || c.br || c.bnr), est:!!c.tn, amo:!!c.tn, fot:fotosCampoAnexo().length > 0, art:artDisponivel(), drl:!!(window.DRL_recebida && window.DRL_recebida()) };
   }
   function anxPlano(){
     const d = anxDisponiveis(), R = ["I","II","III","IV","V","VI","VII","VIII","IX","X"]; let n = 0; const o = {};
@@ -21385,7 +21386,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     doc.line(cx-90, ctx.H/2+36+(tl.length-1)*19, cx+90, ctx.H/2+36+(tl.length-1)*19);
   }
   // contexto de um anexo: moldura do manual, numeração própria a partir da folha de rosto (como o Roteiro de Acesso)
-  function ctxAnx(doc, procRef, k){ const a = ANX_ORDEM.filter(function(x){ return x.k === k; })[0]; return ctxRel(doc, procRef, "DESP-3 (Anexo — " + (a ? a.t : "") + ")", 0); }
+  function ctxAnx(doc, procRef, k){ const a = ANX_ORDEM.filter(function(x){ return x.k === k; })[0]; return ctxRel(doc, procRef, "DESP-3 (Anexo — " + (a ? a.cab || a.t : "") + ")", 0); }
   async function capaPdf(k, procRef){                                               // PDF de uma página: a capa do anexo k
     const a = ANX_ORDEM.filter(function(x){ return x.k === k; })[0];
     const {jsPDF} = window.jspdf, doc = new jsPDF({unit:"pt",format:"a4",compress:true}), ctx = ctxAnx(doc, procRef, k);
@@ -22372,6 +22373,13 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     try{ const l = document.getElementById("lista-11"); if(l && l.children.length) return true; }catch(e){}
     try{ const p = window.PROF_get && window.PROF_relatorio ? window.PROF_get(window.PROF_relatorio()) : null; return !!(p && p.art && p.art.temPdf); }catch(e){ return false; }
   }
+  // DRL: o arquivo recebido (confirmado ou assinado), nunca uma nova geração
+  async function anexoDrl(out, procRef){
+    const r = window.DRL_recebidaPdf ? window.DRL_recebidaPdf() : null;
+    if(!r) throw new Error("DRL ainda não recebida — confirme ou anexe a assinada em DESP 1 › DRL");
+    await juntar(out, await capaPdf("drl", procRef));
+    await juntar(out, await PDFLib.PDFDocument.load(await r.blob.arrayBuffer(), {ignoreEncryption:true}));
+  }
   async function anexoArt(out, procRef){
     const b = typeof window.DOC_buildBytes === "function" ? await window.DOC_buildBytes(11, false) : null;
     if(!b) throw new Error("ART não encontrada — escolha o responsável técnico ou carregue o PDF em Anexo 11 (ART)");
@@ -22629,7 +22637,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
           try{ const pb = await paginasBenfeitorias(procRef, out.getPageCount() - (opts.capaMemorial !== false ? 1 : 0)); if(pb) await juntar(out, pb); }
           catch(err){ console.error("benfeitorias:", err); alert("O memorial foi gerado, mas as benfeitorias não puderam ser incluídas: " + (err && err.message || err)); }
         }
-        const FN = { rot:anexoRoteiro, pla:anexoPla, orc:anexoOrcamentos, met:anexoMet, est:anexoEst, amo:anexoAmo, fot:anexoFoto, art:anexoArt }, pl = anxPlano();
+        const FN = { rot:anexoRoteiro, pla:anexoPla, drl:anexoDrl, orc:anexoOrcamentos, met:anexoMet, est:anexoEst, amo:anexoAmo, fot:anexoFoto, art:anexoArt }, pl = anxPlano();
         const ordem = anxOrdem();
         for(let i = 0; i < ordem.length; i++){
           const x = ordem[i];
@@ -81675,7 +81683,6 @@ html.apr-ativa #appver-selo{ display:none !important; }
     { k:"fb",  fn:"FB_gerarPDF",  t:"Ficha de Vistoria e Cadastro Socioeconômico (Anexo B)" },
     { k:"rel", fn:"REL_gerarPDF", t:"Relatório Socioeconômico" },
     { k:"par", fn:"PAR_gerarPDF", t:"Relatório Jurídico", op:{ sel:{ semParecer:false, semAnexos:true } } },
-    { k:"drl", fn:"DRL_gerarPDF", t:"Declaração de Respeito de Limites (DRL)" },   // 15/12/2026: só depois de recebida (js/225): vai o arquivo guardado
     { k:"ckd", fn:"PAR_gerarPDF", t:"Checklist Documental (folha de rosto e documentos anexados)", op:{ sel:{ semParecer:true, semAnexos:false } } }
   ];
   // 22/10/2026: o relatório da DESP 2 que sai por padrão é o Modelo 02 (aba própria, js/181); o original fica disponível, desmarcado
@@ -81689,10 +81696,10 @@ html.apr-ativa #appver-selo{ display:none !important; }
     return !!(p && !p[produtoDe(it)]);
   }
   function txtNaoContratado(it){ return "não entregue neste cadastro — " + ({ d1:"DESP 1", d2:"DESP 2", d3:"DESP 3" })[produtoDe(it)] + " desmarcada no Painel Geral (Medição e produtos)"; }
-  function semDocs(it){ if(it.k === "drl") return !(window.DRL_recebida && window.DRL_recebida()); return it.k === "ckd" && typeof window.PAR_totalDocs === "function" && !window.PAR_totalDocs(); }
+  function semDocs(it){ return it.k === "ckd" && typeof window.PAR_totalDocs === "function" && !window.PAR_totalDocs(); }
   function todos(){ return P1.concat([D2M2, MEM], ANX); }
   var MEM = { k:"memorial", get t(){ return window.AVFTN_tituloMemorial ? window.AVFTN_tituloMemorial() : "Memorial de Cálculo"; } };   // 23/10/2026: Terra Nua e/ou Benfeitorias conforme o cadastro
-  var MOTIVO = { pla:"sem KML da área em Técnica › Áreas de Locação", orc:"sem benfeitorias com tabela do RGV", met:"sem valores de terra nua ou benfeitorias", est:"sem amostra de terra nua (SisDEA)", amo:"sem amostra de terra nua (SisDEA)" };
+  var MOTIVO = { drl:"ainda não recebida: confirme ou anexe a assinada em DESP 1 › DRL", pla:"sem KML da área em Técnica › Áreas de Locação", orc:"sem benfeitorias com tabela do RGV", met:"sem valores de terra nua ou benfeitorias", est:"sem amostra de terra nua (SisDEA)", amo:"sem amostra de terra nua (SisDEA)" };
   var ROMANO = ["I","II","III","IV","V","VI","VII","VIII","IX","X"];
   /* 15/12/2026: "Avaliação abrangida" (DESP 3 › Avaliação FTN, js/224) desliga o que não se aplica */
   function abr(){ return typeof window.AVFTN_abrangencia === "function" ? window.AVFTN_abrangencia() : { v:"", rot:"", tn:true, b:true }; }
@@ -81724,13 +81731,13 @@ html.apr-ativa #appver-selo{ display:none !important; }
     $("mtec_ident").innerHTML = "<b>" + esc(ctd) + "</b>" + (dono ? " · " + esc(dono) : "") + (v("fv_processo") ? " · " + esc(v("fv_processo")) : "") + '<span id="ent_pil"></span>';
     pilula();
     var h = '<section class="mtec-parte" data-num="I"><header><span class="rot">Parte I</span><h3>DESP 1</h3><button type="button" class="todos" data-todos="1">Marcar todos</button></header>';
-    P1.forEach(function(it){ h += linha(it, naoContratado(it) ? { off:txtNaoContratado(it) } : (typeof window[it.fn] !== "function" ? { off:"gerador indisponível" } : (semDocs(it) ? { off:it.k === "drl" ? "ainda não recebida: confirme ou anexe a assinada em DESP 1 › DRL" : "nenhum documento anexado ao check list" } : null))); });
+    P1.forEach(function(it){ h += linha(it, naoContratado(it) ? { off:txtNaoContratado(it) } : (typeof window[it.fn] !== "function" ? { off:"gerador indisponível" } : (semDocs(it) ? { off:"nenhum documento anexado ao check list" } : null))); });
     h += '</section><section class="mtec-parte" data-num="II"><header><span class="rot">Parte II</span><h3>DESP 2 e DESP 3</h3><button type="button" class="todos" data-todos="2">Marcar todos</button></header>';
     var ab = abr();
     h += '<p class="mtec-abr' + (ab.v ? "" : " falta") + '">Avaliação abrangida: <b>' + esc(ab.rot || "não escolhida") + '</b> (DESP 3 › Avaliação FTN)</p>';
     h += linha(D2M2, naoContratado(D2M2) ? { off:txtNaoContratado(D2M2) } : (typeof window[D2M2.fn] === "function" ? null : { off:"gerador indisponível" }));
     h += linha(MEM, naoContratado(MEM) ? { off:txtNaoContratado(MEM) } : semMemorial(MEM) ? { off:"não se aplica — " + motivo("memorial") } : null);
-    ANX.forEach(function(a){ h += linha(a, { anx:true, sub:true, off: naoContratado(a) ? txtNaoContratado(a) : (disp[a.k] ? "" : ("não se aplica — " + motivo(a.k))) }); });
+    ANX.forEach(function(a){ h += linha(a, { anx:true, sub:true, off: naoContratado(a) ? txtNaoContratado(a) : (disp[a.k] ? "" : ((a.k === "drl" ? "" : "não se aplica — ") + motivo(a.k))) }); });
     h += '</section>';
     $("mtec_corpo").innerHTML = h;
     atualizar();
@@ -83021,7 +83028,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.15-7';
+window.APP_VERSAO = '2026.12.15-8';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.15-4';
