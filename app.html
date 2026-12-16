@@ -61948,11 +61948,27 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       });
       return words;
     }
+    /* palavra mais larga que a linha (endereço de internet) é partida depois de "/", "-" ou "."; cada pedaço enche a linha,
+       por isso nunca ficam dois na mesma (sairia um espaço no meio) */
+    function partirLongas(words,larg,base){
+      const out=[];
+      words.forEach(function(tk){
+        base(tk.b); if(pdf.getTextWidth(tk.w)<=larg){ out.push(tk); return; }
+        let p=""; const solta=function(){ if(p){ out.push({w:p,b:tk.b}); p=""; } };
+        (tk.w.match(/[^\/\-.]*[\/\-.]+|[^\/\-.]+/g)||[tk.w]).forEach(function(s){
+          if(pdf.getTextWidth(p+s)<=larg){ p+=s; return; }
+          if(pdf.getTextWidth(s)<=larg){ solta(); p=s; return; }
+          s.split("").forEach(function(ch){ if(p && pdf.getTextWidth(p+ch)>larg) solta(); p+=ch; });
+        });
+        solta();
+      });
+      return out;
+    }
     function parRich(text,o){ o=o||{};
       const fs=o.fontSize||DT.corpo.tam, LH=o.lh||DT.corpo.lh, flI=(o.flIndent!==undefined)?o.flIndent:0, li=o.indent||0, justif=(o.justif!==false), cor=o.cor||[0,0,0], it=!!o.italic;
       const x0=mL+li, wFull=cw-li;
       function base(b){ pdf.setFont(FONT, it?(b?"bolditalic":"italic"):(b?"bold":"normal")); pdf.setFontSize(fs); pdf.setTextColor(cor[0],cor[1],cor[2]); }
-      const words=tokenize(text); if(!words.length) return;
+      const words=partirLongas(tokenize(text),wFull-Math.max(0,flI),base); if(!words.length) return;
       const lines=[]; let cur=[],curLen=0,curW=wFull-flI;
       words.forEach(function(tk){ base(tk.b); const ww=pdf.getTextWidth(tk.w); const add=cur.length?(spaceW+ww):ww;
         if(cur.length && curLen+add>curW){ lines.push({w:cur,tw:curW}); cur=[tk]; curLen=ww; curW=wFull; } else { cur.push(tk); curLen+=add; } });
@@ -61980,7 +61996,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     }
     function bulletRich(text){
       const fs=11,LH=5.4; const x0=mL+6;
-      const words=tokenize(text); if(!words.length) return;
+      const words=partirLongas(tokenize(text),cw-6-3,base); if(!words.length) return;
       function base(b){ pdf.setFont(FONT,b?"bold":"normal"); pdf.setFontSize(fs); pdf.setTextColor(0,0,0); }
       const lines=[]; let cur=[],curLen=0; const wLine=cw-6-3;
       words.forEach(function(tk){ base(tk.b); const ww=pdf.getTextWidth(tk.w); const add=cur.length?(spaceW+ww):ww;
@@ -61997,7 +62013,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
        direita numa pequena coluna, texto com recuo suspenso, igual ao modelo Word. */
     function romanItem(numeral,text){
       const fs=11,LH=5.4; const xNum=mL+9, xText=mL+13;
-      const words=tokenize(text); if(!words.length) return;
+      const words=partirLongas(tokenize(text),cw-13,base); if(!words.length) return;
       function base(b){ pdf.setFont(FONT,b?"bold":"normal"); pdf.setFontSize(fs); pdf.setTextColor(0,0,0); }
       const lines=[]; let cur=[],curLen=0; const wLine=cw-13;
       words.forEach(function(tk){ base(tk.b); const ww=pdf.getTextWidth(tk.w); const add=cur.length?(spaceW+ww):ww;
@@ -62013,7 +62029,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     /* bullet em seta (➢): desenhamos um pequeno triângulo (a fonte não tem o glifo). */
     function arrowRich(text){
       const fs=11,LH=5.4; const x0=mL+7;
-      const words=tokenize(text); if(!words.length) return;
+      const words=partirLongas(tokenize(text),cw-7-3,base); if(!words.length) return;
       function base(b){ pdf.setFont(FONT,b?"bold":"normal"); pdf.setFontSize(fs); pdf.setTextColor(0,0,0); }
       const lines=[]; let cur=[],curLen=0; const wLine=cw-7-3;
       words.forEach(function(tk){ base(tk.b); const ww=pdf.getTextWidth(tk.w); const add=cur.length?(spaceW+ww):ww;
@@ -62032,7 +62048,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     function citLetter(letra,text){
       const fs=10.5,LH=5.2; const li=14, xNum=mL+li, xText=mL+li+6;
       function base(b){ pdf.setFont(FONT, b?"bolditalic":"italic"); pdf.setFontSize(fs); pdf.setTextColor(40,40,40); }
-      const words=tokenize(text); if(!words.length) return;
+      const words=partirLongas(tokenize(text),cw-li-6,base); if(!words.length) return;
       const lines=[]; let cur=[],curLen=0; const wLine=cw-li-6;
       words.forEach(function(tk){ base(tk.b); const ww=pdf.getTextWidth(tk.w); const add=cur.length?(spaceW+ww):ww;
         if(cur.length && curLen+add>wLine){ lines.push(cur); cur=[tk]; curLen=ww; } else { cur.push(tk); curLen+=add; } });
@@ -63519,7 +63535,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
 
   /* ---- estatísticas do sumário ---- */
   function estat(c){
-    var nq = 0; try{ if(c.id === "panel-desp2-modelo02" && window.D2M2Q) nq = window.D2M2Q.pendencias().length; }catch(e){}   // lembrete do RCQ (js/227)
+    var nq = 0, tv = []; try{ if(c.id === "panel-desp2-modelo02" && window.D2M2Q){ nq = window.D2M2Q.pendencias().length; tv = window.D2M2_textosVazios(); } }catch(e){}   // lembrete do RCQ (js/227)
     var w = document.querySelector("#" + c.doc + " .dd-navwrap"); if(!w) return;
     var box = w.querySelector(".ddx-stat");
     if(!box){ box = document.createElement("div"); box.className = "ddx-stat"; var leg = w.querySelector(".dd-legenda"); w.insertBefore(box, leg ? leg.nextSibling : null); }
@@ -63529,7 +63545,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     var man = main.querySelectorAll(".dd-top.is-manual").length, aut = main.querySelectorAll(".dd-top.is-auto").length;
     var np = (ST[c.id].pend || []).length;
     box.innerHTML = '<div class="ddx-pg"><big>≈ ' + String(pag).replace(".", ",") + '</big> páginas</div><div><b>' + pal.toLocaleString("pt-BR") + '</b> palavras</div>' +
-      '<div><b>' + man + '</b> de ' + aut + ' automáticos editados à mão</div><div>' + (np ? '<b style="color:#a86412">' + np + ' pendência(s)</b>' : (nq ? "" : '<b style="color:#0f6a2b">sem pendências</b>')) + (nq ? (np ? "<br>" : "") + '<b style="color:#a86412">' + nq + ' por responder no lembrete do RCQ</b>' : "") + '</div>';
+      '<div><b>' + man + '</b> de ' + aut + ' automáticos editados à mão</div><div>' + (np ? '<b style="color:#a86412">' + np + ' pendência(s)</b>' : (nq || tv.length ? "" : '<b style="color:#0f6a2b">sem pendências</b>')) + (nq ? (np ? "<br>" : "") + '<b style="color:#a86412">' + nq + ' por responder no lembrete do RCQ</b>' : "") + (tv.length ? (np || nq ? "<br>" : "") + '<b style="color:#a86412">sem texto: ' + tv.join(", ") + '</b>' : "") + '</div>';
   }
 
   /* ---- voltar ao automático com "desfazer" ---- */
@@ -69574,6 +69590,13 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   function artBanco(){ var p = window.PROF_get && window.PROF_relatorio ? window.PROF_get(window.PROF_relatorio()) : null; return p && p.art && p.art.temPdf ? p : null; }
 
   /* ---------- lista de tópicos para o motor do PDF (D2_gerarPDF({modelo2:true})) ---------- */
+  /* 16/12/2026 (Fernando): campo vazio não imprime "[preencher na aba da DESP 2]": a linha não sai, e quem avisa é a tela
+     (sumário, js/137, e a mensagem ao gerar o PDF). */
+  function rotulado(rot, id){ return v(id).trim() ? rot + ": " + v(id) : ""; }
+  window.D2M2_textosVazios = function(){
+    return [["d2m2_fund", "situação fundiária", "m2_carac"], ["d2m2_expl", "exploração agrícola", "m2_carac"], ["d2m2_rot", "roteiro de acesso", "m2_carac"], ["d2m2_estudo", "análise do imóvel (Estudo)", "m2_estudo"]]
+      .filter(function(c){ return !v(c[0]).trim() && !ocultoEf(c[2]); }).map(function(c){ return c[1]; });
+  };
   window.D2M2_topicos = function(){
     incluirAnalise();
     renumerar();
@@ -69589,9 +69612,9 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     L.push(X({ id:"m2_pl", semTitulo:true, txt:txtDe("m2_pl"), figs:PLS.slice() }));
     L.push(X({ id:"m2_padrao", semTitulo:true, txt:txtDe("m2_padrao"), figs:["m2_1"] }));
     L.push(X({ id:"m2_carac", semTitulo:true, txt:[
-      "Situação fundiária da gleba desapropriada: " + (v("d2m2_fund") || "[preencher na aba da DESP 2]"),
-      "Tipo de exploração agrícola e maquinário utilizados: " + (v("d2m2_expl") || "[preencher na aba da DESP 2]"),
-      "Roteiro de acesso: " + (v("d2m2_rot") || "[preencher na aba da DESP 2]"),
+      rotulado("Situação fundiária da gleba desapropriada", "d2m2_fund"),
+      rotulado("Tipo de exploração agrícola e maquinário utilizados", "d2m2_expl"),
+      rotulado("Roteiro de acesso", "d2m2_rot"),
       v("d2m2_hidro")
     ].filter(Boolean).join("\n"), figs:["m2_2"] }));
     L.push(X({ id:"m2_carac2", semTitulo:true, txt:txtDe("m2_carac2"), figs:["m2_3"] }));
@@ -69603,8 +69626,8 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     L.push(X({ id:"m2_estudo", level:1, num:"5.", head:"ESTUDO DAS NECESSIDADES", txt:[
       "A implantação da infraestrutura ferroviária sobre propriedades rurais ou urbanas pode ocasionar impactos significativos, tais como o seccionamento e o isolamento de áreas, dificuldades de acesso, restrições à circulação e exposição à entrada de terceiros. Nesse contexto, torna-se necessário identificar e avaliar os efeitos decorrentes da intervenção sobre cada imóvel, bem como analisar alternativas que possibilitem mitigar os impactos identificados.",
       "Considerando os aspectos anteriormente expostos, apresenta-se, a seguir, a caracterização das particularidades do imóvel afetado, com ênfase nas interferências decorrentes da implantação ferroviária e em suas respectivas implicações territoriais e funcionais.",
-      v("d2m2_estudo") || "[preencher na aba da DESP 2]"
-    ].join("\n") }));
+      v("d2m2_estudo")
+    ].filter(Boolean).join("\n") }));
     var tc = P("conclus_o", "6.", "m2_concl"); tc.head = "CONCLUSÃO";
     L.push(tc);
     L.push(X({ id:"m2_anexos", level:1, num:"7.", head:"ANEXOS", txt:"Segue, como anexo ao presente relatório, o relatório fotográfico (Anexo 1)." }));
@@ -70464,7 +70487,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     try{ padroesCtd(); }catch(e){ console.warn("textos por lote:", e); }   // 14/12/2026: PDF pedido sem abrir a aba também sai com os textos por lote
     st("Montando o PDF…");
     try{ return await window.D2_gerarPDF(Object.assign({}, opts, { modelo2:true })); }
-    finally { var pq = window.D2M2Q ? window.D2M2Q.pendencias().length : 0; st(pq && !opts.retornar ? "PDF gerado. Lembrete do RCQ: " + pq + (pq > 1 ? " itens" : " item") + " por responder (Uso do imóvel, Benfeitorias, Travessias)." : ""); }
+    finally { var pq = window.D2M2Q ? window.D2M2Q.pendencias().length : 0, tv = window.D2M2_textosVazios(), av = tv.length ? " Sem texto (não saiu no PDF): " + tv.join(", ") + "." : ""; st((pq || av) && !opts.retornar ? "PDF gerado." + av + (!pq ? "" : " Lembrete do RCQ: " + pq + (pq > 1 ? " itens" : " item") + " por responder (Uso do imóvel, Benfeitorias, Travessias).") : ""); }
   }
 
   /* ---------- modal de imagem (mapas e fotos): tela cheia, definição total, zoom e arraste ---------- */
@@ -83314,7 +83337,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.16-2';
+window.APP_VERSAO = '2026.12.16-3';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.15-11';
