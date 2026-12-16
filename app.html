@@ -5690,7 +5690,7 @@ body.ativ-pesquisa{ overflow:hidden; }
       <button type="button" class="pg-btn" id="pgxBtnFiltros" onclick="PGX_toggleFiltros()"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Filtros<span class="pgx-badge" id="pgxFiltN" hidden></span></button>
       <button type="button" class="pg-btn" id="pgxBtnValores" onclick="PGX_toggleValores()" title="Mostrar só as áreas e valores (R$) do cálculo da terra nua — em negrito, o que entrou no cálculo de cada cadastro"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v18M16.5 7.5H10a2.75 2.75 0 0 0 0 5.5h4a2.75 2.75 0 0 1 0 5.5H7"/></svg>Valores</button>
       <button type="button" class="pg-btn" id="pgBtnPrevia" onclick="RGER_previa(this)" title="Ver o relatório gerencial na tela, folha por folha, sem baixar nem imprimir"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Pré-visualizar</button>
-      <button type="button" class="pg-btn" onclick="PGX_menuExportar(this)" aria-haspopup="menu" aria-expanded="false" title="Baixar a visão atual: planilha (CSV) ou relatório gerencial (PDF)"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg>Exportar</button>
+      <button type="button" class="pg-btn" onclick="PGX_menuExportar(this)" aria-haspopup="menu" aria-expanded="false" title="Baixar a visão atual: planilha (CSV), perímetros (GeoPackage) ou relatório gerencial (PDF)"><svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg>Exportar</button>
       <span class="pg-status" id="pgStatus"></span>
     </div>
 
@@ -36983,6 +36983,7 @@ function AV_gerarDescSituacao(){
     _REMHA = { t:t, v:Math.round(s*1e4)/1e4 }; return _REMHA.v;
   };
   window.MDP_geo = function(){ return G; };
+  window.MDP_utm = utm;   // js/228 (GeoPackage do Painel Geral) mede as áreas com a mesma conta da planta
   window.MDP_analisar = function(){ return analisar(); };
 
   /* ---------------- dados que vêm do cadastro ---------------- */
@@ -74406,7 +74407,9 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
    - Os estilos (QML) foram gerados pelo próprio QGIS 3.44 e aparados (só simbologia e rótulos), tudo por atributo
      ("data-defined"): um estilo por tipo de geometria serve a qualquer camada.
    Uso: GPKG_escrever({ srs:{ id, nome, wkt }, camadas:[{ tabela, titulo, tipo:"linhas|areas|pontos|textos", feicoes:[{ g, a }] }] })
-        → Promise<Uint8Array>. g: linhas [[x,y],…]; areas [[x,y],…] (anel externo); pontos/textos [x,y]. */
+        → Promise<Uint8Array>. g: linhas [[x,y],…]; areas [[x,y],…] (anel externo); pontos/textos [x,y].
+   16/12/2026 (js/228, Painel Geral): tipo "poligonos" = multipolígono, g [[anel externo, ilha…], …]; a camada traz os próprios
+   campos [[nome, tipo SQL], …], qml e estilo (nome do estilo no QGIS). */
 (function(){
   var SQL_JS = "https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.13.0/sql-wasm.js";
   var SQL_WASM = "https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.13.0/sql-wasm.wasm";
@@ -74437,7 +74440,23 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   }
 
   /* ---- geometria GeoPackage: cabeçalho "GP" + envelope + WKB (little endian) ---- */
+  function multiBlob(g, srsId){
+    var env = [Infinity, Infinity, -Infinity, -Infinity], tam = 9;
+    var pol = g.map(function(pg){ tam += 9; return pg.map(function(a){
+      var f = a[0], z = a[a.length - 1], r = f[0] !== z[0] || f[1] !== z[1] ? a.concat([f]) : a; tam += 4 + 16*r.length;
+      r.forEach(function(p){ env = [Math.min(env[0], p[0]), Math.min(env[1], p[1]), Math.max(env[2], p[0]), Math.max(env[3], p[1])]; });
+      return r; }); });
+    var dv = new DataView(new ArrayBuffer(40 + tam)), o = 40;
+    function u32(v){ dv.setUint32(o, v, true); o += 4; }
+    function cab(tipo, n){ dv.setUint8(o, 1); o += 1; u32(tipo); u32(n); }
+    dv.setUint8(0, 0x47); dv.setUint8(1, 0x50); dv.setUint8(3, 0x03); dv.setInt32(4, srsId, true);
+    [env[0], env[2], env[1], env[3]].forEach(function(v, i){ dv.setFloat64(8 + 8*i, v, true); });
+    cab(6, pol.length);
+    pol.forEach(function(pg){ cab(3, pg.length); pg.forEach(function(a){ u32(a.length); a.forEach(function(p){ dv.setFloat64(o, p[0], true); dv.setFloat64(o + 8, p[1], true); o += 16; }); }); });
+    return { blob:new Uint8Array(dv.buffer), env:env };
+  }
   function geomBlob(tipo, g, srsId){
+    if(tipo === "poligonos") return multiBlob(g, srsId);
     var pts = tipo === "linhas" || tipo === "areas" ? g : [g];
     var minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
     pts.forEach(function(p){ if(p[0] < minx) minx = p[0]; if(p[0] > maxx) maxx = p[0]; if(p[1] < miny) miny = p[1]; if(p[1] > maxy) maxy = p[1]; });
@@ -74467,7 +74486,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     pontos: [["cor", "TEXT"], ["preench", "TEXT"], ["diam", "REAL"], ["esp", "REAL"]],
     textos: [["texto", "TEXT"], ["tam", "REAL"], ["cor", "TEXT"], ["rot", "REAL"], ["negrito", "INTEGER"], ["alinh", "TEXT"], ["halo", "INTEGER"], ["x", "REAL"], ["y", "REAL"]]
   };
-  var TIPO_GEOM = { linhas:"LINESTRING", areas:"POLYGON", pontos:"POINT", textos:"POINT" };
+  var TIPO_GEOM = { linhas:"LINESTRING", areas:"POLYGON", pontos:"POINT", textos:"POINT", poligonos:"MULTIPOLYGON" };
   function q(n){ return '"' + String(n).replace(/"/g, '""') + '"'; }
 
   window.GPKG_escrever = async function(spec){
@@ -74490,24 +74509,24 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
       var n = 0;
       (spec.camadas || []).forEach(function(c){
         if(!c.feicoes || !c.feicoes.length) return;
-        var campos = CAMPOS[c.tipo], gt = TIPO_GEOM[c.tipo];
-        db.run("CREATE TABLE " + q(c.tabela) + " (fid INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom " + gt + ", camada TEXT" +
+        var campos = c.campos || CAMPOS[c.tipo], gt = TIPO_GEOM[c.tipo];
+        db.run("CREATE TABLE " + q(c.tabela) + " (fid INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom " + gt + (c.campos ? "" : ", camada TEXT") +
                campos.map(function(f){ return ", " + q(f[0]) + " " + f[1]; }).join("") + ")");
-        var st = db.prepare("INSERT INTO " + q(c.tabela) + " (geom, camada" + campos.map(function(f){ return ", " + q(f[0]); }).join("") +
-                            ") VALUES (?, ?" + campos.map(function(){ return ", ?"; }).join("") + ")");
+        var st = db.prepare("INSERT INTO " + q(c.tabela) + " (geom" + (c.campos ? "" : ", camada") + campos.map(function(f){ return ", " + q(f[0]); }).join("") +
+                            ") VALUES (?" + (c.campos ? "" : ", ?") + campos.map(function(){ return ", ?"; }).join("") + ")");
         var env = [Infinity, Infinity, -Infinity, -Infinity];
         try{
           c.feicoes.forEach(function(f){
             var gb = geomBlob(c.tipo, f.g, srs.id), a = f.a || {};
             env[0] = Math.min(env[0], gb.env[0]); env[1] = Math.min(env[1], gb.env[1]); env[2] = Math.max(env[2], gb.env[2]); env[3] = Math.max(env[3], gb.env[3]);
-            st.run([gb.blob, c.camada || null].concat(campos.map(function(fc){ var v = a[fc[0]]; return v == null || (typeof v === "number" && !isFinite(v)) ? null : v; })));
+            st.run([gb.blob].concat(c.campos ? [] : [c.camada || null], campos.map(function(fc){ var v = a[fc[0]]; return v == null || (typeof v === "number" && !isFinite(v)) ? null : v; })));
           });
         } finally { st.free(); }
         db.run("INSERT INTO gpkg_contents (table_name, data_type, identifier, description, min_x, min_y, max_x, max_y, srs_id) VALUES (?, 'features', ?, ?, ?, ?, ?, ?, ?)",
                [c.tabela, c.tabela, c.titulo || "", env[0], env[1], env[2], env[3], srs.id]);
         db.run("INSERT INTO gpkg_geometry_columns (table_name, column_name, geometry_type_name, srs_id, z, m) VALUES (?, 'geom', ?, ?, 0, 0)", [c.tabela, gt, srs.id]);
         db.run('INSERT INTO "layer_styles" ("f_table_catalog", "f_table_schema", "f_table_name", "f_geometry_column", "styleName", "styleQML", "styleSLD", "useAsDefault", "description", "owner", "ui") VALUES (\'\', \'\', ?, \'geom\', ?, ?, \'\', 1, ?, \'\', \'\')',
-               [c.tabela, c.tabela, QML[c.tipo], "Representação da planta de situação (Mesa de Desenho)"]);
+               [c.tabela, c.estilo || c.tabela, c.qml || QML[c.tipo], c.qml ? c.titulo : "Representação da planta de situação (Mesa de Desenho)"]);
         n++;
       });
       if(!n) throw new Error("não há vetores para gravar");
@@ -78956,6 +78975,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
       b.onclick = function(){ fechar(); fn(); }; m.appendChild(b);
     };
     item("Planilha da visão atual (CSV)", "Abre no Excel", window.PGX_exportar);
+    if(window.PGPKG_abrir) item("Perímetros (GeoPackage)", "Escolher cadastros e baixar os perímetros para o QGIS", function(){ window.PGPKG_abrir(btn); });
     item("Pré-visualizar o relatório gerencial", "Ver na tela, folha por folha, sem baixar nem imprimir", function(){ window.RGER_previa(btn); });
     item("Relatório gerencial (PDF)", "Tabela, valores e uma ficha por cadastro, com a avaliação da DESP 3", window.RGER_gerarPDF);
     if(window.APR_iniciar) item("Apresentação em tela cheia", "O relatório gerencial em slides, sobre o Mapa Geral", window.APR_iniciar);
@@ -83378,7 +83398,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.16-5';
+window.APP_VERSAO = '2026.12.16-6';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.15-11';
@@ -86819,6 +86839,346 @@ body.mf-aberta{overflow:hidden}
     texto:function(t){ return texto(t, ler(), fonte()); },
     selo:function(t){ return selo(pendencias(t, ler(), fonte()).length); },
     pendencias:function(){ var q = ler(), f = fonte(); return TOPS.reduce(function(a, t){ return a.concat(pendencias(t, q, f).map(function(p){ return { topico:t, id:p.id, txt:p.rot + ": " + p.falta }; })); }, []); }
+  };
+})();
+</script><style>/* Painel Geral › Exportar › "Perímetros (GeoPackage)" (js/228, 16/12/2026). Mesma família visual da pré-visualização do relatório (css/213).
+   As cores das camadas (.imo/.abr e os traços do croqui) são as do arquivo: mudou aqui, mude também no QML do js/228. */
+.gpx{ --nv:#0d3755; --lin:#dce3ea; --mu:#55616f; position:fixed; inset:0; z-index:8780; display:flex; align-items:center; justify-content:center; padding:18px; box-sizing:border-box; background:rgba(9,27,44,.62);
+  font:13px/1.35 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; color:#0f2236; animation:gpxEntra .2s ease-out; }
+@keyframes gpxEntra{ from{ opacity:0; } }
+.gpx [hidden]{ display:none !important; }
+.gpx-cx{ width:100%; max-width:980px; height:min(720px,100%); display:grid; grid-template:auto minmax(0,1fr) auto / 360px minmax(0,1fr); overflow:hidden; border-radius:14px; background:#fff; box-shadow:0 30px 80px rgba(0,0,0,.38); }
+.gpx header,.gpx footer{ grid-column:1/-1; display:flex; align-items:center; gap:16px; padding:14px 18px; }
+.gpx header{ border-bottom:1px solid var(--lin); } .gpx footer{ border-top:1px solid var(--lin); }
+.gpx header > div,.gpx footer > div{ flex:1; min-width:0; }
+.gpx h2{ margin:0; font:600 18px/1.2 Bahnschrift,"Segoe UI",sans-serif; color:var(--nv); }
+.gpx header p{ margin:3px 0 0; font-size:12.5px; color:var(--mu); }
+.gpx button{ min-height:36px; padding:0 14px; border:1px solid #c3cdd8; border-radius:9px; background:#fff; color:var(--nv); font:600 13px "Segoe UI",sans-serif; cursor:pointer; white-space:nowrap; }
+.gpx button:hover:not(:disabled){ background:#e9eff5; } .gpx button:disabled{ opacity:.42; cursor:default; }
+.gpx button.pri{ background:var(--nv); border-color:var(--nv); color:#fff; } .gpx button.pri:hover:not(:disabled){ background:#15527c; }
+.gpx input[type=checkbox]{ flex:none; width:16px; height:16px; margin:0; accent-color:var(--nv); cursor:inherit; }
+.gpx button:focus-visible,.gpx input:focus-visible{ outline:2px solid #1f6fc0; outline-offset:2px; }
+.gpx aside{ display:flex; flex-direction:column; min-height:0; padding-top:12px; background:#f3f6f9; border-right:1px solid var(--lin); }
+.gpx .gpx-busca{ margin:0 12px 8px; width:auto; height:36px; box-sizing:border-box; padding:0 11px; border:1px solid #c3cdd8; border-radius:9px; background:#fff; color:inherit; font:13px "Segoe UI",sans-serif; }
+.gpx-lista{ flex:1; min-height:0; overflow:auto; padding:0 8px 12px; scrollbar-width:thin; }
+.gpx label{ display:flex; align-items:center; gap:10px; margin:0; cursor:pointer; text-transform:none; letter-spacing:0; }
+.gpx .gpx-gt{ position:sticky; top:0; z-index:1; padding:8px 10px; background:#f3f6f9; color:var(--nv); }
+.gpx-gt b{ flex:1; font:600 14px Bahnschrift,"Segoe UI",sans-serif; } .gpx-gt span{ font-size:12px; color:var(--mu); }
+.gpx .gpx-l{ min-height:44px; box-sizing:border-box; padding:5px 10px; border-radius:8px; color:inherit; font-weight:400; }
+.gpx-l > span,.gpx-cam > span{ flex:1; min-width:0; }
+.gpx-l b{ display:block; font:600 14px/1.25 Bahnschrift,"Segoe UI",sans-serif; }
+.gpx em{ display:block; font-style:normal; font-size:12px; color:var(--mu); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.gpx-l:hover{ background:#e4ebf2; } .gpx-l.vendo{ background:#d9e4ee; }
+.gpx .gpx-l.sem{ cursor:default; background:none; } .gpx-l.sem b{ color:#66727f; }
+.gpx-l i{ display:flex; gap:5px; }
+/* amostra de cada camada, igual ao mapa */
+.gpx u{ flex:none; display:block; box-sizing:border-box; width:16px; height:12px; text-decoration:none; }
+.gpx u.imo{ border:2px dotted #e60000; } .gpx u.abr{ background:#a3f6ff; border:1.5px solid #04243a; box-shadow:inset 0 0 0 1.5px #00e5ff; }
+.gpx u.nao{ border:1px solid #c3cdd8; background:none; box-shadow:none; }
+.gpx-cam u{ width:30px; height:20px; } .gpx-cam u.imo{ border-width:3px; }
+.gpx-nada{ padding:14px 10px; color:var(--mu); }
+.gpx-ver{ display:flex; flex-direction:column; min-width:0; min-height:0; padding:14px 18px; gap:10px; }
+.gpx-quem{ min-height:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.gpx-quem b{ font:600 16px Bahnschrift,"Segoe UI",sans-serif; color:var(--nv); } .gpx-quem span{ margin-left:6px; color:var(--mu); }
+.gpx-tela{ flex:1; min-height:120px; display:flex; align-items:center; justify-content:center; overflow:hidden; border:1px solid var(--lin); border-radius:10px; background:#f7f8f5; }
+.gpx-tela svg{ width:100%; height:100%; transition:opacity .15s; } .gpx-tela.indo svg{ opacity:.35; }
+.gpx-tela p{ margin:0; padding:20px; text-align:center; color:var(--mu); }
+.gpx-tela path{ fill:none; stroke-linejoin:round; stroke-linecap:round; }
+.gpx-tela .gpx-a0{ fill:#00e5ff; fill-opacity:.36; fill-rule:evenodd; stroke:#04243a; stroke-width:4.6; } .gpx-tela .gpx-a1{ stroke:#00e5ff; stroke-width:2.5; }
+.gpx-tela .gpx-i0{ stroke:#fff; stroke-width:5.4; stroke-dasharray:.1 7.6; } .gpx-tela .gpx-i1{ stroke:#e60000; stroke-width:3.6; stroke-dasharray:.1 7.6; }
+.gpx-esc path{ stroke:#2b3a48; stroke-width:1.2; } .gpx-esc text{ font:11px "Segoe UI",sans-serif; fill:#2b3a48; }
+.gpx fieldset{ margin:0; padding:0; border:0; min-width:0; } .gpx legend{ padding:0 0 4px; font-weight:600; color:var(--nv); }
+.gpx .gpx-cam{ padding:7px 0; color:inherit; font-weight:400; } .gpx-cam + .gpx-cam{ border-top:1px solid var(--lin); }
+.gpx-cam b{ font-weight:600; } .gpx-cam em{ font-variant-numeric:tabular-nums; } .gpx-cam em.falta{ color:#8a4b00; }
+.gpx-n{ display:block; color:var(--nv); } .gpx-nota{ display:block; max-height:54px; overflow:auto; font-size:12.5px; color:var(--mu); } .gpx-nota.av{ color:#8a4b00; }
+.gpx.gerando .gpx-lista,.gpx.gerando fieldset{ pointer-events:none; opacity:.6; }
+@media (max-width:760px){ .gpx{ padding:0; } .gpx-cx{ height:100%; border-radius:0; grid-template:auto minmax(0,1fr) auto auto / minmax(0,1fr); } .gpx aside{ border-right:0; } .gpx-tela{ flex:none; height:150px; min-height:0; } }
+@media (prefers-reduced-motion:reduce){ .gpx{ animation:none; } .gpx-tela svg{ transition:none; } }
+</style><script>/* Perímetros em GeoPackage (16/12/2026, Fernando) — Painel Geral › Exportar › "Perímetros (GeoPackage)".
+   Janela para escolher os cadastros (parte da visão atual: filtros e ordem da tela) e as camadas; baixa UM .gpkg com duas camadas:
+     perimetro_imovel              perímetro total do imóvel (Técnica › Área total; campo imv_kml_area_dados)
+     perimetro_abrangido_projeto   área abrangida pelo projeto (KML da Técnica; campo rel_kml_dados)
+   - Uma feição (multipolígono) por cadastro em cada camada, com os mesmos campos nas duas (CAMPOS) e apelidos em português.
+   - A cor é a do relatório gerencial e da Apresentação (js/108 ESTILO_PERIM e ESTILO_DESAP): imóvel = vermelho pontilhado com aro
+     branco; abrangida = ciano preenchido com debrum azul-escuro. O estilo vai dentro do arquivo (layer_styles) e o QGIS o aplica sozinho.
+     Os QML saíram do QGIS 3.44 e foram aparados (simbologia, rótulo e apelidos).
+   - SIRGAS 2000 geográfico (EPSG:4674), e não UTM: o SPS-07 passa do fuso 24 para o 25. As áreas são medidas no plano UTM do fuso de
+     cada cadastro, com o arredondamento da planta (js/110), e o fuso usado fica no campo fuso_utm.
+   O SQLite é o mesmo da Mesa (js/192, GPKG_escrever); os KMLs vêm de /api/kml, como no Mapa Geral. */
+(function(){
+  "use strict";
+  var QML = {"perimetro_imovel":"<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'><qgis labelsEnabled=\"1\" styleCategories=\"Symbology|Labeling|Fields|MapTips\" version=\"3.44.12-Solothurn\"><renderer-v2 symbollevels=\"0\" forceraster=\"0\" referencescale=\"-1\" type=\"singleSymbol\" enableorderby=\"0\"><symbols><symbol name=\"0\" force_rhr=\"0\" alpha=\"1\" is_animated=\"0\" type=\"fill\" clip_to_extent=\"1\" frame_rate=\"10\"><layer enabled=\"1\" pass=\"0\" class=\"SimpleLine\" locked=\"0\"><Option type=\"Map\"><Option name=\"align_dash_pattern\" type=\"QString\" value=\"0\"/><Option name=\"capstyle\" type=\"QString\" value=\"round\"/><Option name=\"customdash\" type=\"QString\" value=\"0.01;2.1\"/><Option name=\"customdash_unit\" type=\"QString\" value=\"MM\"/><Option name=\"dash_pattern_offset\" type=\"QString\" value=\"0\"/><Option name=\"dash_pattern_offset_unit\" type=\"QString\" value=\"MM\"/><Option name=\"draw_inside_polygon\" type=\"QString\" value=\"0\"/><Option name=\"joinstyle\" type=\"QString\" value=\"round\"/><Option name=\"line_color\" type=\"QString\" value=\"255,255,255,255,rgb:1,1,1,1\"/><Option name=\"line_style\" type=\"QString\" value=\"solid\"/><Option name=\"line_width\" type=\"QString\" value=\"1.5\"/><Option name=\"line_width_unit\" type=\"QString\" value=\"MM\"/><Option name=\"offset\" type=\"QString\" value=\"0\"/><Option name=\"offset_unit\" type=\"QString\" value=\"MM\"/><Option name=\"ring_filter\" type=\"QString\" value=\"0\"/><Option name=\"trim_distance_end\" type=\"QString\" value=\"0\"/><Option name=\"trim_distance_end_unit\" type=\"QString\" value=\"MM\"/><Option name=\"trim_distance_start\" type=\"QString\" value=\"0\"/><Option name=\"trim_distance_start_unit\" type=\"QString\" value=\"MM\"/><Option name=\"tweak_dash_pattern_on_corners\" type=\"QString\" value=\"0\"/><Option name=\"use_custom_dash\" type=\"QString\" value=\"1\"/><\/Option><\/layer><layer enabled=\"1\" pass=\"0\" class=\"SimpleLine\" locked=\"0\"><Option type=\"Map\"><Option name=\"align_dash_pattern\" type=\"QString\" value=\"0\"/><Option name=\"capstyle\" type=\"QString\" value=\"round\"/><Option name=\"customdash\" type=\"QString\" value=\"0.01;2.1\"/><Option name=\"customdash_unit\" type=\"QString\" value=\"MM\"/><Option name=\"dash_pattern_offset\" type=\"QString\" value=\"0\"/><Option name=\"dash_pattern_offset_unit\" type=\"QString\" value=\"MM\"/><Option name=\"draw_inside_polygon\" type=\"QString\" value=\"0\"/><Option name=\"joinstyle\" type=\"QString\" value=\"round\"/><Option name=\"line_color\" type=\"QString\" value=\"230,0,0,255,rgb:0.9019608,0,0,1\"/><Option name=\"line_style\" type=\"QString\" value=\"solid\"/><Option name=\"line_width\" type=\"QString\" value=\"1\"/><Option name=\"line_width_unit\" type=\"QString\" value=\"MM\"/><Option name=\"offset\" type=\"QString\" value=\"0\"/><Option name=\"offset_unit\" type=\"QString\" value=\"MM\"/><Option name=\"ring_filter\" type=\"QString\" value=\"0\"/><Option name=\"trim_distance_end\" type=\"QString\" value=\"0\"/><Option name=\"trim_distance_end_unit\" type=\"QString\" value=\"MM\"/><Option name=\"trim_distance_start\" type=\"QString\" value=\"0\"/><Option name=\"trim_distance_start_unit\" type=\"QString\" value=\"MM\"/><Option name=\"tweak_dash_pattern_on_corners\" type=\"QString\" value=\"0\"/><Option name=\"use_custom_dash\" type=\"QString\" value=\"1\"/><\/Option><\/layer><\/symbol><\/symbols><rotation/><sizescale/><\/renderer-v2><labeling type=\"simple\"><settings calloutType=\"simple\"><text-style fontWeight=\"75\" forcedItalic=\"0\" multilineHeightUnit=\"Percentage\" fontItalic=\"0\" blendMode=\"0\" fieldName=\"rotulo\" forcedBold=\"0\" multilineHeight=\"1\" fontSize=\"9\" fontWordSpacing=\"0\" tabStopDistanceUnit=\"Percentage\" fontLetterSpacing=\"0\" fontUnderline=\"0\" textColor=\"122,0,0,255,rgb:0.4784314,0,0,1\" previewBkgrdColor=\"255,255,255,255,rgb:1,1,1,1\" textOrientation=\"horizontal\" legendString=\"Aa\" useSubstitutions=\"0\" fontFamily=\"Segoe UI\" namedStyle=\"Bold\" textOpacity=\"1\" fontKerning=\"1\" fontSizeUnit=\"Point\" isExpression=\"0\" tabStopDistance=\"6\" allowHtml=\"0\" capitalization=\"0\" fontStrikeout=\"0\"><families/><text-buffer bufferOpacity=\"1\" bufferDraw=\"1\" bufferBlendMode=\"0\" bufferSize=\"0.90000000000000002\" bufferJoinStyle=\"128\" bufferSizeUnits=\"MM\" bufferNoFill=\"1\" bufferColor=\"255,255,255,255,rgb:1,1,1,1\"/><text-mask maskSize2=\"1.5\" maskSize=\"1.5\" maskOpacity=\"1\" maskJoinStyle=\"128\" maskType=\"0\" maskEnabled=\"0\" maskedSymbolLayers=\"\" maskSizeUnits=\"MM\"/><background shapeBorderWidth=\"0\" shapeSizeType=\"0\" shapeRotationType=\"0\" shapeRadiiX=\"0\" shapeDraw=\"0\" shapeRadiiY=\"0\" shapeRadiiUnit=\"MM\" shapeFillColor=\"255,255,255,255,rgb:1,1,1,1\" shapeJoinStyle=\"64\" shapeOffsetX=\"0\" shapeBlendMode=\"0\" shapeBorderColor=\"128,128,128,255,rgb:0.5019608,0.5019608,0.5019608,1\" shapeOffsetY=\"0\" shapeSizeUnit=\"MM\" shapeSizeX=\"0\" shapeOpacity=\"1\" shapeRotation=\"0\" shapeType=\"0\" shapeBorderWidthUnit=\"MM\" shapeSVGFile=\"\" shapeOffsetUnit=\"MM\" shapeSizeY=\"0\"><symbol name=\"fillSymbol\" force_rhr=\"0\" alpha=\"1\" is_animated=\"0\" type=\"fill\" clip_to_extent=\"1\" frame_rate=\"10\"><layer id=\"\" enabled=\"1\" pass=\"0\" class=\"SimpleFill\" locked=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"255,255,255,255,rgb:1,1,1,1\"/><Option name=\"joinstyle\" type=\"QString\" value=\"bevel\"/><Option name=\"offset\" type=\"QString\" value=\"0,0\"/><Option name=\"offset_unit\" type=\"QString\" value=\"MM\"/><Option name=\"outline_color\" type=\"QString\" value=\"128,128,128,255,rgb:0.5019608,0.5019608,0.5019608,1\"/><Option name=\"outline_style\" type=\"QString\" value=\"no\"/><Option name=\"outline_width\" type=\"QString\" value=\"0\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/><Option name=\"style\" type=\"QString\" value=\"solid\"/><\/Option><\/layer><\/symbol><\/background><shadow shadowOpacity=\"0.69999999999999996\" shadowColor=\"0,0,0,255,rgb:0,0,0,1\" shadowRadiusAlphaOnly=\"0\" shadowOffsetUnit=\"MM\" shadowRadiusUnit=\"MM\" shadowScale=\"100\" shadowBlendMode=\"6\" shadowDraw=\"0\" shadowUnder=\"0\" shadowOffsetDist=\"1\" shadowOffsetGlobal=\"1\" shadowOffsetAngle=\"135\" shadowRadius=\"1.5\"/><dd_properties><Option type=\"Map\"><Option name=\"name\" type=\"QString\" value=\"\"/><Option name=\"properties\"/><Option name=\"type\" type=\"QString\" value=\"collection\"/><\/Option><\/dd_properties><substitutions/><\/text-style><text-format placeDirectionSymbol=\"0\" wrapChar=\"\" autoWrapLength=\"0\" useMaxLineLengthForAutoWrap=\"1\" multilineAlign=\"3\" rightDirectionSymbol=\">\" decimals=\"3\" addDirectionSymbol=\"0\" plussign=\"0\" reverseDirectionSymbol=\"0\" leftDirectionSymbol=\"&lt;\" formatNumbers=\"0\"/><placement maxCurvedCharAngleIn=\"25\" placement=\"4\" centroidWhole=\"0\" maximumDistanceUnit=\"MM\" lineAnchorType=\"0\" offsetType=\"0\" geometryGenerator=\"\" quadOffset=\"4\" overlapHandling=\"PreventOverlap\" repeatDistance=\"0\" distUnits=\"MM\" preserveRotation=\"1\" placementFlags=\"10\" rotationUnit=\"AngleDegrees\" predefinedPositionOrder=\"TR,TL,BR,BL,R,L,TSR,BSR\" allowDegraded=\"0\" centroidInside=\"0\" repeatDistanceUnits=\"MM\" overrunDistance=\"0\" geometryGeneratorType=\"PointGeometry\" maximumDistance=\"0\" geometryGeneratorEnabled=\"0\" lineAnchorTextPoint=\"FollowPlacement\" layerType=\"UnknownGeometry\" overrunDistanceUnit=\"MM\" yOffset=\"0\" maxCurvedCharAngleOut=\"-25\" lineAnchorClipping=\"0\" xOffset=\"0\" lineAnchorPercent=\"0.5\" rotationAngle=\"0\" dist=\"0\" polygonPlacementFlags=\"2\" offsetUnits=\"MM\" priority=\"6\" fitInPolygonOnly=\"0\" prioritization=\"PreferCloser\"/><rendering drawLabels=\"1\" upsidedownLabels=\"0\" obstacleType=\"1\" unplacedVisibility=\"0\" maxNumLabels=\"2000\" scaleMin=\"0\" limitNumLabels=\"0\" scaleMax=\"50000\" zIndex=\"0\" minFeatureSize=\"0\" scaleVisibility=\"1\" obstacle=\"1\" labelPerPart=\"0\" fontMaxPixelSize=\"10000\" fontLimitPixelSize=\"0\" obstacleFactor=\"1\" mergeLines=\"0\" fontMinPixelSize=\"0\"/><dd_properties><Option type=\"Map\"><Option name=\"name\" type=\"QString\" value=\"\"/><Option name=\"properties\"/><Option name=\"type\" type=\"QString\" value=\"collection\"/><\/Option><\/dd_properties><\/settings><\/labeling><blendMode>0<\/blendMode><featureBlendMode>0<\/featureBlendMode><fieldConfiguration><field name=\"sps\" configurationFlags=\"NoFlag\"/><field name=\"ctd\" configurationFlags=\"NoFlag\"/><field name=\"proprietario\" configurationFlags=\"NoFlag\"/><field name=\"posseiro\" configurationFlags=\"NoFlag\"/><field name=\"processo_sei\" configurationFlags=\"NoFlag\"/><field name=\"matricula\" configurationFlags=\"NoFlag\"/><field name=\"km_abrangido\" configurationFlags=\"NoFlag\"/><field name=\"area_ha\" configurationFlags=\"NoFlag\"/><field name=\"area_cadastro_ha\" configurationFlags=\"NoFlag\"/><field name=\"perimetro_m\" configurationFlags=\"NoFlag\"/><field name=\"partes\" configurationFlags=\"NoFlag\"/><field name=\"fuso_utm\" configurationFlags=\"NoFlag\"/><field name=\"cadastro\" configurationFlags=\"NoFlag\"/><field name=\"salvo_em\" configurationFlags=\"NoFlag\"/><field name=\"rotulo\" configurationFlags=\"NoFlag\"/><\/fieldConfiguration><aliases><alias field=\"sps\" name=\"Trecho (SPS)\" index=\"0\"/><alias field=\"ctd\" name=\"CTD\" index=\"1\"/><alias field=\"proprietario\" name=\"Proprietário\" index=\"2\"/><alias field=\"posseiro\" name=\"Posseiro\" index=\"3\"/><alias field=\"processo_sei\" name=\"Processo SEI\" index=\"4\"/><alias field=\"matricula\" name=\"Matrícula\" index=\"5\"/><alias field=\"km_abrangido\" name=\"KM abrangido\" index=\"6\"/><alias field=\"area_ha\" name=\"Área do perímetro (ha)\" index=\"7\"/><alias field=\"area_cadastro_ha\" name=\"Área ocupada no cadastro (ha)\" index=\"8\"/><alias field=\"perimetro_m\" name=\"Comprimento do perímetro (m)\" index=\"9\"/><alias field=\"partes\" name=\"Nº de polígonos\" index=\"10\"/><alias field=\"fuso_utm\" name=\"Fuso UTM da medição\" index=\"11\"/><alias field=\"cadastro\" name=\"Cadastro\" index=\"12\"/><alias field=\"salvo_em\" name=\"Cadastro salvo em\" index=\"13\"/><alias field=\"rotulo\" name=\"Rótulo do mapa\" index=\"14\"/><\/aliases><defaults><default field=\"sps\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"ctd\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"proprietario\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"posseiro\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"processo_sei\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"matricula\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"km_abrangido\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"area_ha\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"area_cadastro_ha\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"perimetro_m\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"partes\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"fuso_utm\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"cadastro\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"salvo_em\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"rotulo\" expression=\"\" applyOnUpdate=\"0\"/><\/defaults><constraints><constraint notnull_strength=\"0\" field=\"sps\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"ctd\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"proprietario\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"posseiro\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"processo_sei\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"matricula\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"km_abrangido\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"area_ha\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"area_cadastro_ha\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"perimetro_m\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"partes\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"fuso_utm\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"cadastro\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"salvo_em\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"rotulo\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><\/constraints><constraintExpressions><constraint field=\"sps\" exp=\"\" desc=\"\"/><constraint field=\"ctd\" exp=\"\" desc=\"\"/><constraint field=\"proprietario\" exp=\"\" desc=\"\"/><constraint field=\"posseiro\" exp=\"\" desc=\"\"/><constraint field=\"processo_sei\" exp=\"\" desc=\"\"/><constraint field=\"matricula\" exp=\"\" desc=\"\"/><constraint field=\"km_abrangido\" exp=\"\" desc=\"\"/><constraint field=\"area_ha\" exp=\"\" desc=\"\"/><constraint field=\"area_cadastro_ha\" exp=\"\" desc=\"\"/><constraint field=\"perimetro_m\" exp=\"\" desc=\"\"/><constraint field=\"partes\" exp=\"\" desc=\"\"/><constraint field=\"fuso_utm\" exp=\"\" desc=\"\"/><constraint field=\"cadastro\" exp=\"\" desc=\"\"/><constraint field=\"salvo_em\" exp=\"\" desc=\"\"/><constraint field=\"rotulo\" exp=\"\" desc=\"\"/><\/constraintExpressions><expressionfields/><mapTip enabled=\"1\"><\/mapTip><layerGeometryType>2<\/layerGeometryType><\/qgis>","perimetro_abrangido_projeto":"<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'><qgis labelsEnabled=\"1\" styleCategories=\"Symbology|Labeling|Fields|MapTips\" version=\"3.44.12-Solothurn\"><renderer-v2 symbollevels=\"0\" forceraster=\"0\" referencescale=\"-1\" type=\"singleSymbol\" enableorderby=\"0\"><symbols><symbol name=\"0\" force_rhr=\"0\" alpha=\"1\" is_animated=\"0\" type=\"fill\" clip_to_extent=\"1\" frame_rate=\"10\"><layer enabled=\"1\" pass=\"0\" class=\"SimpleFill\" locked=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"0,229,255,92,rgb:0,0.8980392,1,0.3607843\"/><Option name=\"joinstyle\" type=\"QString\" value=\"bevel\"/><Option name=\"offset\" type=\"QString\" value=\"0,0\"/><Option name=\"offset_unit\" type=\"QString\" value=\"MM\"/><Option name=\"outline_color\" type=\"QString\" value=\"35,35,35,255,rgb:0.1372549,0.1372549,0.1372549,1\"/><Option name=\"outline_style\" type=\"QString\" value=\"no\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.26\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/><Option name=\"style\" type=\"QString\" value=\"solid\"/><\/Option><\/layer><layer enabled=\"1\" pass=\"0\" class=\"SimpleLine\" locked=\"0\"><Option type=\"Map\"><Option name=\"align_dash_pattern\" type=\"QString\" value=\"0\"/><Option name=\"capstyle\" type=\"QString\" value=\"round\"/><Option name=\"customdash\" type=\"QString\" value=\"5;2\"/><Option name=\"customdash_unit\" type=\"QString\" value=\"MM\"/><Option name=\"dash_pattern_offset\" type=\"QString\" value=\"0\"/><Option name=\"dash_pattern_offset_unit\" type=\"QString\" value=\"MM\"/><Option name=\"draw_inside_polygon\" type=\"QString\" value=\"0\"/><Option name=\"joinstyle\" type=\"QString\" value=\"round\"/><Option name=\"line_color\" type=\"QString\" value=\"4,36,58,255,rgb:0.0156863,0.1411765,0.227451,1\"/><Option name=\"line_style\" type=\"QString\" value=\"solid\"/><Option name=\"line_width\" type=\"QString\" value=\"1.3\"/><Option name=\"line_width_unit\" type=\"QString\" value=\"MM\"/><Option name=\"offset\" type=\"QString\" value=\"0\"/><Option name=\"offset_unit\" type=\"QString\" value=\"MM\"/><Option name=\"ring_filter\" type=\"QString\" value=\"0\"/><Option name=\"trim_distance_end\" type=\"QString\" value=\"0\"/><Option name=\"trim_distance_end_unit\" type=\"QString\" value=\"MM\"/><Option name=\"trim_distance_start\" type=\"QString\" value=\"0\"/><Option name=\"trim_distance_start_unit\" type=\"QString\" value=\"MM\"/><Option name=\"tweak_dash_pattern_on_corners\" type=\"QString\" value=\"0\"/><Option name=\"use_custom_dash\" type=\"QString\" value=\"0\"/><\/Option><\/layer><layer enabled=\"1\" pass=\"0\" class=\"SimpleLine\" locked=\"0\"><Option type=\"Map\"><Option name=\"align_dash_pattern\" type=\"QString\" value=\"0\"/><Option name=\"capstyle\" type=\"QString\" value=\"round\"/><Option name=\"customdash\" type=\"QString\" value=\"5;2\"/><Option name=\"customdash_unit\" type=\"QString\" value=\"MM\"/><Option name=\"dash_pattern_offset\" type=\"QString\" value=\"0\"/><Option name=\"dash_pattern_offset_unit\" type=\"QString\" value=\"MM\"/><Option name=\"draw_inside_polygon\" type=\"QString\" value=\"0\"/><Option name=\"joinstyle\" type=\"QString\" value=\"round\"/><Option name=\"line_color\" type=\"QString\" value=\"0,229,255,255,rgb:0,0.8980392,1,1\"/><Option name=\"line_style\" type=\"QString\" value=\"solid\"/><Option name=\"line_width\" type=\"QString\" value=\"0.7\"/><Option name=\"line_width_unit\" type=\"QString\" value=\"MM\"/><Option name=\"offset\" type=\"QString\" value=\"0\"/><Option name=\"offset_unit\" type=\"QString\" value=\"MM\"/><Option name=\"ring_filter\" type=\"QString\" value=\"0\"/><Option name=\"trim_distance_end\" type=\"QString\" value=\"0\"/><Option name=\"trim_distance_end_unit\" type=\"QString\" value=\"MM\"/><Option name=\"trim_distance_start\" type=\"QString\" value=\"0\"/><Option name=\"trim_distance_start_unit\" type=\"QString\" value=\"MM\"/><Option name=\"tweak_dash_pattern_on_corners\" type=\"QString\" value=\"0\"/><Option name=\"use_custom_dash\" type=\"QString\" value=\"0\"/><\/Option><\/layer><\/symbol><\/symbols><rotation/><sizescale/><\/renderer-v2><labeling type=\"simple\"><settings calloutType=\"simple\"><text-style fontWeight=\"50\" forcedItalic=\"0\" multilineHeightUnit=\"Percentage\" fontItalic=\"0\" blendMode=\"0\" fieldName=\"rotulo\" forcedBold=\"0\" multilineHeight=\"1\" fontSize=\"8\" fontWordSpacing=\"0\" tabStopDistanceUnit=\"Percentage\" fontLetterSpacing=\"0\" fontUnderline=\"0\" textColor=\"4,36,58,255,rgb:0.0156863,0.1411765,0.227451,1\" previewBkgrdColor=\"255,255,255,255,rgb:1,1,1,1\" textOrientation=\"horizontal\" legendString=\"Aa\" useSubstitutions=\"0\" fontFamily=\"Segoe UI\" namedStyle=\"Regular\" textOpacity=\"1\" fontKerning=\"1\" fontSizeUnit=\"Point\" isExpression=\"0\" tabStopDistance=\"6\" allowHtml=\"0\" capitalization=\"0\" fontStrikeout=\"0\"><families/><text-buffer bufferOpacity=\"1\" bufferDraw=\"1\" bufferBlendMode=\"0\" bufferSize=\"0.90000000000000002\" bufferJoinStyle=\"128\" bufferSizeUnits=\"MM\" bufferNoFill=\"1\" bufferColor=\"255,255,255,255,rgb:1,1,1,1\"/><text-mask maskSize2=\"1.5\" maskSize=\"1.5\" maskOpacity=\"1\" maskJoinStyle=\"128\" maskType=\"0\" maskEnabled=\"0\" maskedSymbolLayers=\"\" maskSizeUnits=\"MM\"/><background shapeBorderWidth=\"0\" shapeSizeType=\"0\" shapeRotationType=\"0\" shapeRadiiX=\"0\" shapeDraw=\"0\" shapeRadiiY=\"0\" shapeRadiiUnit=\"MM\" shapeFillColor=\"255,255,255,255,rgb:1,1,1,1\" shapeJoinStyle=\"64\" shapeOffsetX=\"0\" shapeBlendMode=\"0\" shapeBorderColor=\"128,128,128,255,rgb:0.5019608,0.5019608,0.5019608,1\" shapeOffsetY=\"0\" shapeSizeUnit=\"MM\" shapeSizeX=\"0\" shapeOpacity=\"1\" shapeRotation=\"0\" shapeType=\"0\" shapeBorderWidthUnit=\"MM\" shapeSVGFile=\"\" shapeOffsetUnit=\"MM\" shapeSizeY=\"0\"><symbol name=\"fillSymbol\" force_rhr=\"0\" alpha=\"1\" is_animated=\"0\" type=\"fill\" clip_to_extent=\"1\" frame_rate=\"10\"><layer id=\"\" enabled=\"1\" pass=\"0\" class=\"SimpleFill\" locked=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"255,255,255,255,rgb:1,1,1,1\"/><Option name=\"joinstyle\" type=\"QString\" value=\"bevel\"/><Option name=\"offset\" type=\"QString\" value=\"0,0\"/><Option name=\"offset_unit\" type=\"QString\" value=\"MM\"/><Option name=\"outline_color\" type=\"QString\" value=\"128,128,128,255,rgb:0.5019608,0.5019608,0.5019608,1\"/><Option name=\"outline_style\" type=\"QString\" value=\"no\"/><Option name=\"outline_width\" type=\"QString\" value=\"0\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/><Option name=\"style\" type=\"QString\" value=\"solid\"/><\/Option><\/layer><\/symbol><\/background><shadow shadowOpacity=\"0.69999999999999996\" shadowColor=\"0,0,0,255,rgb:0,0,0,1\" shadowRadiusAlphaOnly=\"0\" shadowOffsetUnit=\"MM\" shadowRadiusUnit=\"MM\" shadowScale=\"100\" shadowBlendMode=\"6\" shadowDraw=\"0\" shadowUnder=\"0\" shadowOffsetDist=\"1\" shadowOffsetGlobal=\"1\" shadowOffsetAngle=\"135\" shadowRadius=\"1.5\"/><dd_properties><Option type=\"Map\"><Option name=\"name\" type=\"QString\" value=\"\"/><Option name=\"properties\"/><Option name=\"type\" type=\"QString\" value=\"collection\"/><\/Option><\/dd_properties><substitutions/><\/text-style><text-format placeDirectionSymbol=\"0\" wrapChar=\"\" autoWrapLength=\"0\" useMaxLineLengthForAutoWrap=\"1\" multilineAlign=\"3\" rightDirectionSymbol=\">\" decimals=\"3\" addDirectionSymbol=\"0\" plussign=\"0\" reverseDirectionSymbol=\"0\" leftDirectionSymbol=\"&lt;\" formatNumbers=\"0\"/><placement maxCurvedCharAngleIn=\"25\" placement=\"4\" centroidWhole=\"0\" maximumDistanceUnit=\"MM\" lineAnchorType=\"0\" offsetType=\"0\" geometryGenerator=\"\" quadOffset=\"4\" overlapHandling=\"PreventOverlap\" repeatDistance=\"0\" distUnits=\"MM\" preserveRotation=\"1\" placementFlags=\"10\" rotationUnit=\"AngleDegrees\" predefinedPositionOrder=\"TR,TL,BR,BL,R,L,TSR,BSR\" allowDegraded=\"0\" centroidInside=\"0\" repeatDistanceUnits=\"MM\" overrunDistance=\"0\" geometryGeneratorType=\"PointGeometry\" maximumDistance=\"0\" geometryGeneratorEnabled=\"0\" lineAnchorTextPoint=\"FollowPlacement\" layerType=\"UnknownGeometry\" overrunDistanceUnit=\"MM\" yOffset=\"0\" maxCurvedCharAngleOut=\"-25\" lineAnchorClipping=\"0\" xOffset=\"0\" lineAnchorPercent=\"0.5\" rotationAngle=\"0\" dist=\"0\" polygonPlacementFlags=\"2\" offsetUnits=\"MM\" priority=\"5\" fitInPolygonOnly=\"0\" prioritization=\"PreferCloser\"/><rendering drawLabels=\"1\" upsidedownLabels=\"0\" obstacleType=\"1\" unplacedVisibility=\"0\" maxNumLabels=\"2000\" scaleMin=\"0\" limitNumLabels=\"0\" scaleMax=\"12500\" zIndex=\"0\" minFeatureSize=\"0\" scaleVisibility=\"1\" obstacle=\"1\" labelPerPart=\"0\" fontMaxPixelSize=\"10000\" fontLimitPixelSize=\"0\" obstacleFactor=\"1\" mergeLines=\"0\" fontMinPixelSize=\"0\"/><dd_properties><Option type=\"Map\"><Option name=\"name\" type=\"QString\" value=\"\"/><Option name=\"properties\"/><Option name=\"type\" type=\"QString\" value=\"collection\"/><\/Option><\/dd_properties><\/settings><\/labeling><blendMode>0<\/blendMode><featureBlendMode>0<\/featureBlendMode><fieldConfiguration><field name=\"sps\" configurationFlags=\"NoFlag\"/><field name=\"ctd\" configurationFlags=\"NoFlag\"/><field name=\"proprietario\" configurationFlags=\"NoFlag\"/><field name=\"posseiro\" configurationFlags=\"NoFlag\"/><field name=\"processo_sei\" configurationFlags=\"NoFlag\"/><field name=\"matricula\" configurationFlags=\"NoFlag\"/><field name=\"km_abrangido\" configurationFlags=\"NoFlag\"/><field name=\"area_ha\" configurationFlags=\"NoFlag\"/><field name=\"area_cadastro_ha\" configurationFlags=\"NoFlag\"/><field name=\"perimetro_m\" configurationFlags=\"NoFlag\"/><field name=\"partes\" configurationFlags=\"NoFlag\"/><field name=\"fuso_utm\" configurationFlags=\"NoFlag\"/><field name=\"cadastro\" configurationFlags=\"NoFlag\"/><field name=\"salvo_em\" configurationFlags=\"NoFlag\"/><field name=\"rotulo\" configurationFlags=\"NoFlag\"/><\/fieldConfiguration><aliases><alias field=\"sps\" name=\"Trecho (SPS)\" index=\"0\"/><alias field=\"ctd\" name=\"CTD\" index=\"1\"/><alias field=\"proprietario\" name=\"Proprietário\" index=\"2\"/><alias field=\"posseiro\" name=\"Posseiro\" index=\"3\"/><alias field=\"processo_sei\" name=\"Processo SEI\" index=\"4\"/><alias field=\"matricula\" name=\"Matrícula\" index=\"5\"/><alias field=\"km_abrangido\" name=\"KM abrangido\" index=\"6\"/><alias field=\"area_ha\" name=\"Área do perímetro (ha)\" index=\"7\"/><alias field=\"area_cadastro_ha\" name=\"Área a desapropriar no cadastro (ha)\" index=\"8\"/><alias field=\"perimetro_m\" name=\"Comprimento do perímetro (m)\" index=\"9\"/><alias field=\"partes\" name=\"Nº de polígonos\" index=\"10\"/><alias field=\"fuso_utm\" name=\"Fuso UTM da medição\" index=\"11\"/><alias field=\"cadastro\" name=\"Cadastro\" index=\"12\"/><alias field=\"salvo_em\" name=\"Cadastro salvo em\" index=\"13\"/><alias field=\"rotulo\" name=\"Rótulo do mapa\" index=\"14\"/><\/aliases><defaults><default field=\"sps\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"ctd\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"proprietario\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"posseiro\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"processo_sei\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"matricula\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"km_abrangido\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"area_ha\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"area_cadastro_ha\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"perimetro_m\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"partes\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"fuso_utm\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"cadastro\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"salvo_em\" expression=\"\" applyOnUpdate=\"0\"/><default field=\"rotulo\" expression=\"\" applyOnUpdate=\"0\"/><\/defaults><constraints><constraint notnull_strength=\"0\" field=\"sps\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"ctd\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"proprietario\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"posseiro\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"processo_sei\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"matricula\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"km_abrangido\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"area_ha\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"area_cadastro_ha\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"perimetro_m\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"partes\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"fuso_utm\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"cadastro\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"salvo_em\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><constraint notnull_strength=\"0\" field=\"rotulo\" unique_strength=\"0\" exp_strength=\"0\" constraints=\"0\"/><\/constraints><constraintExpressions><constraint field=\"sps\" exp=\"\" desc=\"\"/><constraint field=\"ctd\" exp=\"\" desc=\"\"/><constraint field=\"proprietario\" exp=\"\" desc=\"\"/><constraint field=\"posseiro\" exp=\"\" desc=\"\"/><constraint field=\"processo_sei\" exp=\"\" desc=\"\"/><constraint field=\"matricula\" exp=\"\" desc=\"\"/><constraint field=\"km_abrangido\" exp=\"\" desc=\"\"/><constraint field=\"area_ha\" exp=\"\" desc=\"\"/><constraint field=\"area_cadastro_ha\" exp=\"\" desc=\"\"/><constraint field=\"perimetro_m\" exp=\"\" desc=\"\"/><constraint field=\"partes\" exp=\"\" desc=\"\"/><constraint field=\"fuso_utm\" exp=\"\" desc=\"\"/><constraint field=\"cadastro\" exp=\"\" desc=\"\"/><constraint field=\"salvo_em\" exp=\"\" desc=\"\"/><constraint field=\"rotulo\" exp=\"\" desc=\"\"/><\/constraintExpressions><expressionfields/><mapTip enabled=\"1\"><\/mapTip><layerGeometryType>2<\/layerGeometryType><\/qgis>"};
+  var API = (typeof window.CAD_SERVIDOR_URL === "string" ? window.CAD_SERVIDOR_URL : "").replace(/\/+$/, "");
+  var SRS = { id:4674, nome:"SIRGAS 2000", wkt:'GEOGCS["SIRGAS 2000",DATUM["Sistema_de_Referencia_Geocentrico_para_las_AmericaS_2000",SPHEROID["GRS 1980",6378137,298.257222101,AUTHORITY["EPSG","7019"]],TOWGS84[0,0,0,0,0,0,0],AUTHORITY["EPSG","6674"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","4674"]]' };
+  var CAMPOS = [["sps","TEXT"],["ctd","TEXT"],["proprietario","TEXT"],["posseiro","TEXT"],["processo_sei","TEXT"],["matricula","TEXT"],["km_abrangido","TEXT"],
+                ["area_ha","REAL"],["area_cadastro_ha","REAL"],["perimetro_m","REAL"],["partes","INTEGER"],["fuso_utm","TEXT"],["cadastro","TEXT"],["salvo_em","TEXT"],["rotulo","TEXT"]];
+  var CAMADAS = [{ k:"imo", tabela:"perimetro_imovel", nome:"Perímetro do imóvel", descr:"Perímetro total do imóvel" },
+                 { k:"abr", tabela:"perimetro_abrangido_projeto", nome:"Perímetro abrangido pelo projeto", descr:"Área abrangida pelo projeto" }];
+
+  /* ---------- geometria (pura) ---------- */
+  function areaPlana(a){ for(var s = 0, i = 0; i < a.length; i++){ var p = a[i], q = a[(i + 1) % a.length]; s += (p[0] - a[0][0])*(q[1] - a[0][1]) - (q[0] - a[0][0])*(p[1] - a[0][1]); } return s/2; }
+  function compr(a, fechado){ for(var s = 0, i = 0, n = fechado ? a.length : a.length - 1; i < n; i++){ var p = a[i], q = a[(i + 1) % a.length]; s += Math.hypot(q[0] - p[0], q[1] - p[1]); } return s; }
+  // tira o ponto de fechamento e os repetidos em sequência
+  function limpo(a){
+    var r = a.filter(function(p, i){ return !i || p[0] !== a[i-1][0] || p[1] !== a[i-1][1]; });
+    while(r.length > 1 && Math.abs(r[0][0] - r[r.length-1][0]) < 1e-9 && Math.abs(r[0][1] - r[r.length-1][1]) < 1e-9) r.pop();
+    return r;
+  }
+  /* bruto = { poligonos:[[externo, ilha…]…], linhas:[[[lon,lat]…]…] } → { polis, aberto }.
+     Com polígono no KML, as linhas são só o contorno repetido e não entram; sem polígono, vale a linha que se fecha
+     (vão de até 10% do comprimento). Anel externo anti-horário, ilhas em horário, sem polígono repetido. */
+  function montarPoligonos(bruto){
+    var aberto = false, vistos = {}, polis = [];
+    var src = bruto.poligonos.length ? bruto.poligonos : bruto.linhas.filter(function(l){
+      var z = l[l.length-1], vao = Math.hypot(z[0] - l[0][0], z[1] - l[0][1]), ok = l.length >= 3 && vao <= .1 * compr(l, false);
+      if(!ok) aberto = true;
+      return ok;
+    }).map(function(l){ return [l]; });
+    src.forEach(function(pg){
+      var an = pg.map(limpo), ext = an[0];
+      if(!ext || ext.length < 3 || !areaPlana(ext)) return;
+      an = [ext].concat(an.slice(1).filter(function(a){ return a.length >= 3; })).map(function(a, i){ return (areaPlana(a) > 0) === !i ? a : a.slice().reverse(); });
+      var ch = an[0].map(function(p){ return p[0].toFixed(8) + "," + p[1].toFixed(8); }).sort().join(";");
+      if(vistos[ch]) return;
+      vistos[ch] = 1; polis.push(an);
+    });
+    return { polis:polis, aberto:aberto };
+  }
+  function fusoDe(lon){ return Math.floor((lon + 180)/6) + 1; }
+  // medidas no plano UTM: vértice ao mm e área de cada polígono a 4 casas antes de somar (como a planta); comprimento só dos anéis externos
+  function medir(polis, fuso, utm){
+    var mm = function(v){ return Math.round(v*1000)/1000; }, ha = 0, per = 0;
+    polis.forEach(function(pg){
+      var t = 0;
+      pg.forEach(function(a, i){
+        var u = a.map(function(p){ var q = utm(p[0], p[1], fuso); return [mm(q.E), mm(q.N)]; });
+        t += (i ? -1 : 1) * Math.abs(areaPlana(u)); if(!i) per += compr(u, true);
+      });
+      ha += Math.round(t)/1e4;
+    });
+    return { ha:Math.round(ha*1e4)/1e4, per:Math.round(per*100)/100 };
+  }
+  function nomeArquivo(sps, ctds, dia){
+    var l = sps.filter(function(s, i){ return sps.indexOf(s) === i; }), um = function(s){ return "SPS-" + s; };
+    var alvo = ctds.length === 1 ? "CTD-" + String(ctds[0]).replace(/[^A-Za-z0-9.-]+/g, "-") + "_" + um(l[0])
+                                 : (l.length > 3 ? l.length + "-trechos" : l.map(um).join("_")) + "_" + ctds.length + "-cadastros";
+    return "Perimetros_" + alvo + "_" + dia + ".gpkg";
+  }
+  // "Processo administrativo: INFRA S.A. CTD 001 - SPS-04 – PE - 50050.003131/2026-79" → só o número
+  function processo(v){ var t = String(v || "").trim(), m = t.match(/\d{5}\.\d{6}[\/-]\d{4}-\d{2}/); return m ? m[0] : t || null; }
+  /* ---------- fim da geometria ---------- */
+
+  function h(v){ return String(v == null ? "" : v).replace(/[&<>"]/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]; }); }
+  function n4(v){ return v.toLocaleString("pt-BR", { minimumFractionDigits:4, maximumFractionDigits:4 }); }
+  function lerKml(texto){
+    var doc = new DOMParser().parseFromString(texto, "application/xml");
+    if(doc.getElementsByTagName("parsererror").length) throw new Error("KML inválido");
+    var T = function(r, n){ return Array.prototype.slice.call(r.getElementsByTagNameNS("*", n)); };
+    var pts = function(el){
+      var c = T(el, "coordinates")[0];
+      return String(c && c.textContent || "").trim().split(/\s+/).map(function(t){ var q = t.split(","); return [parseFloat(q[0]), parseFloat(q[1])]; })
+        .filter(function(p){ return isFinite(p[0]) && isFinite(p[1]); });
+    };
+    var solta = function(el){ for(var a = el.parentNode; a; a = a.parentNode) if(a.localName === "Polygon") return false; return true; };
+    return montarPoligonos({
+      poligonos: T(doc, "Polygon").map(function(pg){ var e = T(pg, "outerBoundaryIs")[0]; return e ? [pts(e)].concat(T(pg, "innerBoundaryIs").map(pts)) : []; })
+        .filter(function(p){ return p.length && p[0].length >= 3; }),
+      linhas: T(doc, "LineString").concat(T(doc, "LinearRing").filter(solta)).map(pts).filter(function(l){ return l.length >= 3; })
+    });
+  }
+  // sem o KML → null; KML que sumiu, falha de rede ou contorno que não serve → { erro }
+  async function baixar(url, devia){
+    try{
+      var r = await fetch(url, { cache:"no-cache" });
+      if(r.status === 404) return devia ? { erro:"o KML não está no servidor" } : null;   // o cadastro diz que tem
+      if(!r.ok) throw new Error("HTTP " + r.status);
+      var g = lerKml(await r.text());
+      return g.polis.length ? { polis:g.polis } : { erro:g.aberto ? "contorno aberto" : "KML sem polígono" };
+    }catch(e){ return { erro:e && e.message || String(e), rede:true }; }
+  }
+
+  var J = null;   // a janela aberta
+  function pode(it, k){ return k === "imo" ? it.tem_kml_area !== false : it.tem_kml !== false && (!!it.kml_nome || it.tem_kml_area !== true); }
+  function geo(q){
+    if(!q.geo){
+      var u = API + "/api/kml/" + encodeURIComponent(q.it.secao) + "/" + encodeURIComponent(q.it.ctd);
+      q.geo = Promise.all([pode(q.it, "imo") ? baixar(u + "?tipo=area", q.it.tem_kml_area === true) : null, pode(q.it, "abr") ? baixar(u, q.it.tem_kml === true) : null]).then(function(r){
+        var g = { imo:r[0], abr:r[1] }, ref = [g.abr, g.imo].filter(function(c){ return c && c.polis; })[0];
+        if(ref){ g.fuso = fusoDe(ref.polis[0][0][0][0]); g.sul = ref.polis[0][0][0][1] < 0; }
+        CAMADAS.forEach(function(c){ if(g[c.k] && g[c.k].polis) g[c.k].med = medir(g[c.k].polis, g.fuso, window.MDP_utm); });
+        if(CAMADAS.some(function(c){ return g[c.k] && g[c.k].rede; })) q.geo = null;      // falhou a leitura: a próxima vez tenta de novo
+        return g;
+      });
+    }
+    return q.geo;
+  }
+
+  /* ---------- prévia: o cadastro na mesma simbologia do arquivo ---------- */
+  function croqui(g){
+    var cs = CAMADAS.filter(function(c){ return g[c.k] && g[c.k].polis && J.cam[c.k]; });
+    if(!cs.length) return "";
+    var W = 400, H = 300, M = 30, b = [Infinity, Infinity, -Infinity, -Infinity];
+    cs.forEach(function(c){ g[c.k].polis.forEach(function(pg){ pg[0].forEach(function(p){ b = [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])]; }); }); });
+    var kx = 111320 * Math.cos((b[1] + b[3]) / 2 * Math.PI / 180), ky = 110574, lx = (b[2] - b[0]) * kx || 1, ly = (b[3] - b[1]) * ky || 1;
+    var s = Math.min((W - 2*M) / lx, (H - 2*M) / ly), ox = (W - lx*s) / 2, oy = (H - ly*s) / 2;
+    var d = function(k){ return g[k].polis.map(function(pg){ return pg.map(function(a){
+      return "M" + a.map(function(p){ return (ox + (p[0] - b[0])*kx*s).toFixed(1) + " " + (oy + (b[3] - p[1])*ky*s).toFixed(1); }).join("L") + "Z"; }).join(""); }).join(""); };
+    var m = Math.pow(10, Math.floor(Math.log10(100 / s))), passo = [5, 2, 1].map(function(f){ return f*m; }).filter(function(v){ return v*s <= 100; })[0];
+    var tem = function(k){ return cs.some(function(c){ return c.k === k; }); };
+    return '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Contorno do cadastro">'
+      + (tem("abr") ? '<path class="gpx-a0" d="' + d("abr") + '"/><path class="gpx-a1" d="' + d("abr") + '"/>' : "")
+      + (tem("imo") ? '<path class="gpx-i0" d="' + d("imo") + '"/><path class="gpx-i1" d="' + d("imo") + '"/>' : "")
+      + '<g class="gpx-esc"><path d="M12 ' + (H - 17) + "v5h" + (passo*s).toFixed(1) + 'v-5"/><text x="12" y="' + (H - 22) + '">'
+      + (passo >= 1000 ? (passo/1000).toLocaleString("pt-BR") + " km" : passo.toLocaleString("pt-BR") + " m") + "</text></g></svg>";
+  }
+  async function mostrar(q){
+    var eu = J; eu.ver = q;
+    eu.l.forEach(function(x){ x.row.classList.toggle("vendo", x === q); });
+    var tela = eu.ov.querySelector(".gpx-tela");
+    eu.ov.querySelector(".gpx-quem").innerHTML = "<b>CTD " + h(q.ctd) + "</b> <span>SPS-" + h(q.sps) + (q.it.proprietario ? " · " + h(q.it.proprietario) : "") + "</span>";
+    tela.classList.add("indo");
+    var g = await geo(q);
+    if(J !== eu || eu.ver !== q) return;
+    tela.classList.remove("indo");
+    tela.innerHTML = croqui(g) || "<p>" + (CAMADAS.some(function(c){ return g[c.k] && g[c.k].polis; }) ? "Marque a camada abaixo para ver este cadastro." : "Este cadastro não tem perímetro para mostrar.") + "</p>";
+    CAMADAS.forEach(function(c){
+      var r = g[c.k], e = eu.ov.querySelector('[data-med="' + c.k + '"]');
+      e.textContent = r && r.med ? n4(r.med.ha) + " ha" : r && r.erro ? r.erro : "sem KML neste cadastro";
+      e.classList.toggle("falta", !(r && r.med));
+    });
+  }
+
+  /* ---------- escolha ---------- */
+  function marcados(){ return J.l.filter(function(q){ return q.on && CAMADAS.some(function(c){ return J.cam[c.k] && pode(q.it, c.k); }); }); }
+  function atualizar(){
+    var ov = J.ov, m = marcados();
+    J.l.forEach(function(q){ q.cx.checked = q.on; });
+    Array.prototype.forEach.call(ov.querySelectorAll("[data-g]"), function(c){
+      var l = J.l.filter(function(q){ return q.ok && q.sps === c.dataset.g && !q.row.hidden; }), n = l.filter(function(q){ return q.on; }).length;
+      c.checked = !!n && n === l.length; c.indeterminate = !!n && n < l.length; c.disabled = !l.length;
+    });
+    ov.querySelector(".gpx-n").textContent = m.length ? m.length + (m.length === 1 ? " cadastro escolhido" : " cadastros escolhidos") : "Nenhum cadastro escolhido";
+    ov.querySelector('[data-a="baixar"]').disabled = J.indo || !m.length;
+  }
+  function nota(t, av){ var e = J.ov.querySelector(".gpx-nota"); e.textContent = t || ""; e.classList.toggle("av", !!av); }
+  function filtrar(v){
+    var n = function(s){ return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); }, alvo = n(v).trim(), achou = 0;
+    J.l.forEach(function(q){ var ok = !alvo || n("CTD " + q.ctd + " " + (q.it.proprietario || "") + " " + (q.it.posseiro || "")).indexOf(alvo) >= 0; q.row.hidden = !ok; if(ok) achou++; });
+    Array.prototype.forEach.call(J.ov.querySelectorAll(".gpx-g"), function(g){ g.hidden = !g.querySelector(".gpx-l:not([hidden])"); });
+    J.ov.querySelector(".gpx-nada").hidden = achou > 0; atualizar();
+  }
+  function fechar(){
+    if(!J) return;
+    var eu = J; J = null; clearTimeout(eu.tmr);
+    document.removeEventListener("keydown", tecla, true); eu.ov.remove();
+    if(eu.voltar && document.contains(eu.voltar)) eu.voltar.focus();
+  }
+  function tecla(ev){
+    if(!J) return;
+    if(ev.key === "Escape"){ ev.preventDefault(); ev.stopPropagation(); fechar(); }
+    else if(ev.key === "Tab"){   // o foco não sai da janela
+      var fs = Array.prototype.filter.call(J.ov.querySelectorAll("button:not(:disabled), input:not(:disabled)"), function(e){ return e.offsetParent; }), a = fs[0], z = fs[fs.length - 1];
+      if(ev.shiftKey && document.activeElement === a){ ev.preventDefault(); z.focus(); } else if(!ev.shiftKey && document.activeElement === z){ ev.preventDefault(); a.focus(); }
+    }
+  }
+
+  /* ---------- arquivo ---------- */
+  function feicao(q, g, k){
+    var it = q.it, r = g[k], haNum = J.R.fmt.ha, d = it.atualizado_em ? new Date(it.atualizado_em) : null, comImovel = J.cam.imo && g.imo && g.imo.polis;
+    return { g:r.polis, a:{
+      sps:"SPS-" + q.sps, ctd:q.ctd, proprietario:it.proprietario, posseiro:it.posseiro,
+      processo_sei:processo(it.processo_sei || it.sei),
+      matricula:it.matricula, km_abrangido:it.km_abrangido,
+      area_ha:r.med.ha, area_cadastro_ha:haNum(k === "abr" ? it.area_desapropriada : it.area_ocupada), perimetro_m:r.med.per,
+      partes:r.polis.length, fuso_utm:g.fuso + (g.sul ? "S" : "N"), cadastro:it.ctd,
+      salvo_em:d && !isNaN(d) ? d.toLocaleString("pt-BR", { dateStyle:"short", timeStyle:"short" }) : null,
+      // o CTD aparece uma vez só no mapa: no imóvel; a área abrangida leva a área, e o CTD só quando o imóvel não está no arquivo
+      rotulo:k === "imo" ? "CTD " + q.ctd : (comImovel ? "" : "CTD " + q.ctd + " · ") + n4(r.med.ha) + " ha" } };
+  }
+  async function gerar(){
+    var eu = J, m = marcados(), i = 0, feitos = 0, fora = [], res = [];
+    if(eu.indo || !m.length) return null;
+    var cams = CAMADAS.filter(function(c){ return eu.cam[c.k]; });
+    eu.indo = true; eu.ov.classList.add("gerando"); atualizar();
+    try{
+      var um = async function(){ while(i < m.length && J === eu){ var j = i++; res[j] = await geo(m[j]); feitos++; if(J === eu) nota("Lendo perímetros: " + feitos + " de " + m.length + "…"); } };
+      await Promise.all([um(), um(), um(), um()]);
+      if(J !== eu) return null;
+      nota("Gravando o GeoPackage…");
+      var camadas = cams.map(function(c){
+        var f = [];
+        m.forEach(function(q, j){
+          var r = res[j][c.k];
+          if(r && r.polis) f.push(feicao(q, res[j], c.k));
+          else if(r && r.erro) fora.push("CTD " + q.ctd + " (" + c.nome.toLowerCase() + ": " + r.erro + ")");
+        });
+        return { tabela:c.tabela, titulo:c.descr, tipo:"poligonos", campos:CAMPOS, qml:QML[c.tabela], estilo:c.nome, feicoes:f };
+      });
+      var usados = m.filter(function(q, j){ return cams.some(function(c){ return res[j][c.k] && res[j][c.k].polis; }); });
+      if(!usados.length) throw new Error("nenhum dos cadastros escolhidos tem perímetro nas camadas marcadas" + (fora.length ? ": " + fora.join("; ") : ""));
+      var bytes = await window.GPKG_escrever({ srs:SRS, camadas:camadas });
+      if(J !== eu) return null;
+      var d = new Date(), z = function(n){ return ("0" + n).slice(-2); };
+      var nome = nomeArquivo(usados.map(function(q){ return q.sps; }), usados.map(function(q){ return q.ctd; }), d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()));
+      var u = URL.createObjectURL(new Blob([bytes], { type:"application/geopackage+sqlite3" })), a = document.createElement("a");
+      a.href = u; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(u); }, 4000);
+      nota("Baixado: " + camadas.map(function(c){ return c.estilo.toLowerCase() + ", " + c.feicoes.length; }).join("; ") + "." + (fora.length ? " Ficou de fora: " + fora.join("; ") + "." : ""), fora.length);
+      return { nome:nome, bytes:bytes };
+    }catch(e){ if(J === eu) nota("Não consegui gerar o GeoPackage: " + (e && e.message || e), true); return null; }
+    finally{ eu.indo = false; if(J === eu){ eu.ov.classList.remove("gerando"); atualizar(); } }
+  }
+  window.PGPKG_gerar = function(){ return J ? gerar() : Promise.resolve(null); };   // conferência: devolve { nome, bytes }
+
+  window.PGPKG_abrir = function(origem){
+    if(J) return;
+    if(!window.PGX_dadosRelatorio || !window.GPKG_escrever || !window.MDP_utm){ alert("O gerador de GeoPackage não carregou. Recarregue a página."); return; }
+    var R = window.PGX_dadosRelatorio(), f = R.fmt;
+    if(!R.itens.length){ alert("Nenhum cadastro na visão atual: ajuste os filtros do Painel Geral."); return; }
+    var l = R.itens.map(function(it, i){ var ok = pode(it, "imo") || pode(it, "abr"); return { i:i, it:it, ctd:f.ctd(it.ctd), sps:String(f.lote(it.lote)).padStart(2, "0"), ok:ok, on:ok }; });
+    var gs = [], por = {};
+    l.forEach(function(q){ if(!por[q.sps]) gs.push(por[q.sps] = { t:q.sps, l:[] }); por[q.sps].l.push(q); });
+    var amostras = function(q){ return "<i>" + CAMADAS.map(function(c){ var t = pode(q.it, c.k); return '<u class="' + c.k + (t ? "" : " nao") + '" title="' + (t ? c.nome : "Sem KML: " + c.nome.toLowerCase()) + '"></u>'; }).join("") + "</i>"; };
+    var linha = function(q){
+      return '<label class="gpx-l' + (q.ok ? "" : " sem") + '" data-i="' + q.i + '"><input type="checkbox" data-c="' + q.i + '"' + (q.ok ? "" : " disabled") + "><span><b>" + h(q.ctd) + "</b><em>"
+        + h(q.ok ? q.it.proprietario || "sem proprietário" : "sem perímetro carregado na Técnica") + "</em></span>" + (q.ok ? amostras(q) : "") + "</label>";
+    };
+    var ov = document.createElement("div"); ov.className = "gpx"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-labelledby", "gpxTit");
+    ov.innerHTML = '<div class="gpx-cx"><header><div><h2 id="gpxTit">Perímetros em GeoPackage</h2><p>' + h(R.filtros.length ? "Visão atual: " + R.filtros.join(" · ") : "Visão atual: todos os cadastros")
+      + '</p></div><button type="button" data-a="fechar">Fechar</button></header>'
+      + '<aside><input type="search" class="gpx-busca" placeholder="Buscar CTD ou proprietário" aria-label="Buscar cadastro"><div class="gpx-lista">'
+      + gs.map(function(g){ return '<section class="gpx-g"><label class="gpx-gt"><input type="checkbox" data-g="' + h(g.t) + '"><b>SPS-' + h(g.t) + "</b><span>" + g.l.length + "</span></label>" + g.l.map(linha).join("") + "</section>"; }).join("")
+      + '<p class="gpx-nada" hidden>Nenhum cadastro com esse texto.</p></div></aside>'
+      + '<section class="gpx-ver"><div class="gpx-quem"></div><div class="gpx-tela"></div><fieldset><legend>Camadas do arquivo</legend>'
+      + CAMADAS.map(function(c){ return '<label class="gpx-cam"><input type="checkbox" data-cam="' + c.k + '" checked><u class="' + c.k + '" aria-hidden="true"></u><span><b>' + c.nome + '</b><em data-med="' + c.k + '"></em></span></label>'; }).join("")
+      + '</fieldset></section><footer><div><b class="gpx-n" aria-live="polite"></b><span class="gpx-nota" role="status"></span></div><button type="button" class="pri" data-a="baixar">Baixar GeoPackage</button></footer></div>';
+    document.body.appendChild(ov);
+    J = { ov:ov, R:R, l:l, cam:{ imo:true, abr:true }, ver:null, indo:false, tmr:0, voltar:origem || document.activeElement };
+    l.forEach(function(q){ q.row = ov.querySelector('.gpx-l[data-i="' + q.i + '"]'); q.cx = q.row.querySelector("input"); });
+    ov.addEventListener("click", function(ev){
+      if(ev.target === ov) return fechar();
+      var b = ev.target.closest("button"); if(!b) return;
+      if(b.dataset.a === "fechar") fechar(); else if(b.dataset.a === "baixar") gerar();
+    });
+    ov.addEventListener("change", function(ev){
+      var d = ev.target.dataset, on = ev.target.checked;
+      if(d.c) l[+d.c].on = on;
+      else if(d.g) l.forEach(function(q){ if(q.ok && q.sps === d.g && !q.row.hidden) q.on = on; });   // com busca, só o que está à vista
+      else if(d.cam){ J.cam[d.cam] = on; if(J.ver) mostrar(J.ver); }
+      else return;
+      nota(""); atualizar();
+    });
+    var olhar = function(ev){
+      var r = ev.target.closest && ev.target.closest(".gpx-l:not(.sem)"); if(!r || !J) return;
+      var q = l[+r.dataset.i]; clearTimeout(J.tmr);
+      if(J.ver !== q) J.tmr = setTimeout(function(){ if(J) mostrar(q); }, ev.type === "focusin" ? 0 : 140);
+    };
+    ov.addEventListener("mouseover", olhar); ov.addEventListener("focusin", olhar);
+    ov.querySelector(".gpx-busca").addEventListener("input", function(){ filtrar(this.value); });
+    document.addEventListener("keydown", tecla, true);
+    atualizar();
+    var p = l.filter(function(q){ return q.ok; })[0];
+    if(p) mostrar(p); else ov.querySelector(".gpx-tela").innerHTML = "<p>Nenhum cadastro da visão atual tem perímetro carregado na Técnica.</p>";
+    ov.querySelector(".gpx-busca").focus();
   };
 })();
 </script>
