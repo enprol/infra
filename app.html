@@ -46993,6 +46993,7 @@ function AV_gerarDescSituacao(){
     etapa("figuras (DESP 2)", function(){ if(pacote.d2figs && window.D2_setFigs) window.D2_setFigs(pacote.d2figs); });
     etapa("benfeitorias reprodutivas/não reprodutivas (itens 12/13)", function(){ if(pacote.avBenf && window.BNF_setLinhas) window.BNF_setLinhas(pacote.avBenf, pacote.avBenfTotais); });
     etapa("texto da vistoria (DESP 3)", function(){ window.__BNF_PENDENTE = false; if(window.AVSG_sincVistoria) window.AVSG_sincVistoria(); });
+    etapa("conclusão do Parecer", function(){ if(window.PAR_sincConclusao) window.PAR_sincConclusao(); });
     etapa("amostra de mercado (Terra Nua)", function(){ if(pacote.avAmostra && window.AV_preencherAmostra) window.AV_preencherAmostra(pacote.avAmostra); });
     etapa("recálculo da avaliação", function(){ if(typeof window.AV_recalcular==="function") window.AV_recalcular(); });
     // cadastros salvos com "– FTN" no código passam a mostrar a UF (29/09/2026); a pasta é renomeada no próximo Salvar
@@ -52146,6 +52147,13 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     });
   }
 
+  // 16/12/2026: com o cadastro já aberto, a frase das pendências da Conclusão automática acompanha o check list (js/117)
+  window.PAR_sincConclusao=function(){
+    if(window.PAR_ehManual("conclusao")) return;
+    var FRASE=/, subsistem pendências documentais a serem sanadas para o regular prosseguimento do procedimento administrativo\.\s*$/, t=pf("par_conclusao");
+    if(!/^Com base na documentação constante dos autos e em conformidade/.test(t) || !/EF-232(\.|, subsistem pendências[^.]*\.)\s*$/.test(t)) return;
+    if(FRASE.test(t)!==!!window.__PAR_HASNAO__) window.PAR_gerarTexto("conclusao");
+  };
   window.PAR_gerarTexto=function(qual, forcar){
     if(PAR_AUTO_CAMPO[qual]){
       if(forcar) parSetManual(qual, false);                 // "↻ Texto automático": retoma o gerado
@@ -52212,6 +52220,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     if(qual==="objetivo"){ setPF("par_objetivo", TXT_OBJETIVO); return; }
     if(qual==="regularidade"){ setPF("par_regularidade", TXT_REGULARIDADE); return; }
     if(qual==="conclusao"){
+      if(window.__BNF_PENDENTE && pf("par_conclusao")) return;   // 16/12/2026: cadastro abrindo, check list ainda não reposto — a frase das pendências saía do texto (CTD 014-CP)
       var imovel="**"+(pf("par_imovel")||"[IMÓVEL]")+"**";
       var prop="**"+(pf("par_prop")||"[PROPRIETÁRIO]")+"**";
       var hasNao=!!window.__PAR_HASNAO__;
@@ -68976,12 +68985,18 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
       + "Na área de intervenção correspondente à projeção do projeto ferroviário na faixa de domínio, "
       + (temBenfeitorias() ? "foram" : "não foram") + " identificadas benfeitorias.";
   };
+  // 16/12/2026: texto escrito por alguém antes de existir a caneta (12/12), sem a marca de editado, não é trocado pelo automático.
+  // A cópia da observação da Ficha (1.5), que era o automático antigo, continua sendo trocada: o original segue na Ficha.
+  function textoProprio(v){
+    var n = function(t){ return String(t == null ? "" : t).replace(/\s+/g, " ").trim(); }, t = n(v);
+    return !!t && !/^Vistoria realizada na data de .* identificadas benfeitorias\.$/.test(t) && t !== n(gv("fb_15_obs"));
+  }
   function vistoria(){
     if(window.__BNF_PENDENTE) return;   // 16/12/2026: cadastro abrindo, benfeitorias ainda não repostas — a frase sairia "não foram identificadas"
     var d = G("av_sg_vist_data"), o = G("av_sg_vist_obs");
     // 12/12/2026 (Fernando): o que for editado aqui (caneta) fica só aqui; o automático só escreve enquanto o campo não foi editado
     if(d && !editado("av_sg_vist_data") && d.value !== gv("fb_data")) d.value = gv("fb_data");
-    if(o && !editado("av_sg_vist_obs") && o.value !== window.AVSG_textoVistoria()) o.value = window.AVSG_textoVistoria();
+    if(o && !editado("av_sg_vist_obs") && !textoProprio(o.value) && o.value !== window.AVSG_textoVistoria()) o.value = window.AVSG_textoVistoria();
   }
 
   // ao terminar de abrir e ao salvar (js/117): a frase acompanha a Técnica mesmo sem passar pela aba Avaliação FTN. Sem data na Ficha, não mexe
@@ -83363,7 +83378,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.16-4';
+window.APP_VERSAO = '2026.12.16-5';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.15-11';
