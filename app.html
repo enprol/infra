@@ -23372,8 +23372,9 @@ function AV_gerarDescSituacao(){
     tr.innerHTML =
       // 13/11/2026 (Fernando): observação opcional da benfeitoria não reprodutiva — sai no quadro OBSERVAÇÃO da prancha, junto da descrição
       '<td><textarea class="bnf-disc" placeholder="Discriminação + memória de cálculo"></textarea><div class="bnf-fonte"></div><button type="button" class="bnf-sg-tg">▸ SGPD</button><button type="button" class="bnf-fot-tg" title="Fotografias desta benfeitoria, escolhidas entre as da aba Campo. Saem no Relatório Fotográfico, em Benfeitorias, com a discriminação como legenda.">📷 Fotos</button><input type="hidden" class="bnf-fotos"><div class="bnf-fot-th"></div>'+
-        '<button type="button" class="bnf-obs-tg" aria-expanded="false" title="Observação desta benfeitoria (ex.: cerca de uso compartilhado). Sai na prancha de situação, no quadro Observação, junto da descrição.">+ Observação</button>'+
-        '<label class="bnf-obs-box" hidden><span>Observação (vai para a prancha, em Observação)</span><input type="text" class="bnf-obs" maxlength="160" placeholder="ex.: Cerca de uso compartilhado com o confrontante"></label></td>'+
+        '<button type="button" class="bnf-obs-tg" aria-expanded="false" title="Observação desta benfeitoria (ex.: cerca de divisa). Sai na prancha de situação, no quadro Observação, junto da descrição.">+ Observação</button>'+
+        '<label class="bnf-obs-box" hidden><span>Observação (vai para a prancha, em Observação)</span><input type="text" class="bnf-obs" maxlength="160" placeholder="ex.: Cerca de divisa"></label>'+
+        '<div class="bnf-obs-pr" hidden><span>Textos prontos:</span><button type="button" class="bnf-obs-add" data-t="Cerca de divisa" title="Cerca no limite com o imóvel vizinho: o custo é dividido, então entra metade do valor unitário.">+ Cerca de divisa</button></div></td>'+
       '<td class="bnf-col-un"><input type="text" class="bnf-unid" placeholder="m"></td>'+
       '<td class="bnf-col-dep"><input type="text" class="bnf-dep" placeholder="ex: 0,42"></td>'+
       '<td class="bnf-col-qtd"><input type="text" class="bnf-qtd" placeholder="0"></td>'+
@@ -23436,9 +23437,16 @@ function AV_gerarDescSituacao(){
   // 01/12/2026 (Fernando): grau BAIXO de vulnerabilidade confirmado no Relatório Socioeconômico → o padrão das não reprodutivas
   // é "Sem depreciação" com a justificativa do grau baixo, qualquer que seja o fator da linha. Sem grau baixo, vale o fator.
   const SG_JUSTIF_BAIXA = "Conforme relatório socioeconômico, o(a) proprietário(a) apresenta grau baixo de vulnerabilidade social; as benfeitorias foram avaliadas pelo custo de reprodução, sem aplicação de depreciação.";
-  // 15/12/2026 (Fernando): a cerca compartilhada diz isso na própria justificativa (o V.U. entra pela metade), dentro dos 200 caracteres do SGPD
-  const SG_JUSTIF_BAIXA_COMP = "Conforme relatório socioeconômico, grau baixo de vulnerabilidade social do(a) proprietário(a): sem depreciação. Cerca de uso compartilhado com o confrontante: considerada metade do valor unitário.";
-  const SG_JUSTIF_COMP = "Por vulnerabilidade social, conforme relatório socioeconômico, sem aplicação de depreciação. Cerca de uso compartilhado com o confrontante: considerada metade do valor unitário.";
+  // 15/12/2026 (Fernando): a cerca de divisa diz isso na própria justificativa (o V.U. entra pela metade), dentro dos 200 caracteres do SGPD
+  /* 16/12/2026 (RCQ MED 22): o fiscal não aceita "cerca compartilhada"; o termo é "cerca de divisa". A observação "Cerca de divisa"
+     vale o mesmo que a antiga (V.U. pela metade) e o texto antigo é trocado ao abrir o cadastro (obsDivisa). */
+  const SG_RE_DIVISA = /compartilhad|cercas? de divisa/i;
+  function obsDivisa(t){
+    return t == null ? t : String(t).replace(/(cerca)(s?)\s+(?:de\s+uso\s+)?compartilhad[oa]s?(?:\s+com\s+(?:os?\s+)?(?:confrontantes?|vizinhos?))?/gi, function(m, c, p){ return c + p + " de divisa"; });
+  }
+  const SG_SUFIXO_DIVISA = " (divisa)", SG_RE_SUFIXO = /\((?:compart\.?|divisa)\)/i;   // "(compart.)" = laudos lançados antes de 16/12/2026
+  const SG_JUSTIF_BAIXA_COMP = "Conforme relatório socioeconômico, grau baixo de vulnerabilidade social do(a) proprietário(a): sem depreciação. Cerca de divisa com o confrontante: considerada metade do valor unitário.";
+  const SG_JUSTIF_COMP = "Por vulnerabilidade social, conforme relatório socioeconômico, sem aplicação de depreciação. Cerca de divisa com o confrontante: considerada metade do valor unitário.";
   // 01/12/2026 (Fernando): sem vulnerabilidade (grau 0, o confirmado ou, sem confirmação, o da Tabela 1) → Ross-Heidecke,
   // estado 3,0 (reparos simples), vida útil 20 anos, idade aparente 5 anos, em todas as não reprodutivas (K = 30,90 %).
   const SG_ROSS_PADRAO = { metodo:"Ross-Heidecke", conserv:"3,0 – Reparos simples", vidaUtil:"20,00", idade:"5,00", depreciacao:"", justificativa:"" };
@@ -23574,7 +23582,7 @@ function AV_gerarDescSituacao(){
   }
   /* Uma linha da Técnica por trecho (leader na planta); no SGPD, uma linha por tipo: soma as quantidades das linhas iguais
      (mesmo tipo, código, V.U., unidade, situação, fonte, método, compartilhada ou não). Principal não junta (cada edificação é uma).
-     A compartilhada ganha " (compart.)" no nome. Cada grupo guarda as partes (quantidades de cada linha) para conferência. */
+     A cerca de divisa ganha " (divisa)" no nome. Cada grupo guarda as partes (quantidades de cada linha) para conferência. */
   function sgAgrupar(itens){
     const out = [], idx = {};
     (itens || []).forEach(function(it){
@@ -23585,7 +23593,7 @@ function AV_gerarDescSituacao(){
       const q = sgNum(l.qtd), t = isFinite(l.total) ? l.total : NaN;
       if(idx[chave] == null){
         const s2 = Object.assign({}, s);
-        if(s2.compart && !/\(compart\.?\)/i.test(s2.nome || "")) s2.nome = sgAbreviar(s2.nome, SG_LIMITES.nome - 11) + " (compart.)";   // cabe nos 50 com o sufixo
+        if(s2.compart && !SG_RE_SUFIXO.test(s2.nome || "")) s2.nome = sgAbreviar(s2.nome, SG_LIMITES.nome - SG_SUFIXO_DIVISA.length) + SG_SUFIXO_DIVISA;   // cabe nos 50 com o sufixo
         idx[chave] = out.length;
         out.push({ s:s2, linha:{ qtd: isFinite(q) ? q : 0, vu:l.vu, total:t }, partes:[l.qtd] });
       } else {
@@ -23593,7 +23601,7 @@ function AV_gerarDescSituacao(){
         g.linha.qtd += isFinite(q) ? q : 0;
         g.linha.total = isFinite(g.linha.total) && isFinite(t) ? g.linha.total + t : NaN;
         g.partes.push(l.qtd);
-        if(String(g.s.nome || "").length > 50 && String(s.nome || "").length <= 50 && s.nome) g.s.nome = s.compart && !/\(compart\.?\)/i.test(s.nome) ? sgAbreviar(s.nome, SG_LIMITES.nome - 11) + " (compart.)" : s.nome;
+        if(String(g.s.nome || "").length > 50 && String(s.nome || "").length <= 50 && s.nome) g.s.nome = s.compart && !SG_RE_SUFIXO.test(s.nome) ? sgAbreviar(s.nome, SG_LIMITES.nome - SG_SUFIXO_DIVISA.length) + SG_SUFIXO_DIVISA : s.nome;
       }
     });
     out.forEach(function(g){
@@ -23771,7 +23779,7 @@ function AV_gerarDescSituacao(){
   }
   /* 12/12/2026 (Fernando): a depreciação é da DESP 3 (painel do SGPD). O fator da coluna Depreciação da Técnica era do fluxo antigo:
      ao abrir a linha ele MUDA DE LUGAR (migrarFator), sem mudar o valor:
-       - cerca com 0,5 (o custo dividido com o vizinho: paga-se metade do V.U.) vira a marca "Cerca compartilhada" do SGPD (V.U. pela metade);
+       - cerca com 0,5 (o custo dividido com o vizinho: paga-se metade do V.U.) vira a marca "Cerca de divisa" do SGPD (V.U. pela metade);
        - qualquer outro fator fica no painel do SGPD da DESP 3, campo "Fator antigo da Técnica" (sg.fator), visível e editável;
        - sg.migr guarda de onde veio (fator, data e o que virou), para o selo "herdado da Técnica". A coluna da Técnica fica vazia. */
   function fatorTxt(tr){ const u = sgLer(tr); return "fator" in u ? String(u.fator || "").trim() : String(tr.querySelector(".bnf-dep")?.value || "").trim(); }
@@ -23783,8 +23791,8 @@ function AV_gerarDescSituacao(){
     let compart = !!u.compart;
     if(tipo === "acessoria" && !("compart" in u)){
       const obs = String(tr.querySelector(".bnf-obs")?.value || ""), disc = String(tr.querySelector(".bnf-disc")?.value || "");
-      compart = /compartilhad/i.test(obs) || (num && f === 0.5 && /cerca/i.test(disc));
-      if(compart && !/compartilhad/i.test(obs)){ u.compart = true; migr.k.push("compart"); }
+      compart = SG_RE_DIVISA.test(obs) || (num && f === 0.5 && /cerca/i.test(disc));
+      if(compart && !SG_RE_DIVISA.test(obs)){ u.compart = true; migr.k.push("compart"); }
     }
     // o que sobra do fator depois da metade da compartilhada (0,5 → 1: nada sobra); texto (ex.: PRODUTIVA) fica só para o memorial
     const resto = num ? (compart && tipo === "acessoria" ? Math.min(1, f * 2) : f) : NaN;
@@ -23801,10 +23809,10 @@ function AV_gerarDescSituacao(){
     a.nome = sgAbreviar(String(tr.querySelector(".bnf-disc")?.value || "").split(/\r?\n/)[0], SG_LIMITES.nome);   // 1ª linha da discriminação, abreviada até caber
     if(tipo !== "principal") a.unidade = sgUnidade(tr.querySelector(".bnf-unid")?.value);   // grafia do SGPD; a grandeza do RGV não muda
     if(tipo === "acessoria"){
-      // 01/12/2026 (Fernando): cerca compartilhada = observação "…compartilhad…" ou fator 0,5 numa cerca. Na Técnica fica numa linha
+      // 01/12/2026 (Fernando): cerca compartilhada = observação "Cerca de divisa" (antes "…compartilhad…") ou fator 0,5 numa cerca. Na Técnica fica numa linha
       // própria (leader na planta); no SGPD vai somada às do mesmo tipo, com V.U. pela metade; a depreciação segue a regra do grau como em qualquer benfeitoria (só a baixa vulnerabilidade fica sem).
       const obs = String(tr.querySelector(".bnf-obs")?.value || ""), disc = String(tr.querySelector(".bnf-disc")?.value || "");
-      a.compart = typeof compartUsr === "boolean" ? compartUsr : (/compartilhad/i.test(obs) || (f === 0.5 && /cerca/i.test(disc)));
+      a.compart = typeof compartUsr === "boolean" ? compartUsr : (SG_RE_DIVISA.test(obs) || (f === 0.5 && /cerca/i.test(disc)));
     }
     if(tipo !== "reprodutiva"){
       const sgf = a.compart ? Math.min(1, f * 2) : f;    // a metade da compartilhada vai no V.U., não na depreciação (0,5 não vira depreciação)
@@ -23849,7 +23857,7 @@ function AV_gerarDescSituacao(){
       }).join("") + '</tr>';
       if(l.partes || l.compart || l.conv) h += '<tr class="sgq-just"><td colspan="'+cols.length+'">' + (l.partes ? 'Soma das linhas da Técnica (cada uma com seu leader na planta): ' + esc(l.partes) + (l.unidade && !l.conv ? " " + esc(l.unidade) : "") : '') +
         (l.conv ? (l.partes ? ' · ' : '') + 'Convertido para caber nas 2 casas do SGPD: ' + esc(l.conv) : '') +
-        (l.compart ? (l.partes || l.conv ? ' · ' : '') + 'Cerca compartilhada: V.U. pela metade (arredondado para cima)' : '') + '</td></tr>';
+        (l.compart ? (l.partes || l.conv ? ' · ' : '') + 'Cerca de divisa: V.U. pela metade (arredondado para cima)' : '') + '</td></tr>';
       if(l.justificativa) h +='<tr class="sgq-just"><td colspan="'+cols.length+'">Justificativa: <span class="sgq-c" title="Clique para copiar">'+esc(l.justificativa)+'</span></td></tr>';
     });
     h += '</tbody>';
@@ -23957,7 +23965,7 @@ function AV_gerarDescSituacao(){
   function comentarios(tr, s){
     const out = [], obs = String(tr.querySelector(".bnf-obs")?.value || "").trim();
     if(obs) out.push({ k:"obs", rot:"Observação", t:obs });
-    if(s.compart && !/compartilhad/i.test(obs)) out.push({ k:"comp", rot:"Uso compartilhado", t:"Cerca de uso compartilhado: o custo é dividido com o vizinho, então no SGPD entra com o V.U. pela metade. A depreciação segue a regra do grau (só a baixa vulnerabilidade fica sem)." });
+    if(s.compart && !SG_RE_DIVISA.test(obs)) out.push({ k:"comp", rot:"Cerca de divisa", t:"Cerca de divisa: o custo é dividido com o vizinho, então no SGPD entra com o V.U. pela metade. A depreciação segue a regra do grau (só a baixa vulnerabilidade fica sem)." });
     const fx = String(s.fator || "").trim();
     if(fx) out.push({ k:"fat", rot:"Fator antigo da Técnica", t:"A linha trazia o fator " + fx + " na coluna Depreciação da Técnica (fluxo antigo). Ele continua valendo e agora está no painel do SGPD (campo \"Fator antigo da Técnica\"): " +
       (!(brnum(fx) > 0) ? "é texto, não muda o valor (sai só no memorial)." : s.tipo === "reprodutiva" ? "multiplica o V.U. do SGPD." : "sem grau de vulnerabilidade que defina o método, vira depreciação \"Outro\".") + " Confira; apague o campo para deixar de aplicar." });
@@ -23987,7 +23995,7 @@ function AV_gerarDescSituacao(){
     const em = function(n){ return n.length ? '<em>' + esc(n.join(" · ")) + '</em>' : ''; };
     return '<div class="fx qt"><small>Quantidade</small><b>' + esc(q) + (u ? ' <i>' + esc(u) + '</i>' : '') + '</b>' + em(nq) + '</div><div class="fx-seta">×</div>' +
       '<div class="fx vu' + (meia ? ' meia' : '') + '"><small>Valor unitário</small>' +
-        (meia ? '<s title="Valor unitário cheio">' + brl(meia.cheio) + '</s><b>' + brl(meia.meia) + '</b><span class="fx-meia" title="Cerca de uso compartilhado: o custo é dividido com o vizinho, então entra metade do valor unitário (arredondada para cima no centavo).">−50% · cerca compartilhada</span>'
+        (meia ? '<s title="Valor unitário cheio">' + brl(meia.cheio) + '</s><b>' + brl(meia.meia) + '</b><span class="fx-meia" title="Cerca de divisa: o custo é dividido com o vizinho, então entra metade do valor unitário (arredondada para cima no centavo).">−50% · cerca de divisa</span>'
               : '<b>' + esc(v) + '</b>') + em(nv) + '</div>' + (seta ? '<div class="fx-seta">' + seta + '</div>' : '');
   }
   function espelhoSgpd(){
@@ -24068,7 +24076,7 @@ function AV_gerarDescSituacao(){
       kp("com").textContent = nCom;
       host.querySelector(".bnf-kpi.com").classList.toggle("tem", nCom > 0);
       const ale = host.querySelector(".bnf-ale"); ale.hidden = !nAlerta;
-      if(nAlerta) kp("aletxt").textContent = nAlerta === 1 ? "1 benfeitoria tem comentário da Técnica que ainda não foi lido (ex.: cerca compartilhada). Leia antes de depreciar." : nAlerta + " benfeitorias têm comentários da Técnica ainda não lidos (ex.: cercas compartilhadas). Leia antes de depreciar.";
+      if(nAlerta) kp("aletxt").textContent = nAlerta === 1 ? "1 benfeitoria tem comentário da Técnica que ainda não foi lido (ex.: cerca de divisa). Leia antes de depreciar." : nAlerta + " benfeitorias têm comentários da Técnica ainda não lidos (ex.: cercas de divisa). Leia antes de depreciar.";
       host.classList.toggle("vazio", !linhas.length);
       filtroVazio(host);
     });
@@ -24196,7 +24204,7 @@ function AV_gerarDescSituacao(){
     } else if(s.tipo === "acessoria"){
       h += '<div class="bnf-sg-tit">Custo de benfeitoria acessória (SGPD, 11.3)</div>' +
         campoTxt("nome", "Benfeitoria", s.nome, "bnf-sg-media") + campoTxt("unidade", "Unidade", s.unidade) + situacao(s) +
-        campoChk("compart", "Cerca compartilhada — o custo é dividido com o vizinho: no SGPD, V.U. pela metade, somada às linhas iguais (a depreciação segue o grau de vulnerabilidade)", s.compart).replace("bnf-sg-chk", "bnf-sg-chk bnf-sg-larga") + campoTxt("bdi", "B.D.I (%)", s.bdi) +
+        campoChk("compart", "Cerca de divisa — o custo é dividido com o vizinho: no SGPD, V.U. pela metade, somada às linhas iguais (a depreciação segue o grau de vulnerabilidade)", s.compart).replace("bnf-sg-chk", "bnf-sg-chk bnf-sg-larga") + campoTxt("bdi", "B.D.I (%)", s.bdi) +
         fonteDataBase(s, "Fonte do V.U") + campoTxt("codigo", "Código da Composição", s.codigo) +
         '<div class="bnf-sg-tit">Custo de reedição</div>' + campoFator(s) + blocoDep(s);
     } else {
@@ -24291,7 +24299,7 @@ function AV_gerarDescSituacao(){
     const lq = linhaApp(tr), meia = vuMeia(s, lq), un = tr.querySelector(".bnf-unid")?.value || "";
     let h = '<div class="bnf-sg-conta">';
     if(s.tipo !== "principal") h += '<span>Quantidade <b>' + esc(lq.qtd || "—") + (lq.qtd && un ? " " + esc(un) : "") + '</b></span>' +
-      '<span>Valor unitário ' + (meia ? '<s>' + brl(meia.cheio) + '</s><b>' + brl(meia.meia) + '</b> <span class="fx-meia">−50% · cerca compartilhada</span>'
+      '<span>Valor unitário ' + (meia ? '<s>' + brl(meia.cheio) + '</s><b>' + brl(meia.meia) + '</b> <span class="fx-meia">−50% · cerca de divisa</span>'
         : '<b>' + (s.tipo === "reprodutiva" ? brl(sgNum(s.vuSgpd)) : brl(sgNum(lq.vu))) + '</b>') + '</span>';
     if(s.tipo === "reprodutiva") h += '<span>Valor total no SGPD <b>' + (isFinite(r.custo) ? "R$ " + sgFmt(r.custo) : "—") + '</b></span>';
     else {
@@ -24399,25 +24407,39 @@ function AV_gerarDescSituacao(){
       obsTg.textContent = obsBox.hidden ? (tem ? "▸ Observação" : "+ Observação") : "▾ Observação";
       obsTg.setAttribute("aria-expanded", obsBox.hidden ? "false" : "true");
       obsTg.classList.toggle("tem", tem);
+      tr.querySelector(".bnf-obs-pr").hidden = obsBox.hidden;
     };
     if(obsTg){
       obsTg.addEventListener("click", function(){ obsSync(obsBox.hidden); if(!obsBox.hidden) obsIn.focus(); });
       obsIn.addEventListener("input", function(){ obsTg.classList.toggle("tem", !!obsIn.value.trim()); });
+      tr.querySelector(".bnf-obs-pr").addEventListener("click", function(ev){   // texto pronto: entra uma vez só, depois do que já estiver escrito
+        const b = ev.target.closest(".bnf-obs-add"); if(!b) return;
+        const v = obsIn.value.trim(), t = b.dataset.t;
+        if(v.toLowerCase().indexOf(t.toLowerCase()) < 0){
+          obsIn.value = v ? v.replace(/[.;\s]+$/, "") + "; " + t : t;
+          obsIn.dispatchEvent(new Event("input", { bubbles:true })); obsIn.dispatchEvent(new Event("change", { bubbles:true }));
+        }
+        obsIn.focus();
+      });
     }
     tr.querySelectorAll("input,textarea").forEach(el=> el.addEventListener("input", function(){
       BNF_recalc();
-      if(/bnf-obs|bnf-fotos/.test(el.className)) return;                                // qtd/dep/V.U. mudam os automáticos do SGPD
+      if(/bnf-fotos/.test(el.className)) return;                                        // qtd/dep/V.U. e a observação (cerca de divisa) mudam os automáticos do SGPD
       montarSg(tr, grupoDe(tr));
     }));
     if(dados){
       const set=(cls,v)=>{ const e=tr.querySelector(cls); if(e&&v!=null) e.value=v; };
       set(".bnf-disc",dados.disc); set(".bnf-dep",dados.dep); set(".bnf-estado",dados.estado);
       set(".bnf-unid",dados.unid); set(".bnf-qtd",dados.qtd); set(".bnf-vu",dados.vu);
-      set(".bnf-obs",dados.obs); obsSync();
+      set(".bnf-obs",obsDivisa(dados.obs)); obsSync();
       if(Array.isArray(dados.fotos)) set(".bnf-fotos", dados.fotos.join("|"));   // 12/12/2026: fotos da benfeitoria (js/220)
       if(dados.tabela){ tr.dataset.tabela = dados.tabela; }
       if(dados.img){ tr.dataset.img = dados.img; }
-      if(dados.sg && typeof dados.sg === "object"){ tr.dataset.sg = JSON.stringify(dados.sg); }
+      if(dados.sg && typeof dados.sg === "object"){ 
+        const sg = Object.assign({}, dados.sg);                              // 16/12/2026: mesmo termo novo no "Ciente" (não pede de novo) e no que foi editado à mão
+        ["ciente","justificativa"].forEach(function(k){ if(typeof sg[k] === "string") sg[k] = obsDivisa(sg[k]).replace(/(obs:cerca de divisa)\|comp:[^|]*/i, "$1"); });
+        tr.dataset.sg = JSON.stringify(sg);
+      }
       migrarFator(tr, grupo);                                                // 12/12/2026: fator antigo da Técnica → painel do SGPD (DESP 3)
       const fonteEl = tr.querySelector(".bnf-fonte");
       if(fonteEl && dados.tabela){ fonteEl.textContent = textoFonte(dados.tabela); }
@@ -81587,6 +81609,10 @@ html.apr-ativa #appver-selo{ display:none !important; }
 #panel-avaliacao .bnf-obs-box[hidden], #panel-desp1-tecnica .bnf-obs-box[hidden]{display:none;}
 #panel-avaliacao .bnf-obs-box > span, #panel-desp1-tecnica .bnf-obs-box > span{display:block; font-size:11px; color:#55616F; margin-bottom:2px;}
 #panel-avaliacao .bnf-obs-box .bnf-obs, #panel-desp1-tecnica .bnf-obs-box .bnf-obs{width:100%; box-sizing:border-box;}
+#panel-avaliacao .bnf-obs-pr, #panel-desp1-tecnica .bnf-obs-pr{display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:5px; font-size:11px; color:#55616F;}
+#panel-avaliacao .bnf-obs-pr[hidden], #panel-desp1-tecnica .bnf-obs-pr[hidden]{display:none;}
+#panel-avaliacao .bnf-obs-add, #panel-desp1-tecnica .bnf-obs-add{border:1px solid #1F6FC0; background:#fff; color:#1F6FC0; border-radius:12px; padding:2px 10px; font-size:11px; font-weight:600; cursor:pointer;}
+#panel-avaliacao .bnf-obs-add:hover, #panel-desp1-tecnica .bnf-obs-add:hover{background:#eaf3fc;}
 #panel-desp1-planta .car-obs-nota{font-style:normal; color:#55616F;}
 #panel-avaliacao .bnf-mv, #panel-desp1-tecnica .bnf-mv{
   border:none; background:#eef4fa; color:#1F6FC0; border-radius:5px; width:26px; height:26px; cursor:pointer; font-weight:700; margin-right:4px;
@@ -83337,7 +83363,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.16-3';
+window.APP_VERSAO = '2026.12.16-4';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.15-11';
