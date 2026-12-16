@@ -16302,7 +16302,7 @@ if(document.readyState === "loading") document.addEventListener("DOMContentLoade
     const r = window.BENF_cercaValor(tabKey, esp, fios);
     if(!r) return;
     const tabLabel = window.BENF_CERCA_TABS[tabKey].label.split(" — ")[1];
-    const disc = "Cerca de madeira "+tabLabel.toLowerCase()+" — espaçamento "+esp.replace(".",",")+" m entre estacas, "+fios+" fio(s)";
+    const disc = tabLabel+" — espaçamento "+esp.replace(".",",")+" m entre estacas, "+fios+" fio(s)";
     const fn = window[CTX.addFnName];
     if(typeof fn === "function"){
       fn(CTX.grupo, {disc: disc, unid: "m", vu: r.valor, tabela: r.tabela, img: r.img});
@@ -21386,7 +21386,9 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     { k:"amo", t:"Planilha da Amostra e Mapa de Localização dos Dados de Mercado", capa:["PLANILHA DA AMOSTRA E MAPA DE LOCALIZAÇÃO", "DOS DADOS DE MERCADO"] },
     { k:"art", t:"Anotação de Responsabilidade Técnica (ART)", capa:["ANOTAÇÃO DE RESPONSABILIDADE", "TÉCNICA (ART)"] }
   ];
-  let ANX_SEL = null;                                                                // seleção do "Baixar material técnico" (null = todos os disponíveis)
+  const ANX_OPCIONAL = { orc:true };                                                 // 16/12/2026 (Fernando): existe, mas só sai quando marcado à mão (as tabelas vão nos custos do SGPD)
+  let ANX_SEL = null;                                                                // seleção do "Baixar material técnico" (null = os disponíveis, menos os opcionais)
+  let ANX_AVULSO = false;                                                            // orçamentos para o SGPD: sem folha de rosto
   // só benfeitorias: Orçamentos e Metodologia vêm primeiro (15/12/2026); nos demais casos, a ordem de sempre
   function anxOrdem(){
     if(abrang().v !== "bf") return ANX_ORDEM;
@@ -21399,7 +21401,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
   }
   function anxPlano(){
     const d = anxDisponiveis(), R = ["I","II","III","IV","V","VI","VII","VIII","IX","X"]; let n = 0; const o = {};
-    anxOrdem().forEach(function(a){ if(d[a.k] && (!ANX_SEL || ANX_SEL[a.k])) o[a.k] = R[n++]; });
+    anxOrdem().forEach(function(a){ if(d[a.k] && (ANX_SEL ? ANX_SEL[a.k] : !ANX_OPCIONAL[a.k])) o[a.k] = R[n++]; });
     return o;
   }
   // folha de rosto do anexo (centrada na área de texto: manual §2.1)
@@ -21441,7 +21443,8 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
       else { const s = window.BENF_imgSrc(k); if(s) srcs.push(s); }
     });
     if(!srcs.length) return;
-    const {jsPDF} = window.jspdf, doc = new jsPDF({unit:"pt",format:"a4",compress:true}), ctx = ctxAnx(doc, procRef, "orc");
+    const {jsPDF} = window.jspdf, doc = new jsPDF({unit:"pt",format:"a4",compress:true}), ctx = ANX_AVULSO ? ctxRel(doc, procRef, "DESP-3 (Custo das Benfeitorias)", 0) : ctxAnx(doc, procRef, "orc");
+    if(!ANX_AVULSO){
     novaPagina(doc,ctx);                                                             // capa
     doc.setDrawColor(31,111,192); doc.setLineWidth(1.2); doc.line(ctx.CX-90, ctx.H/2-34, ctx.CX+90, ctx.H/2-34);
     doc.setFont("helvetica","bold"); doc.setFontSize(24); doc.setTextColor(23,90,159);
@@ -21449,6 +21452,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     doc.setFontSize(15); doc.setTextColor(30,40,55);
     doc.text("ORÇAMENTOS", ctx.CX, ctx.H/2+20, {align:"center"});
     doc.line(ctx.CX-90, ctx.H/2+36, ctx.CX+90, ctx.H/2+36);
+    }
     novaPagina(doc,ctx);
     if(rgvAtivo()){   // RGV-2: quadros = Anexo 2; composições = Anexos 3 (não reprodutivas) e 5 (reprodutivas)
       secBar(doc,ctx,comComp ? "TABELAS DO RGV-2 — ANEXOS 2, 3 E 5" : "TABELAS DO RGV-2 — ANEXO 2");
@@ -22626,7 +22630,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     opts = opts || {};
     if(opts.memorial !== false && abrang().v === "nada") throw new Error("este cadastro está marcado como \"Nada será avaliado\" (DESP 3 › Avaliação FTN), então não há Memorial de Cálculo.");
     return window.AV_comModo("ftn", async function(){
-      ANX_SEL = opts.sel || null;
+      ANX_SEL = opts.sel || null; ANX_AVULSO = !!opts.avulso;
       try{
         window.AV_recalcular();
         try{ if(window.BENF_carregarImgs) await window.BENF_carregarImgs(); }catch(err){}
@@ -22664,60 +22668,20 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
         }
         if(!out.getPageCount()) return null;
         return await out.save();
-      } finally { ANX_SEL = null; }
+      } finally { ANX_SEL = null; ANX_AVULSO = false; }
     });
   };
-  /* 15/12/2026 (Fernando, RCQ MED 22): "Tabela de Custos/Memória de Cálculo" de cada custo de benfeitoria no SGPD. O fiscal apontou os
-     orçamentos repetidos (as tabelas do RGV iam aqui e no Memorial de Cálculo): agora é uma folha timbrada que remete ao Memorial de Cálculo,
-     em Orçamentos, SEM citar página nem número de anexo. Documento sem capa (manual §2.4.3). Devolve os bytes do PDF. */
-  window.AVFTN_folhaOrcamento = function(){
-    const {jsPDF} = window.jspdf, doc = new jsPDF({unit:"pt",format:"a4",compress:true});
-    const ctx = ctxRel(doc, val("fv_processo"), "DESP-3 (Custo das Benfeitorias)", 0), L = ctx.MR - ctx.ML;
-    const FT = DOCPDF.fonteCorpo(doc), DT = DOCPDF.T, mm = function(v){ return v*MM; };
-    novaPagina(doc,ctx);
-    doc.setFont(FT,"bold"); doc.setFontSize(DT.topico.tam); doc.setTextColor(0,0,0);
-    doc.text("TABELA DE CUSTOS DAS BENFEITORIAS", ctx.CX, ctx.y + mm(5), {align:"center"}); ctx.y += mm(14);
-    const mun = [val("av_municipio"), val("av_uf")].filter(Boolean).join("/");
-    [["Processo administrativo", val("fv_processo")], ["Proprietário / ocupante", val("av_nome")], ["Município / UF", mun]].forEach(function(c){
-      doc.setFont(FT,"bold"); doc.setFontSize(DT.corpo.tam); const rot = c[0] + ": ", w = doc.getTextWidth(rot);
-      doc.text(rot, ctx.ML, ctx.y + mm(4)); doc.setFont(FT,"normal");
-      doc.splitTextToSize(String(c[1] || "—"), L - w).forEach(function(l){ doc.text(l, ctx.ML + w, ctx.y + mm(4)); ctx.y += mm(DT.corpo.lh); });
-    });
-    ctx.y += mm(6);
-    const ls = doc.splitTextToSize("As tabelas do Relatório Genérico de Valores (RGV) que fundamentam os custos das benfeitorias deste cadastro constam no Memorial de Cálculo, em Orçamentos.", L);
-    ls.forEach(function(l, i){ if(i < ls.length - 1) justificarLinha(doc, l, ctx.ML, ctx.y + mm(4), L, DT.corpo.tam); else doc.text(l, ctx.ML, ctx.y + mm(4)); ctx.y += mm(DT.corpo.lh); });
-    ctx.y += mm(6);
-    // que tabela vale para cada benfeitoria: só o número da tabela, sem a página
-    const vistos = {}, linhas = [];
-    ["121","122","123","124","13"].forEach(function(g){
-      window.BNF_lerLinhas(g).forEach(function(l){
-        if(!(l.disc || l.vu) || !l.tabela) return;
-        const t = String((typeof window.BENF_citacao === "function" ? window.BENF_citacao(l).tabela : l.tabela) || "").replace(/\s*\(p[áa]gs?\.[^)]*\)/gi, "").trim();
-        const n = String(l.disc || "").split(/\r?\n/)[0].trim().replace(/^([A-Za-zÀ-ÿ ]{6,}?)\s+\1(?=\s)/i, "$1"), k = n + "|" + t;
-        if(t && !vistos[k]){ vistos[k] = 1; linhas.push([n, t]); }
-      });
-    });
-    if(linhas.length){
-      const K = DT.tabela, x0 = ctx.ML/MM, w0 = L/MM, w1 = w0*0.75;
-      const cab = function(){ ctx.y = DOCPDF.tabelaCab(doc, { fonte:FT, x:x0, y:ctx.y/MM, w:w0, tam:8.5, cols:[{ t:"Benfeitoria", x:x0 + 1.5 }, { t:"Tabela do RGV", x:x0 + w1 + 1.5 }] }) * MM; };
-      cab();
-      linhas.forEach(function(r, i){
-        doc.setFont(FT,"normal"); doc.setFontSize(8.5);
-        const a = doc.splitTextToSize(r[0], mm(w1 - 3)), h = a.length*mm(3.9) + mm(2.2);
-        if(ctx.y + h > ctx.MB){ novaPagina(doc,ctx); cab(); }
-        DOCPDF.tabelaZebra(doc, x0, ctx.y/MM, w0, h/MM, i);
-        const c = K.corpoCor || [40,51,63]; doc.setFont(FT,"normal"); doc.setFontSize(8.5); doc.setTextColor(c[0],c[1],c[2]);
-        a.forEach(function(l, k){ doc.text(l, ctx.ML + mm(1.5), ctx.y + mm(3.4) + k*mm(3.9)); });
-        doc.text(r[1], ctx.ML + mm(w1 + 1.5), ctx.y + mm(3.4));
-        ctx.y += h; DOCPDF.tabelaLinha(doc, x0, ctx.y/MM, w0);
-      });
-    }
-    doc.deletePage(1);                                                               // a 1ª página (em branco) nasce com o documento
-    return doc.output("arraybuffer");
+  /* 16/12/2026 (Fernando, pedido do fiscal): as tabelas do RGV vão SÓ em "Tabela de Custos/Memória de Cálculo" de cada custo de benfeitoria no
+     SGPD; o material técnico sai sem o anexo Orçamentos (ANX_OPCIONAL). Volta a ser o PDF com as tabelas; a folha timbrada de 15/12, que remetia
+     ao Memorial de Cálculo, acabou. Documento avulso: sem folha de rosto nem número de anexo. Devolve os bytes do PDF. */
+  window.AVFTN_orcamentoSgpd = async function(){
+    const b = await window.AVFTN_buildBytes({ sel:{ orc:true }, memorial:false, so:"orc", avulso:true });
+    if(!b) throw new Error("nenhuma tabela do RGV encontrada para as benfeitorias deste cadastro");
+    return b;
   };
   // o que este cadastro tem para os anexos (o botão "Baixar material técnico" usa para habilitar/numerar)
   window.AVFTN_disponiveis = function(){ try{ return anxDisponiveis(); }catch(e){ return { rot:true }; } };
-  window.AVFTN_anexosOrdem = function(){ return anxOrdem().map(function(x){ return { k:x.k, t:x.t }; }); };
+  window.AVFTN_anexosOrdem = function(){ return anxOrdem().map(function(x){ return { k:x.k, t:x.t, opcional:!!ANX_OPCIONAL[x.k] }; }); };
   // folha de rosto de uma parte do material técnico (PDF de uma página)
   // capa única do material técnico (15/10/2026): CTD/SPS no título, sumário numerado por DESP.
   // grupos = [{ n:1, t:"DESP 1", itens:["Ficha …", …] }, …]
@@ -23865,15 +23829,15 @@ function AV_gerarDescSituacao(){
   function sgqCaixa(marcada, texto){ return '<div class="sgq-cx">'+(marcada ? "☑" : "☐")+' '+esc(texto)+(marcada ? ' <em>(deixar marcada)</em>' : ' <em>(desmarcar no SGPD)</em>')+'</div>'; }
   const COL_REED = [["nome","Benfeitoria"],["metodo","Método de Depreciação"],["vida","Vida Útil (anos)",1],["idade","Idade (anos)",1],["conserv","Conservação"],
     ["residual","Residual (%)",1],["depreciacao","Depreciação (%)",1],["resultante","Depreciação Resultante (%)",1],["reedicao","Custo de Reedição (R$)",1]];
-  /* Memória de cálculo de cada custo no SGPD. 15/12/2026: folha timbrada que remete ao Memorial de Cálculo, em Orçamentos (AVFTN_folhaOrcamento,
-     js/098); até então eram as próprias tabelas do RGV, repetidas no material técnico. Um arquivo serve todas as linhas. */
+  /* Memória de cálculo de cada custo no SGPD. 16/12/2026 (pedido do fiscal): as próprias tabelas do RGV (AVFTN_orcamentoSgpd, js/098), que
+     deixaram de sair no material técnico. Um arquivo serve todas as linhas. */
   function memNome(){ let c = ""; try{ c = window.__CTDsuf ? window.__CTDsuf() : ""; }catch(e){} return "orcamento_" + String(c || "cadastro").trim().replace(/\s+/g, "-") + ".pdf"; }
   function memDisponivel(){ try{ return !!(window.AVFTN_disponiveis && window.AVFTN_disponiveis().orc); }catch(e){ return false; } }
   function memBarra(n, temOutro){
     if(!n) return "";
     const ok = memDisponivel();
     return '<div class="sgq-mem"><div><b>Tabela de Custos/Memória de Cálculo</b> (anexo .pdf de cada custo no SGPD): ' +
-      (ok ? '<code>' + esc(memNome()) + '</code> — folha timbrada que informa que as tabelas do RGV constam no Memorial de Cálculo, em Orçamentos. O mesmo arquivo serve todas as linhas.'
+      (ok ? '<code>' + esc(memNome()) + '</code> — tabelas do RGV das benfeitorias lançadas. O mesmo arquivo serve todas as linhas. Elas vão só aqui: o material técnico sai sem Orçamentos.'
           : '<span class="sgq-dif">sem benfeitorias com tabela do RGV: não há orçamento para gerar (anexe a memória à mão).</span>') +
       (temOutro ? '<br><span class="sgq-dif">Método Outro: o SGPD pede também o Arquivo de Cálculo (.pdf) com a conta da depreciação.</span>' : '') + '</div>' +
       (ok ? '<div class="sgq-mem-bt"><button type="button" class="vbtn vbtn-ghost vbtn-sm" data-memcalc="ver">👁 Ver</button>' +
@@ -23882,12 +23846,12 @@ function AV_gerarDescSituacao(){
   let memGerando = false;
   async function memGerar(ver, bt){
     if(memGerando) return;
-    if(!window.AVFTN_folhaOrcamento || !window.jspdf){ alert("O gerador do material técnico não está disponível nesta página."); return; }
+    if(!window.AVFTN_orcamentoSgpd || !window.jspdf){ alert("O gerador do material técnico não está disponível nesta página."); return; }
     memGerando = true;
     const nome = memNome(), pv = ver && window.DOCS_previaJanela ? window.DOCS_previaJanela("Memória de cálculo (SGPD)", bt, function(){ return memGerar(false, bt); }) : null;
     const rot = bt ? bt.textContent : ""; if(bt){ bt.disabled = true; bt.textContent = "Gerando…"; }
     try{
-      const blob = new Blob([window.AVFTN_folhaOrcamento()], { type:"application/pdf" });
+      const blob = new Blob([await window.AVFTN_orcamentoSgpd()], { type:"application/pdf" });
       if(ver){ if(pv) pv.mostrar(blob); else window.open(URL.createObjectURL(blob), "_blank"); return; }
       if(window.FS_salvar) await window.FS_salvar(blob, nome);
       else { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 5000); }
@@ -24383,6 +24347,8 @@ function AV_gerarDescSituacao(){
     cont.addEventListener("input", mudou); cont.addEventListener("change", mudou);
   }
 
+  // 16/12/2026: o seletor de cercas gravava "Cerca de madeira cerca de madeira de…"; as linhas já salvas são limpas ao abrir
+  function semRepetirNome(t){ return String(t == null ? "" : t).replace(/^([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ ]{5,}?)\s+\1(?=\s)/i, "$1"); }
   window.BNF_addLinha = function(grupo, dados){
     const tbody = document.querySelector('.bnf-tab[data-grupo="'+grupo+'"] tbody');
     if(!tbody) return;
@@ -24428,7 +24394,7 @@ function AV_gerarDescSituacao(){
     }));
     if(dados){
       const set=(cls,v)=>{ const e=tr.querySelector(cls); if(e&&v!=null) e.value=v; };
-      set(".bnf-disc",dados.disc); set(".bnf-dep",dados.dep); set(".bnf-estado",dados.estado);
+      set(".bnf-disc",dados.disc == null ? dados.disc : semRepetirNome(dados.disc)); set(".bnf-dep",dados.dep); set(".bnf-estado",dados.estado);
       set(".bnf-unid",dados.unid); set(".bnf-qtd",dados.qtd); set(".bnf-vu",dados.vu);
       set(".bnf-obs",obsDivisa(dados.obs)); obsSync();
       if(Array.isArray(dados.fotos)) set(".bnf-fotos", dados.fotos.join("|"));   // 12/12/2026: fotos da benfeitoria (js/220)
@@ -51298,17 +51264,22 @@ window.UFOTO_rodapeHTML=rodapeHTML;
           { var __mp = null; try{ __mp = window.CAMPO_mapaPara ? await window.CAMPO_mapaPara(fotosItens, { area:true }) : null; }catch(e){}   // mapa geral das fotos de campo deste relatório (20/10/2026)
             if(__mp){ const mw = cw, mh = mw*__mp.h/__mp.w; if(yc + mh + 6 > botY){ rod(); nova(); } try{ pdf.addImage(__mp.url, "JPEG", mL, yc, mw, mh); }catch(e){} yc += mh + 1.5; pdf.setFont(FONT,"italic"); pdf.setFontSize(8.5); pdf.setTextColor(70,70,70); pdf.text("Mapa de localização das fotografias", mL + cw/2, yc + 2.6, {align:"center"}); if(window.CAMPO_OBS_MAPA){ pdf.setFontSize(7.5); pdf.text(window.CAMPO_OBS_MAPA, mL + cw/2, yc + 6.2, {align:"center"}); yc += 3.6; } pdf.setFont(FONT,"normal"); pdf.setTextColor(0,0,0); yc += 7; } }
           // com o mapa, cada foto leva o número do alfinete ("Foto 01 – legenda")
-          const temLeg=fotosLeg.some(Boolean), fw=(cw-6)/2, fh=fw*0.72, capH=(__mp||temLeg)?5:0; let col=0, topAnt=null;
+          const temLeg=fotosLeg.some(Boolean), fw=(cw-6)/2, fh=fw*0.72; let capH=(__mp||temLeg)?5:0, col=0, topAnt=null;
           const capR=function(i){ const l=fotosLeg[i]||""; return __mp ? ("Foto "+(i+1<10?"0":"")+(i+1)+(l?" – "+l:"")) : l; };
+          // 16/12/2026: legenda inteira (saía só a 1ª linha); a altura da fileira acompanha a maior legenda das duas fotos
+          const temCap=capH>0, CAP_LH=3.6, capLs=function(i){ if(i>=fotos.length || !capR(i)) return []; pdf.setFont(FONT,"italic"); pdf.setFontSize(8.5); const r=pdf.splitTextToSize(capR(i), fw); pdf.setFont(FONT,"normal"); return r; };
+          const capFila=function(i){ const n=Math.max(capLs(i).length, (fotosTop[i+1]||"")===(fotosTop[i]||"") ? capLs(i+1).length : 0, 1); return temCap ? 5+(n-1)*CAP_LH : 0; };
           for(let i=0;i<fotos.length;i++){
             const tp=fotosTop[i]||"";
             if(tp!==topAnt){                                                           // título do tópico
               if(col===1){ col=0; yc+=fh+5+capH; }
+              capH=capFila(i);
               if(tp){ if(yc+8+fh+capH>botY){ rod(); nova(); } pdf.setFont(FONT,"bold"); pdf.setFontSize(11); pdf.setTextColor(27,58,92); pdf.text(tp, mL, yc+4); pdf.setDrawColor(190,200,212); pdf.setLineWidth(0.2); pdf.line(mL, yc+5.4, mL+cw, yc+5.4); pdf.setFont(FONT,"normal"); pdf.setTextColor(0,0,0); yc+=8; }
               topAnt=tp;
             }
+            if(col===0) capH=capFila(i);
             if(col===0 && yc+fh+capH>botY){ rod(); nova(); } const x=mL+col*(fw+6); try{ pdf.addImage(fotos[i],"JPEG",x,yc,fw,fh); }catch(e){}
-            if(capH && capR(i)){ pdf.setFont(FONT,"italic"); pdf.setFontSize(8.5); pdf.setTextColor(70,70,70); pdf.text(pdf.splitTextToSize(capR(i), fw)[0], x+fw/2, yc+fh+3.4, {align:"center"}); pdf.setFont(FONT,"normal"); pdf.setTextColor(0,0,0); }
+            if(capH && capR(i)){ const cl=capLs(i); pdf.setFont(FONT,"italic"); pdf.setFontSize(8.5); pdf.setTextColor(70,70,70); cl.forEach(function(l,q){ pdf.text(l, x+fw/2, yc+fh+3.4+q*CAP_LH, {align:"center"}); }); pdf.setFont(FONT,"normal"); pdf.setTextColor(0,0,0); }
             col++; if(col===2){ col=0; yc+=fh+5+capH; } }
           if(col===1) yc+=fh+5+capH;
         }
@@ -56171,16 +56142,20 @@ window.DRL_gerarPDF=async function(opts){
     var tem = false;
     if(CAMPO){
       var ix = await indiceCampo(), usou = {};   // a mesma imagem em dois tópicos do Campo: a 1ª cópia da lista vai no 1º tópico, a 2ª no 2º…
+      // 16/12/2026: cópia recomprimida (Ficha de Vistoria) de uma foto do Campo que já está na lista não entra de novo
+      var daLista = {}; itens.forEach(function(o){ if(o.src) daLista[chaveFoto(o.src)] = o; });
       for(var q = 0; q < itens.length; q++){
         var o = itens[q]; if(!o.src) continue;
         var c = await candidatosCampo(o.src, ix);
+        var orig = c.ativas.length && !c.noArq && c.ativas[0].k !== chaveFoto(o.src) ? daLista[c.ativas[0].k] : null;
+        if(orig){ if(!orig.legenda) orig.legenda = o.legenda; o.copia = true; continue; }
         if(c.ativas.length && !c.noArq){
           var g0 = c.ativas[0].k + ":" + c.ativas[0].ri, ch = c.ativas[Math.min(usou[g0] || 0, c.ativas.length - 1)]; usou[g0] = (usou[g0] || 0) + 1;
           o.topico = topicoPDF(ch.g.t); o.rank = ch.ri; o.ref = { p:ch.p, gid:ch.g.id, grupo:ch.g.t }; tem = true;
           var l = norm(o.legenda); if(l && (l === norm(topicoPDF(ch.g.t)) || l === norm(String(ch.g.t).split(" (")[0]) || NOMES_ANTIGOS[l])) o.legenda = "";
         } else if(c.mortas.length) o.morta = true;                            // é cópia de foto do arquivo morto: não vai para o relatório
       }
-      itens = itens.filter(function(o){ return !o.morta; });
+      itens = itens.filter(function(o){ return !o.morta && !o.copia; });
     }
     itens.sort(function(a, b){ return (a.rank - b.rank) || (a.i - b.i); });
     if(tem) itens.forEach(function(o){ if(!o.topico) o.topico = "Demais fotografias"; });
@@ -69623,7 +69598,23 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     var s2 = "Para fins do presente procedimento desapropriatório, promovido pela **INFRA S.A.**, em decorrência da implantação da **Ferrovia Transnordestina – FTN – EF-232**, será afetada uma área de **" + (campo("areaDesap") ? campo("areaDesap") + " ha" : "[área]") + "**, correspondente ao trecho " + (campo("km") || "[km inicial e final]") + ", conforme os dados constantes do Processo Administrativo **CTD " + (campo("cadastro") || "___") + " – " + (campo("trecho") || "SPS-__") + " – PE, SEI nº " + (campo("sei") || "[SEI]") + "**.";
     return s1 + "\n" + s2 + (RD() ? "\n" + RD().composicao : "");
   }
-  function fotosQtd(){ try{ return (window.D2_fotosRelatorio ? window.D2_fotosRelatorio().fotos : []).filter(function(f){ return f && f.src; }).length; }catch(e){ return 0; } }
+  /* 16/12/2026: as fotos que saem de fato no PDF: a da Ficha que é cópia de uma do Campo (ou do arquivo morto) não entra (CAMPO_organizarFotos, js/130).
+     A comparação visual é calculada em segundo plano; se tirar alguma, a tela é refeita. */
+  var FOTOS_AQ = false;
+  function fotosRel(){
+    var l = [], falta = []; try{ l = (window.D2_fotosRelatorio ? window.D2_fotosRelatorio().fotos : []).filter(function(f){ return f && f.src; }); }catch(e){ return []; }
+    if(!window.CAMPO_origemRapida) return l;
+    var r = l.filter(function(f){ if(!f._fb) return true; var o = window.CAMPO_origemRapida(f.src); if(o === undefined) falta.push(f.src); return o !== "campo" && o !== "morta"; });
+    if(falta.length && !FOTOS_AQ && window.CAMPO_aquecer){
+      FOTOS_AQ = true; var antes = r.length;
+      setTimeout(function(){ window.CAMPO_aquecer(falta, function(){
+        FOTOS_AQ = false; var a = document.activeElement;
+        if(fotosRel().length !== antes && !(a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) && window.D2M2_render) window.D2M2_render();
+      }); }, 0);
+    }
+    return r;
+  }
+  function fotosQtd(){ return fotosRel().length; }
   // ART do banco de profissionais (responsável técnico escolhido): só informa na tela do Anexo 11; quem a imprime é o Memorial de Cálculo (DESP-3)
   function artBanco(){ var p = window.PROF_get && window.PROF_relatorio ? window.PROF_get(window.PROF_relatorio()) : null; return p && p.art && p.art.temPdf ? p : null; }
 
@@ -70025,7 +70016,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   }
   function h4(t){ return '<div class="dd-h4">' + esc(t) + '</div>'; }
   function fotosHtml(){
-    var lista = []; try{ lista = (window.D2_fotosRelatorio ? window.D2_fotosRelatorio().fotos : []).filter(function(f){ return f && f.src; }); }catch(e){}
+    var lista = fotosRel();
     if(!lista.length) return '<p class="dd-nota">Sem fotos — no relatório sai “[Sem fotos inseridas.]”. Insira na aba Campo ou na Ficha de Vistoria.</p>';
     return auto("automático · fotografias do Campo e da Ficha de Vistoria (5.3) — as mesmas da DESP-2", "", true) +
       '<div class="dd-fotos">' + lista.map(function(f, i){ return '<figure class="dd-foto"><img src="' + f.src + '" alt="Foto ' + (i + 1) + '" class="m2-zoom" tabindex="0" role="button" title="Clique para ampliar" data-m2z="foto:' + i + '"><figcaption>Foto ' + (i + 1) + (f.legenda ? " – " + esc(f.legenda) : "") + '</figcaption></figure>'; }).join("") + '</div>';
@@ -70533,7 +70524,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   function itensZoom(){
     var out = [];
     MAPAS.forEach(function(m){ var i = window.D2_m2Fig ? window.D2_m2Fig(m[0]) : null; if(i && precisa(m[0])) out.push({ id:m[0], src:i, tit:legenda(m[0])[0], fonte:"Fonte: " + legenda(m[0])[1] }); });
-    var fts = []; try{ fts = (window.D2_fotosRelatorio ? window.D2_fotosRelatorio().fotos : []).filter(function(f){ return f && f.src; }); }catch(e){}
+    var fts = fotosRel();
     fts.forEach(function(f, i){ out.push({ id:"foto:" + i, src:f.src, tit:"Foto " + (i + 1), fonte:f.legenda || "" }); });
     var tops = Object.keys(IMG_TOP).map(function(k){ return IMG_TOP[k]; });
     docImgs().filter(function(x){ return tops.indexOf(x.topico) >= 0 && x.src; }).forEach(function(x){ out.push({ id:"img:" + x.id, src:x.src, tit:x.leg || "Imagem inserida", fonte:x.fonte ? "Fonte: " + x.fonte : "" }); });
@@ -82093,7 +82084,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
     var off = extra && extra.off;
     return '<label class="mtec-item' + (extra && extra.sub ? " sub" : "") + (off ? " off" : "") + '" data-k="' + it.k + '">'
       + '<input type="checkbox" data-k="' + it.k + '"' + (sel[it.k] && !off ? " checked" : "") + (off ? " disabled" : "") + '>'
-      + '<span class="t">' + (extra && extra.anx ? '<span class="anx" data-anx="' + it.k + '"></span>' : "") + esc(it.t) + (off ? '<small>' + esc(off) + '</small>' : "") + '</span>'
+      + '<span class="t">' + (extra && extra.anx ? '<span class="anx" data-anx="' + it.k + '"></span>' : "") + esc(it.t) + (off ? '<small>' + esc(off) + '</small>' : it.opcional ? '<small>opcional, desmarcado por padrão: no SGPD as tabelas vão nos custos das benfeitorias</small>' : "") + '</span>'
       + '<span class="mtec-chip" data-st="' + it.k + '" hidden></span></label>';
   }
   function montar(){
@@ -82119,7 +82110,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
     Array.prototype.forEach.call(document.querySelectorAll("#mtec_corpo [data-anx]"), function(e){ var k = e.getAttribute("data-anx"); e.textContent = num[k] ? "Anexo " + num[k] : "Anexo —"; });
     Array.prototype.forEach.call(document.querySelectorAll("#mtec_corpo [data-todos]"), function(b){
       var lista = b.getAttribute("data-todos") === "1" ? P1 : [D2M2, MEM].concat(ANX);
-      var tudo = lista.every(function(it){ var c = document.querySelector('#mtec_corpo input[data-k="' + it.k + '"]'); return !c || c.disabled || c.checked; });
+      var tudo = lista.every(function(it){ var c = document.querySelector('#mtec_corpo input[data-k="' + it.k + '"]'); return it.opcional || !c || c.disabled || c.checked; });
       b.textContent = tudo ? "Desmarcar todos" : "Marcar todos";
     });
     var m = marcados(), n1 = m.filter(function(it){ return P1.indexOf(it) >= 0; }).length, n2 = m.length - n1;
@@ -82168,7 +82159,8 @@ html.apr-ativa #appver-selo{ display:none !important; }
     if(gerando){ $("mtec_ov").hidden = false; return; }
     disp = window.AVFTN_disponiveis ? window.AVFTN_disponiveis() : { rot:true };
     ANX = anexos();
-    todos().forEach(function(it){ if(!(it.k in sel)) sel[it.k] = true; });
+    todos().forEach(function(it){ if(!(it.k in sel)) sel[it.k] = !it.opcional; });
+    ANX.forEach(function(a){ if(a.opcional) sel[a.k] = false; });                      // 16/12/2026: Orçamentos nasce desmarcado toda vez que a janela abre
     irPasso(1); pend = null; regFeita = null;
     montar();
     lerEntregas();
@@ -82410,6 +82402,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
     if(t.closest("#mtec_ver")){ gerar("ver"); return; }
     var b = t.closest("[data-todos]"); if(!b || gerando) return;
     var lista = b.getAttribute("data-todos") === "1" ? P1 : [D2M2, MEM].concat(ANX);
+    lista = lista.filter(function(it){ return !it.opcional || sel[it.k]; });          // "Marcar todos" não liga o opcional (Orçamentos); "Desmarcar todos" desliga
     var algum = lista.some(function(it){ var c = document.querySelector('#mtec_corpo input[data-k="' + it.k + '"]'); return c && !c.disabled && !c.checked; });
     lista.forEach(function(it){ var c = document.querySelector('#mtec_corpo input[data-k="' + it.k + '"]'); if(c && !c.disabled){ c.checked = algum; sel[it.k] = algum; } });
     b.textContent = algum ? "Desmarcar todos" : "Marcar todos";
@@ -83399,7 +83392,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.16-7';
+window.APP_VERSAO = '2026.12.16-8';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.15-11';
@@ -84744,8 +84737,7 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
   }
   function nomeInteiro(tr){ return String((tr.querySelector(".bnf-disc") || {}).value || "").split(/\r?\n/)[0].trim().replace(/\s+/g, " "); }
   function nomeBenf(tr){
-    var t = nomeInteiro(tr);
-    return t.length > 110 ? t.slice(0, 107).trim() + "…" : t;
+    return nomeInteiro(tr);                                       // 16/12/2026: sem cortar ("…"); é a legenda que sai nos relatórios
   }
   // chave da foto → benfeitoria (para o relatório fotográfico e para o seletor)
   function vinculos(){
@@ -84758,11 +84750,11 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
     return m;
   }
   /* fotos do Relatório Fotográfico da DESP 3 (16/12/2026, Fernando): só as ligadas às benfeitorias avaliadas, na ordem das linhas
-     dos itens 12 e 13; a legenda é o nome da linha. Foto fora do Campo (removida ou no arquivo morto) não entra. */
+     dos itens 12 e 13; a legenda é a mesma da DESP 1 e da DESP 2 (frase do tipo + nome inteiro da linha). Foto fora do Campo (removida ou no arquivo morto) não entra. */
   window.BNF_fotosAvaliadas = function(){
     var por = {}; fotosCampo().forEach(function(f){ por[f.k] = f; });
     var v = vinculos();
-    return Object.keys(v).filter(function(k){ return por[k]; }).map(function(k){ return { src:por[k].src, legenda:nomeInteiro(v[k].tr) || v[k].nome, item:v[k].item, o:v[k].ordem, j:v[k].j }; })
+    return Object.keys(v).filter(function(k){ return por[k]; }).map(function(k){ return { src:por[k].src, legenda:window.BNF_legendaFoto(v[k], por[k].leg), item:v[k].item, o:v[k].ordem, j:v[k].j }; })
       .sort(function(a, b){ return (a.o - b.o) || (a.j - b.j); });
   };
   window.BNF_fotoVinculo = function(src){ var v = vinculos()[chave(src)]; return v ? { item:v.item, nome:v.nome, ordem:v.ordem } : null; };
@@ -86280,7 +86272,7 @@ body.mf-aberta{overflow:hidden}
   var OPC = [
     { v:"tnb",  t:"Terra nua e benfeitorias", d:"Memorial completo, com os anexos das duas partes" },
     { v:"tn",   t:"Só terra nua",             d:"Sem orçamentos de benfeitorias" },
-    { v:"bf",   t:"Só benfeitorias",          d:"Orçamentos no Anexo I; sem nota agronômica, mapa, estatística e amostra" },
+    { v:"bf",   t:"Só benfeitorias",          d:"Metodologia no Anexo I; sem nota agronômica, mapa, estatística e amostra" },
     { v:"nada", t:"Nada será avaliado",       d:"Sem Memorial de Cálculo no material técnico" }
   ];
   function G(id){ return document.getElementById(id); }
