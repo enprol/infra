@@ -38079,19 +38079,26 @@ function AV_gerarDescSituacao(){
     pts.sort(function(p, q){ return p.s - q.s; });
     // quadros em sequência: cada um nasce no primeiro ponto ainda sem cobertura (o de menor posição na direção
     // de leitura), com esse ponto na quina de entrada da janela, a 20% da margem (folga e sobreposição)
-    var mx = wm*ov, my = hm*ov, tiles = [];
+    /* 18/12/2026 (Fernando): a linha de corte fica no meio da sobreposição de dois quadros — com 20% ela caía a ~10% da largura
+       da janela (≈3 cm na A3), longe da margem. Os 20% ficam só no 1º quadro (o início do KML e o KM longe da borda); do 2º em
+       diante a sobreposição é OV_CORTE: a linha cai a ~3,5% da margem nos dois quadros e o desenho continua o mesmo de um para outro. */
+    var OV_CORTE = .07, tiles = [];
     for(var ip = 0; ip < pts.length && tiles.length < 60; ip++){
       var p0 = pts[ip]; if(p0.ok) continue;
+      var ovq = tiles.length ? OV_CORTE : ov, mx = wm*ovq, my = hm*ovq;
       var cx = Math.abs(dir[0]) < .25 ? p0.E : (dir[0] > 0 ? p0.E - mx + wm/2 : p0.E + mx - wm/2);
       var cy = Math.abs(dir[1]) < .25 ? p0.N : (dir[1] > 0 ? p0.N - my + hm/2 : p0.N + my - hm/2);
       var nova = [];
       pts.forEach(function(q){ if(!q.ok && Math.abs(q.E - cx) <= wm/2 && Math.abs(q.N - cy) <= hm/2){ q.ok = true; nova.push(q); } });
       tiles.push({ cx:cx, cy:cy, nova:nova });
     }
-    // o último quadro costuma pegar só a ponta do contorno: centraliza nela (a janela é grande, a sobreposição continua)
+    // o último quadro costuma pegar só a ponta do contorno: centraliza nela NO SENTIDO TRANSVERSAL. 18/12/2026: no sentido da
+    // leitura ele fica onde nasceu — centralizar ali aumentava a sobreposição com o penúltimo e afastava a linha de corte da margem
     if(tiles.length > 1){
       var u = tiles[tiles.length - 1], ne = u.nova.map(function(q){ return q.E; }), nn = u.nova.map(function(q){ return q.N; });
-      u.cx = (Math.min.apply(null, ne) + Math.max.apply(null, ne))/2; u.cy = (Math.min.apply(null, nn) + Math.max.apply(null, nn))/2;
+      var ant = tiles[tiles.length - 2], horiz = Math.abs(u.cx - ant.cx) >= Math.abs(u.cy - ant.cy);
+      if(horiz) u.cy = (Math.min.apply(null, nn) + Math.max.apply(null, nn))/2;
+      else u.cx = (Math.min.apply(null, ne) + Math.max.apply(null, ne))/2;
     }
     tiles.forEach(function(t, i){ delete t.nova; t.id = i + 1; });   // id = ordem de criação: escopo das posições à mão (ROT_ESC), não muda com a ordem abaixo
     if(!tiles.length) return { esc:esc, tiles:null };
@@ -38768,6 +38775,8 @@ function AV_gerarDescSituacao(){
   function legSelecao(){
     var v = extras().leg_sel; if(v == null || v === "") return null;
     var o = {}; String(v).split(",").forEach(function(k){ if(k && k !== "-") o[k] = 1; });
+    // 18/12/2026: antes o item "remanescente" marcado à mão saía como "remanescente a desapropriar" nesses cadastros
+    if(o.remanescente && !o.rem_desap && temRemDesap()){ o.rem_desap = 1; delete o.remanescente; }
     return o;
   }
   function tracar(P, pts, tipo){
@@ -38834,7 +38843,7 @@ function AV_gerarDescSituacao(){
     }
     P.clipOff();
   }
-  var AREAS = { area_d:1, remanescente:1, pastagem:1, app:1, rl:1, benf:1, mata:1 };
+  var AREAS = { area_d:1, rem_desap:1, remanescente:1, pastagem:1, app:1, rl:1, benf:1, mata:1 };
   function preencher(P, aneis, tipo, escala, claro, origem){
     var pol = aneis[0]; if(!pol || pol.length < 3) return;
     usou(tipo);
@@ -39541,6 +39550,9 @@ function AV_gerarDescSituacao(){
     proj_pol:     { peso:.12 },      // contorno de corte/aterro/adições (a trama e o contorno cruzado acompanham)
     estacas_trc:  { peso:.35 },      // traços das estacas de 100 m (os de 20 m acompanham)
     poligono:  { cor:CORES.area, peso:.40, tram:CORES.hachura, esp:1.9, ang:45 },
+    // 18/12/2026 (Fernando): área remanescente a desapropriar = o mesmo símbolo da área abrangida pelo projeto (contorno azul,
+    // diagonais a 45°), com as diagonais em VIOLETA. Contorno: o mesmo de "area" (cor e espessura acompanham o modal).
+    rem_desap: { tram:"#8a2be2", esp:1.9, ang:45 },
     malha:     { cor:COR.grade,  peso:.10, corTxt:"#1d2b3a", trac:true, tam:100 },
     raster:    { opac:100 },
     vertice:   { cor:"#111111", peso:.22, fill:"#ffffff", raio:.95, tam:100 },
@@ -39637,12 +39649,14 @@ function AV_gerarDescSituacao(){
   }
 
   /* ---- planta geral: todas as áreas juntas (05/10/2026) ---- */
-  // área remanescente a desapropriar: o símbolo "remanescente" da legenda aprovada, com o contorno na espessura da área do projeto
+  // área remanescente a desapropriar: símbolo próprio (rem_desap) — contorno da área abrangida pelo projeto, diagonais violeta
   function desenharRemDesap(P, pol){
     CAMDXF(P, "ENP_AREA_REMANESCENTE_A_DESAPROPRIAR");
-    var e = EST("remanescente"); usou("remanescente");
-    hachurar(P, pol, 135, e.esp, { cor:e.tram, peso:.18 });
-    P.poli(pol, { cor:e.cor, peso:EST("area").peso });
+    var e = EST("rem_desap"), ea = EST("area"); usou("rem_desap");
+    // contorno primeiro e as diagonais POR CIMA (recortadas no polígono): a remanescente costuma ser uma tira de 1–3 mm na
+    // escala da planta e o contorno de 1 mm escondia a hachura inteira; assim a tira lê azul com violeta, como na legenda
+    P.poli(pol, { cor:ea.cor, peso:ea.peso });
+    hachurar(P, pol, e.ang, e.esp, { cor:e.tram, peso:fTram("poligono", .13)*1.6 });
     CAMDXF(P, "ENP_AREA_DESAPROPRIAR");
   }
   function desenharAreasGerais(P, T, ep){ CAMDXF(P, "ENP_AREA_DESAPROPRIAR");
@@ -39672,11 +39686,15 @@ function AV_gerarDescSituacao(){
     for(var g = 0; g < 60 && postos.some(function(p){ var yc = yb - h1 + hh/2; return Math.abs(p.x - cx) < (p.w + w)/2 && Math.abs(p.y - yc) < (p.h + hh)/2 + .8; }); g++) yb -= 1;
     return yb - h1 < MAPA.y + 1 ? y1 + 3 + fv + h1 : yb;
   }
+  /* 18/12/2026 (Fernando, CTD 001 SPS-04): na prancha de UMA área (inclusive cada quadro de uma área dividida) só o nome dela —
+     as vizinhas continuam como contorno de contexto, sem o "ÁREA N + ha" (antes a prancha da remanescente mostrava as áreas 1 e 2).
+     A planta geral segue com o nome de todas. */
+  function aneisComNome(){ var L = aneisUtm(); return (geralAtivo() || L.length < 2) ? L : L.filter(function(a){ return a.i === ST.area; }); }
   function reservarNomesAreas(P, T){
     var ESC = geralAtivo() ? 2 : 1, tam = TAM.confMapa*.9*ESC*1.5, tam2 = TAM.dist*(ESC > 1 ? 1.8 : 1)*1.5;
     if(ROT_P !== P){ ROT_P = P; ROT_OCUP = []; }
     var tamBase = tam, postos = [];
-    aneisUtm().forEach(function(a){ tam = anelRem(a.i) ? tamBase*.7 : tamBase;   // "ÁREA 3 (REMANESCENTE)": nome comprido
+    aneisComNome().forEach(function(a){ tam = anelRem(a.i) ? tamBase*.7 : tamBase;   // "ÁREA 3 (REMANESCENTE)": nome comprido
       var pol = a.v.map(function(q){ return [T.x(q.E), T.y(q.N)]; });
       pol = polVisivel(pol); if(!pol) return;
       var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -39698,7 +39716,7 @@ function AV_gerarDescSituacao(){
     var ESC_GERAL_TXT = geralAtivo() ? 2 : 1;   // planta geral: identificação das áreas bem maior
     var tam = TAM.confMapa*.9*ESC_GERAL_TXT*1.5, tam2 = TAM.dist*(ESC_GERAL_TXT > 1 ? 1.8 : 1)*1.5;   // 19/10/2026: identificação da área 1,5x maior
     var tamBase = tam, postos = [];
-    aneisUtm().forEach(function(a){ tam = anelRem(a.i) ? tamBase*.7 : tamBase;   // "ÁREA 3 (REMANESCENTE)": nome comprido
+    aneisComNome().forEach(function(a){ tam = anelRem(a.i) ? tamBase*.7 : tamBase;   // "ÁREA 3 (REMANESCENTE)": nome comprido
       var pol = a.v.map(function(q){ return [T.x(q.E), T.y(q.N)]; });
       pol = polVisivel(pol); if(!pol) return;                      // perímetro fora desta prancha
       var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -40311,8 +40329,11 @@ function AV_gerarDescSituacao(){
     return { k:k, h:h, ox:w/2 - (x0 + x1)/2*k, oy:(h - 4)/2 + (y0 + y1)/2*k };   // origem em relação ao canto da caixa
   }
   // baixa o satélite do mapa-chave (uma vez por enquadramento); sem ele o mapa-chave sai só com o contorno
+  /* 18/12/2026 (Fernando): o mapa-chave leva o satélite SEMPRE — com ou sem ortofoto no mapa. Antes só baixava com a imagem ligada
+     e a versão "sem satélite" saía com ou sem ele conforme o que estava em cache (feita depois da com ortofoto, com; sozinha, sem).
+     As duas versões só diferem na camada de imagem do mapa. */
   async function garantirChave(pg, op, dpi){
-    if(!pg || !pg.mapa || !op || !(op.satelite || op.ortofoto)) return;
+    if(!pg || !pg.mapa || !op) return;
     var d = chaveDims(pg), g = geomChave(pg, d.w, d.hmax);
     var chave = [pg.esc, pg.tiles.length, Math.round(pg.tiles[0].cx), Math.round(pg.tiles[0].cy), Math.round(g.k*1e4), Math.round(d.w), Math.round(g.h), dpi, G.v.length, (ST.geral ? "g" : "a" + ST.area)].join("|");
     if(CACHE_CHAVE.chave === chave && CACHE_CHAVE.url) return;
@@ -40353,6 +40374,8 @@ function AV_gerarDescSituacao(){
      desenho: linha de corte em traço-ponto cruzando a janela no meio da sobreposição com o quadro vizinho (vertical quando
      os quadros seguem na horizontal; horizontal quando seguem na vertical) e, nas pontas, círculo com o nº da folha onde o
      desenho continua e uma seta para o lado dela. Vale para o quadro anterior e o seguinte. */
+  // largura (mm, a partir da margem esquerda do mapa) do quadro branco da escala gráfica — a mesma conta de desenharFolhaBase
+  function escLarg(T){ var passo = [10,20,25,50,100].find(function(m){ return m*T.mmPorM >= 14; }) || 100; return 3 + passo*T.mmPorM*2 + 34; }
   function desenharLinhasCorte(P, T, pg){
     CAMDXF(P, "ENP_LINHA_CORTE");
     var tl = pg.tiles, a = tl[pg.k], R = 4.6, x0 = MAPA.x, x1 = MAPA.x + MAPA.w, y0 = MAPA.y, y1 = MAPA.y + MAPA.h;
@@ -40364,11 +40387,19 @@ function AV_gerarDescSituacao(){
       var pontas;
       if(vert){
         var x = T.x((a.cx + b.cx)/2); if(x < x0 + R || x > x1 - R) return;
-        pontas = [[x, y0 + R + 26], [x, y1 - R - 12]];   // em cima, abaixo da seta do norte; embaixo, acima da escala gráfica
+        // 18/12/2026: com a linha perto da margem, o círculo de cima pode cair sob a seta do norte (canto direito) e o de baixo
+        // sobre a escala gráfica (canto esquerdo): desce / sobe o que for preciso para ficar livre
+        var yTop = y0 + R + 26, yBot = y1 - R - 12;
+        if(Math.abs(x - (x1 - 11)) < R + 5) yTop = y0 + 32 + R;
+        if(x - R < x0 + escLarg(T) + 4) yBot = y1 - 15 - R;
+        pontas = [[x, yTop], [x, yBot]];   // em cima, abaixo da seta do norte; embaixo, acima da escala gráfica
         P.linha(x, pontas[0][1] + R, x, pontas[1][1] - R, estilo);   // a linha termina ao encontrar o círculo da folha
       } else {
         var y = T.y((a.cy + b.cy)/2); if(y < y0 + R || y > y1 - R) return;
-        pontas = [[x0 + R + 3, y], [x1 - R - 3, y]];
+        var xE = x0 + R + 3, xD = x1 - R - 3;
+        if(y > y1 - 15 - R) xE = x0 + escLarg(T) + 4 + R;          // ao lado da escala gráfica
+        if(y < y0 + 32 + R) xD = x1 - 18 - R;                     // ao lado da seta do norte
+        pontas = [[xE, y], [xD, y]];
         P.linha(pontas[0][0] + R, y, pontas[1][0] - R, y, estilo);   // idem na horizontal
       }
       var sx = vert ? (dx > 0 ? 1 : -1) : 0, sy = vert ? 0 : (dy > 0 ? -1 : 1);   // lado da continuação, em mm na folha (N para cima)
@@ -41093,7 +41124,7 @@ function AV_gerarDescSituacao(){
         if(i === ST.area) return;
         var po = a.pts.map(function(p){ var u = utm(p[0], p[1], G.fuso); return [T.x(u.E), T.y(u.N)]; });
         if(!po.some(function(q){ return noMapa(q, 30); })) return;
-        P.poli(po, { cor:a.rem ? EST("remanescente").cor : CORES.area, peso:.3, tracejado:[2.2,1.6], opac:.7 });
+        P.poli(po, { cor:EST("area").cor, peso:.3, tracejado:[2.2,1.6], opac:.7 });
       });
     }
 
@@ -41230,15 +41261,18 @@ function AV_gerarDescSituacao(){
     ["divisa", ["DIVISA ENTRE","PROPRIEDADES"], 27.5], ["fd_ant", ["FAIXA DE DOMINIO","ANTERIOR"], 20.1], ["eixo_ant", ["EIXO DA FERROVIA","ANTERIOR"], 13.6]
   ];
   var LEG2 = [
-    ["acesso", ["ACESSO"], 62.9], ["corrego", ["CORRÉGO LAGOA"], 56.2], ["area_d", ["ÁREA ABRANGIDA","PELO PROJETO"], 48.5],
-    ["remanescente", ["ÁREA REMANESCENTE","ABRANGIDA"], 41.4], ["pastagem", ["PASTAGEM"], 34.5], ["app", ["ÁREA DA APP"], 29.3],
-    ["rl", ["RESERVA LEGAL"], 24.0], ["benf", ["BENFEITORIA"], 18.8], ["mata", ["ÁREA DE MATA"], 13.4]
+    // 18/12/2026: + "ÁREA REMANESCENTE A DESAPROPRIAR" logo abaixo da área abrangida (10 posições, passo 5,5)
+    ["acesso", ["ACESSO"], 62.9], ["corrego", ["CORRÉGO LAGOA"], 57.4], ["area_d", ["ÁREA ABRANGIDA","PELO PROJETO"], 51.9],
+    ["rem_desap", ["ÁREA REMANESCENTE","A DESAPROPRIAR"], 46.4],
+    ["remanescente", ["ÁREA REMANESCENTE","ABRANGIDA"], 40.9], ["pastagem", ["PASTAGEM"], 35.4], ["app", ["ÁREA DA APP"], 29.9],
+    ["rl", ["RESERVA LEGAL"], 24.4], ["benf", ["BENFEITORIA"], 18.9], ["mata", ["ÁREA DE MATA"], 13.4]
   ];
   function amostraLegenda(P, tipo, x, cy, w){
     var h = 3.1;
     if(AREAS[tipo] && tipo !== "mata"){
       var an = [[[x, cy - h/2], [x + w, cy - h/2], [x + w, cy + h/2], [x, cy + h/2]]];
       if(tipo === "area_d"){ hachurar(P, an[0], 45, 1.0, { cor:CORES.hachura, peso:.14 }); P.poli(an[0], { cor:CORES.area, peso:.45 }); }
+      else if(tipo === "rem_desap"){ var er = EST("rem_desap"); hachurar(P, an[0], er.ang, 1.0, { cor:er.tram, peso:.16 }); P.poli(an[0], { cor:EST("area").cor, peso:.45 }); }
       else preencher(P, an, tipo, .8);
     } else if(tipo === "mata"){
       P.poli([[x, cy + h/2], [x + w*.12, cy - h*.05], [x + w*.35, cy - h*.42], [x + w*.55, cy - h*.42], [x + w*.8, cy - h*.05], [x + w, cy + h/2]], { cor:"#0b9b0b", peso:.4, fechar:false });
@@ -41642,7 +41676,7 @@ function AV_gerarDescSituacao(){
       var sl = slots[k]; if(!sl) return;
       amostraLegenda(P, it[0], sl.xs, XY(sl.dy), sl.ws);
       var n = it[1].length, t0 = XY(sl.dy) - (n - 1)*legG/2 + legG*.26;
-      (it[0] === "remanescente" && temRemDesap() ? ["ÁREA REMANESCENTE", "A DESAPROPRIAR"] : it[1]).forEach(function(t, q){ P.texto(sl.xt, t0 + q*legG, t, { tam:legT }); });
+      it[1].forEach(function(t, q){ P.texto(sl.xt, t0 + q*legG, t, { tam:legT }); });
     });
     LEG_USO = usoLeg;
 
@@ -41719,12 +41753,15 @@ function AV_gerarDescSituacao(){
         { f:ap6.sobre ? .10 : .12, l:"Perímetro:", v:perimTxt } ]) : carimboAlarg() ? carimboAlargLinha(c, ex, geralC, totDesap, perimTxt) : [
         // 03/11/2026 (Fernando): ordem do modelo padrão — registrada, ocupada, remanescente da propriedade, a desapropriar, total a desapropriar, perímetro
         { f:rdTxt ? .16 : .18, l:"Área Total da Propriedade\n(registrada):", v:areaProp },
-        { f:rdTxt ? .16 : .18, l:"Área Total da Propriedade\n(ocupada):", v:haTxt(gv("fb_area_ocupada")) },
+        // 18/12/2026 (Fernando): com a área registrada preenchida, a ocupada sai do carimbo (as demais células dividem a largura dela)
+      ].concat(numBr(areaProp) > 0 ? [] : [{ f:rdTxt ? .16 : .18, l:"Área Total da Propriedade\n(ocupada):", v:haTxt(gv("fb_area_ocupada")) }], [
         { f:rdTxt ? .14 : .20, l:"Área Remanescente da\nPropriedade:", v:ex.area_remanescente || remPropAuto(c) },
         { f:rdTxt ? .14 : .15, l:"Área Abrangida pelo\nProjeto" + (geralC ? " (Planta geral):" : ":"), v:aDesap }
       ].concat(rdTxt ? [{ f:.14, l:"Área Remanescente\na Desapropriar:", v:rdTxt }] : [], [
         { f:rdTxt ? .14 : .15, l:"Área Total Abrangida\npelo Projeto:", v:totDesap },
-        { f:rdTxt ? .12 : .14, l:"Perímetro:", v:perimTxt } ]);
+        { f:rdTxt ? .12 : .14, l:"Perímetro:", v:perimTxt } ]));
+    // as frações de cada faixa somam 1: sem a célula da ocupada, as restantes crescem na proporção
+    (function(){ var sF = row2.reduce(function(a, c){ return a + (c.f || 0); }, 0); if(sF > 0 && Math.abs(sF - 1) > 1e-6) row2.forEach(function(c){ c.f = c.f/sF; }); })();
     // 25/11/2026 (Fernando): Trecho e Município longos quebram em até 2 linhas num corpo legível (antes saíam cortados com "…");
     // se algum dos dois não cabe numa linha, a 1ª faixa ganha altura para as duas linhas
     var trechoV = (ex.trecho && ex.trecho.trim() !== TRECHO_SPS04_ANT) ? ex.trecho : trechoAuto(c);
@@ -42985,7 +43022,8 @@ function AV_gerarDescSituacao(){
     ]],
     ["Área abrangida pelo projeto", [
       ["area",     "Contorno da área abrangida pelo projeto (perímetro)", ["cor","peso"]],
-      ["poligono", "Hachura da área abrangida pelo projeto", ["tram","esp","ang"]]
+      ["poligono", "Hachura da área abrangida pelo projeto", ["tram","esp","ang"]],
+      ["rem_desap", "Hachura da área remanescente a desapropriar (contorno = o da área)", ["tram","esp","ang"]]
     ]],
     ["Divisas e limites — simbologia da legenda aprovada", [
       ["fd",       "Faixa de domínio projetada", ["cor","peso"]],
@@ -83558,7 +83596,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.18-1';
+window.APP_VERSAO = '2026.12.18-2';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.18-1';
