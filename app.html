@@ -83638,10 +83638,10 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.20-3';
+window.APP_VERSAO = '2026.12.20-4';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
-window.SERVIDOR_RECOMENDADO = '2026.12.18-1';
+window.SERVIDOR_RECOMENDADO = '2026.12.20-4';
 window.SERVIDOR_NOCIVAS = [];
 window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
 (function(){
@@ -88499,12 +88499,17 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
     terraRender();
   }
   var PSIG = "";
-  function pendRender(st, fotos, ro){
-    var c = CARD; if(!c) return;
+  function pendAtuais(st, fotos){
     var vivas = {}; fotos.forEach(function(f){ vivas[f.k] = 1; });
     var lb = legendasBenf();
-    var p = pendencias(st, textosFicha(), { agua:v("fb_243_hidro"), plantio:v("fb_491_plantio"), criacao:v("fb_491_criacao") },
+    return pendencias(st, textosFicha(), { agua:v("fb_243_hidro"), plantio:v("fb_491_plantio"), criacao:v("fb_491_criacao") },
       function(k){ return !!vivas[k]; }, function(t){ return t.re && t.re.test(lb); }, v("av_sg_tn_inclinacao"));
+  }
+  // Fase 4 (revisão guiada, js/234): as mesmas pendências do quadro, ao vivo
+  window.ITM_pendencias = function(){ try{ return pendAtuais(estado(), fotosCampo()); }catch(e){ return []; } };
+  function pendRender(st, fotos, ro){
+    var c = CARD; if(!c) return;
+    var p = pendAtuais(st, fotos);
     var h = pendHtml(p, ro); if(h === PSIG) return; PSIG = h;
     var box = c.querySelector(".itm-pend"); box.innerHTML = h; box.classList.toggle("tem", p.length > 0);
   }
@@ -88947,6 +88952,242 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
   function iniciar(){ montar(); render(true); }
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else iniciar();
   setInterval(function(){ sincronizar(); if(visivel()) render(false); }, 1500);
+})();
+</script><style>/* Revisão Ficha × DESP 3 (js/234): lista do Painel Geral e barra da revisão dentro do cadastro */
+.rvf-ov{position:fixed;inset:0;background:rgba(15,30,45,.45);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:4vh 16px;}
+.rvf-cx{background:#fff;border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.25);width:min(980px,100%);max-height:92vh;display:flex;flex-direction:column;overflow:hidden;}
+.rvf-cab{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:16px 18px 10px;border-bottom:1px solid #e3e9ef;}
+.rvf-cab b{display:block;font-size:17px;color:#123a5c;}
+.rvf-cab span{display:block;font-size:12.5px;color:#5b6b7b;margin-top:2px;}
+.rvf-x{border:0;background:#eef3f8;border-radius:50%;width:32px;height:32px;cursor:pointer;font-size:14px;color:#33475b;flex:none;}
+.rvf-res{display:flex;flex-wrap:wrap;gap:8px;padding:12px 18px 0;}
+.rvf-k{font-size:12.5px;border-radius:20px;padding:4px 11px;background:#eef3f8;color:#243447;}
+.rvf-k b{font-size:14px;}
+.rvf-k.it{background:#fff4dc;color:#6b4800;}.rvf-k.bf{background:#fde9e4;color:#7a2a14;}.rvf-k.lm{background:#ece8fb;color:#3b2c80;}.rvf-k.cz{background:#f1f1f1;color:#666;}
+.rvf-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 18px 4px;}
+.rvf-acoes small{font-size:12px;color:#5b6b7b;flex:1 1 260px;}
+.rvf-ok{padding:14px 18px;font-weight:700;color:#1d6b3f;margin:0;}
+.rvf-b{border:1.5px solid #c5d3e0;background:#fff;color:#123a5c;border-radius:18px;padding:5px 12px;font-family:inherit;font-weight:600;font-size:12.5px;cursor:pointer;}
+.rvf-b.pri{background:#0a4d7c;border-color:#0a4d7c;color:#fff;}
+.rvf-b.lk{border-color:transparent;background:transparent;color:#5b6b7b;}
+.rvf-bar .rvf-b{white-space:nowrap;}
+.rvf-b:disabled{opacity:.45;cursor:default;}
+.rvf-tab{overflow:auto;padding:8px 18px 18px;}
+.rvf-tab table{width:100%;border-collapse:collapse;font-size:13px;}
+.rvf-tab th{position:sticky;top:0;background:#fff;text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.03em;color:#6b7d8e;padding:8px 6px;border-bottom:2px solid #e3e9ef;}
+.rvf-tab td{padding:7px 6px;border-bottom:1px solid #eef2f6;vertical-align:middle;}
+.rvf-tab td.ctd{font-weight:700;white-space:nowrap;}
+.rvf-tab td.pr{color:#33475b;max-width:280px;}
+.rvf-tab td.ac{white-space:nowrap;text-align:right;}
+.rvf-tab .z{color:#b7c3cf;}
+.rvf-det td{background:#f8fafc;}
+.rvf-det ul{margin:2px 0;padding-left:18px;font-size:12.5px;line-height:1.45;color:#33475b;}
+.rvf-det li.g-itens::marker{color:#c98a00;}.rvf-det li.g-benf::marker{color:#c0472a;}.rvf-det li.g-limite::marker{color:#5a46c0;}
+.rvf-det li.mais{list-style:none;color:#6b7d8e;font-style:italic;}
+.rvf-bar{position:fixed;right:18px;bottom:84px;z-index:8500;width:min(400px,calc(100vw - 36px));background:#fff;border:1.5px solid #f0c36a;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.18);display:flex;flex-direction:column;max-height:min(52vh,480px);}
+.rvf-bar.ok{border-color:#8fd1a8;}
+.rvf-bt{display:flex;align-items:center;gap:8px;padding:9px 10px 9px 14px;border-bottom:1px solid #f1e3c4;}
+.rvf-bar.ok .rvf-bt{border-bottom-color:#d6efdf;}
+.rvf-bar.min .rvf-bt{border-bottom:0;}
+.rvf-pos{font-size:11.5px;color:#6b7d8e;}
+.rvf-bt b{font-size:14px;color:#123a5c;}
+.rvf-st{margin-left:auto;font-size:12px;font-weight:700;border-radius:20px;padding:2px 9px;background:#fff4dc;color:#6b4800;}
+.rvf-bar.ok .rvf-st{background:#e4f5eb;color:#1d6b3f;}
+.rvf-ic{border:0;background:#eef3f8;border-radius:8px;width:28px;height:26px;cursor:pointer;color:#33475b;}
+.rvf-corpo{overflow:auto;padding:8px 12px;}
+.rvf-gt{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:#6b7d8e;margin:6px 2px 4px;}
+.rvf-p{display:block;width:100%;text-align:left;border:1px solid #f0d39a;background:#fffaf0;color:#5d3d00;border-radius:9px;padding:6px 9px;margin:0 0 5px;font-family:inherit;font-size:12.5px;line-height:1.35;cursor:pointer;}
+.rvf-g.g-benf .rvf-p{border-color:#f2c4b8;background:#fff6f3;color:#6b2412;}
+.rvf-g.g-limite .rvf-p{border-color:#d5cdf5;background:#f7f5ff;color:#33266e;}
+.rvf-p:hover,.rvf-p:focus-visible{filter:brightness(.97);outline:2px solid #0a4d7c33;}
+.rvf-tudo{margin:6px 2px;font-size:13px;color:#1d6b3f;font-weight:600;}
+.rvf-pe{display:flex;gap:6px;align-items:center;padding:8px 10px;border-top:1px solid #eef2f6;}
+.rvf-pe .pri{margin-left:auto;}
+@media (max-width:700px){.rvf-tab td.pr,.rvf-tab th:nth-child(3){display:none;}.rvf-bar{right:10px;width:calc(100vw - 20px);}}
+@media print{.rvf-bar,.rvf-ov{display:none!important;}}
+</style><script>/* ===== Revisão Ficha × DESP 3 — Fase 4 (20/12/2026, Fernando, RCQ) =====
+   Passa a limpo, cadastro por cadastro, o que as Fases 1 a 3 apontam na Ficha de Vistoria:
+     itens  — quadro "Itens do imóvel" (js/232): item sem foto, texto que cita item fora do quadro…
+     benf   — 3.1 / 3.2 × benfeitorias avaliadas (js/233);
+     limite — campo descritivo acima de 500 caracteres (js/231).
+   - Painel Geral › "Revisão Ficha × DESP 3": lista os cadastros (os que o painel mostra, com os filtros dele) e o que
+     cada um tem, contado pelo servidor com as mesmas regras (servidor-cadastros/lib/conferencia-ficha.js › conf_ficha).
+   - "Revisar" abre o cadastro com a barra da revisão: os pontos AO VIVO (somem conforme se corrige), cada um leva ao
+     campo; "Próximo" salva (perguntando) e abre o seguinte da fila. A fila fica no sessionStorage (abrir recarrega a página).
+   Nada é corrigido sozinho além do que os módulos das Fases 2 e 3 já escrevem ao abrir (campo vazio ou vago). */
+(function(){
+  "use strict";
+  var CHAVE = "enprol_rev_ficha";
+  var GR = { itens:{ rot:"Itens do imóvel", campo:"itm_card" }, benf:{ rot:"3.1 / 3.2 × laudo" }, limite:{ rot:"Acima de 500 caracteres" } };
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]; }); }
+  function rotCtd(ctd){ return String(ctd || "").split(" - ")[0]; }
+  function lerFila(){ try{ var o = JSON.parse(sessionStorage.getItem(CHAVE) || "null"); return o && Array.isArray(o.fila) ? o : null; }catch(e){ return null; } }
+  function gravarFila(o){ try{ if(o) sessionStorage.setItem(CHAVE, JSON.stringify(o)); else sessionStorage.removeItem(CHAVE); }catch(e){} }
+
+  /* ---------- lista (Painel Geral) ---------- */
+  function itensPainel(){
+    var l = []; try{ l = (window.PG_getItensFiltrados ? window.PG_getItensFiltrados() : []) || []; }catch(e){}
+    return l.filter(function(it){ return it && it.ctd; });
+  }
+  function ordenar(a, b){ return String(a.lote || "").localeCompare(String(b.lote || ""), "pt-BR", { numeric:true }) || String(a.ctd).localeCompare(String(b.ctd), "pt-BR", { numeric:true }); }
+  var OV = null;
+  function fechar(){ if(OV){ OV.remove(); OV = null; document.removeEventListener("keydown", tecla, true); } }
+  function tecla(ev){ if(ev.key === "Escape"){ ev.stopPropagation(); fechar(); } }
+  function abrirLista(){
+    fechar();
+    var todos = itensPainel().sort(ordenar);
+    var com = todos.filter(function(it){ return it.conf_ficha && it.conf_ficha.n > 0; });
+    var semConta = todos.filter(function(it){ return !it.conf_ficha || it.conf_ficha.erro; }).length;
+    var soma = function(g){ return com.reduce(function(s, it){ return s + (it.conf_ficha[g] || 0); }, 0); };
+    OV = document.createElement("div"); OV.className = "rvf-ov"; OV.setAttribute("role", "dialog"); OV.setAttribute("aria-modal", "true"); OV.setAttribute("aria-label", "Revisão Ficha × DESP 3");
+    OV.innerHTML = '<div class="rvf-cx">'
+      + '<div class="rvf-cab"><div><b>Revisão Ficha × DESP 3</b><span>O que ainda diverge entre a Ficha de Vistoria e a DESP 3 — o que o fiscal reprova no RCQ. Segue os filtros do Painel Geral.</span></div>'
+      + '<button type="button" class="rvf-x" data-a="fechar" aria-label="Fechar">✕</button></div>'
+      + '<div class="rvf-res">'
+      + '<span class="rvf-k"><b>' + com.length + '</b> de ' + todos.length + ' cadastros com pontos</span>'
+      + '<span class="rvf-k it"><b>' + soma("itens") + '</b> ' + GR.itens.rot + '</span>'
+      + '<span class="rvf-k bf"><b>' + soma("benf") + '</b> ' + GR.benf.rot + '</span>'
+      + '<span class="rvf-k lm"><b>' + soma("limite") + '</b> ' + GR.limite.rot.toLowerCase() + '</span>'
+      + (semConta ? '<span class="rvf-k cz" title="O servidor ainda não contou (servidor antigo ou cadastro ilegível).">' + semConta + ' sem conta</span>' : '')
+      + '</div>'
+      + (com.length ? '<div class="rvf-acoes"><button type="button" class="rvf-b pri" data-a="comecar">Começar a revisão pelo 1º da lista</button><small>Abre um por um, na ordem abaixo. A barra da revisão leva a cada ponto; "Próximo" salva e abre o seguinte.</small></div>' : '<p class="rvf-ok">✓ Nenhum ponto nos cadastros listados.</p>')
+      + '<div class="rvf-tab"><table><thead><tr><th>Lote</th><th>CTD</th><th>Proprietário(a)</th><th title="' + GR.itens.rot + '">Itens</th><th title="' + GR.benf.rot + '">3.1/3.2</th><th title="' + GR.limite.rot + '">500</th><th></th></tr></thead><tbody>'
+      + com.map(function(it, i){
+          var c = it.conf_ficha, n = function(x){ return x ? '<b>' + x + '</b>' : '<span class="z">—</span>'; };
+          return '<tr data-i="' + i + '"><td>' + esc(it.lote || "") + '</td><td class="ctd">' + esc(rotCtd(it.ctd)) + '</td><td class="pr">' + esc(it.proprietario || "") + '</td>'
+            + '<td>' + n(c.itens) + '</td><td>' + n(c.benf) + '</td><td>' + n(c.limite) + '</td>'
+            + '<td class="ac"><button type="button" class="rvf-b" data-a="ver" aria-expanded="false">Ver</button> <button type="button" class="rvf-b pri" data-a="revisar">Revisar</button></td></tr>'
+            + '<tr class="rvf-det" data-d="' + i + '" hidden><td colspan="7"><ul>' + (c.pontos || []).map(function(p){ return '<li class="g-' + esc(p.g) + '">' + esc(p.msg) + '</li>'; }).join("")
+            + (c.n > (c.pontos || []).length ? '<li class="mais">… e mais ' + (c.n - c.pontos.length) + ' (abrir o cadastro mostra todos)</li>' : '') + '</ul></td></tr>';
+        }).join("")
+      + '</tbody></table></div></div>';
+    document.body.appendChild(OV);
+    document.addEventListener("keydown", tecla, true);
+    OV.addEventListener("click", function(ev){
+      if(ev.target === OV){ fechar(); return; }
+      var b = ev.target.closest("[data-a]"); if(!b) return;
+      var a = b.dataset.a, tr = b.closest("tr[data-i]"), i = tr ? +tr.dataset.i : 0;
+      if(a === "fechar") fechar();
+      else if(a === "ver"){ var d = OV.querySelector('tr[data-d="' + i + '"]'); d.hidden = !d.hidden; b.setAttribute("aria-expanded", String(!d.hidden)); b.textContent = d.hidden ? "Ver" : "Ocultar"; }
+      else if(a === "comecar" || a === "revisar") iniciar(com, a === "comecar" ? 0 : i);
+    });
+    var f = OV.querySelector('[data-a="comecar"]') || OV.querySelector(".rvf-x"); if(f) f.focus();
+  }
+  function iniciar(lista, i){
+    var o = { fila:lista.map(function(it){ return { ctd:it.ctd, secao:it.secao, n:it.conf_ficha ? it.conf_ficha.n : 0 }; }), i:i, em:Date.now() };
+    gravarFila(o); fechar(); abrirAtual(o);
+  }
+  function abrirAtual(o){ var x = o.fila[o.i]; if(x && window.PG_abrirCadastro) window.PG_abrirCadastro(x.ctd, x.secao); }
+
+  /* ---------- barra da revisão (dentro do cadastro) ---------- */
+  function pontosAoVivo(){
+    var p = [];
+    try{ (window.ITM_pendencias ? window.ITM_pendencias() : []).forEach(function(x){ p.push({ g:"itens", msg:x.msg, id:"itm_card" }); }); }catch(e){}
+    try{ ((window.BFL_auditar ? window.BFL_auditar() : {}).avisos || []).forEach(function(x){ p.push({ g:"benf", msg:x.msg, id:x.g === "r" ? "fb_32_rep" : "fb_31_nrep" }); }); }catch(e){}
+    try{
+      var lim = window.FB_LIM || 500;
+      (window.FB_LIM_CAMPOS || []).forEach(function(id){
+        var e = $(id); if(!e) return;
+        var n = window.FB_contarTexto ? window.FB_contarTexto(e.value) : String(e.value || "").length;
+        if(n > lim){ var lb = e.closest(".vfield") && e.closest(".vfield").querySelector("label"); p.push({ g:"limite", msg:(lb ? lb.textContent.trim() : id) + ": " + n + " caracteres (limite " + lim + ").", id:id }); }
+      });
+    }catch(e){}
+    return p;
+  }
+  function irPara(id){
+    var link = document.querySelector('.app-sidebar .sb-link[data-alvo="panel-desp1-vist"]');
+    if(link){
+      var grp = link.closest(".sb-sub-grupo"), gb = grp && document.querySelector('.app-sidebar .sb-grp-btn[data-grupo="' + grp.dataset.grupo + '"]');
+      if(gb && !gb.classList.contains("ativa") && window.SB_abrirGrupo) window.SB_abrirGrupo(gb);
+      var st = link.dataset.setor && grp ? grp.querySelector('.sb-setor[data-setor="' + link.dataset.setor + '"]') : null;
+      if(st && !st.classList.contains("ativo") && window.SETOR_abrir) window.SETOR_abrir(st);
+      if(!link.classList.contains("ativa")) link.click();
+    }
+    if(!id) return;
+    setTimeout(function(){
+      var e = $(id); if(!e) return;
+      for(var p = e.parentElement; p; p = p.parentElement){   // abre o tópico recolhido em volta do campo
+        if(p.tagName === "DETAILS" && !p.open) p.open = true;
+        var h = p.previousElementSibling;
+        if(h && h.matches && h.matches("h2.vsec.acc.fechado") && window.FV_toggleSec) window.FV_toggleSec(h);
+      }
+      var alvo = e.closest(".vfield") || e;
+      if(e.hidden || !e.getClientRects().length){ var r = $("rtf_" + id); if(r) e = r; }
+      alvo.scrollIntoView({ block:"center", behavior:"smooth" });
+      alvo.classList.remove("tec-flash"); void alvo.offsetWidth; alvo.classList.add("tec-flash");
+      setTimeout(function(){ try{ e.focus({ preventScroll:true }); }catch(x){} }, 350);
+    }, 180);
+  }
+  function cadAtual(){ var a = window.__CAD_ATUAL; return a && a.ctd ? a : null; }
+  function naFila(o, a){ var x = o && o.fila[o.i]; return !!(x && a && x.ctd === a.ctd && (!x.secao || !a.secao || x.secao === a.secao)); }
+  var BAR = null, SIG = "", MIN = false;
+  function barra(){
+    if(BAR && document.contains(BAR)) return BAR;
+    BAR = document.createElement("aside"); BAR.className = "rvf-bar"; BAR.setAttribute("aria-label", "Revisão Ficha × DESP 3");
+    document.body.appendChild(BAR);
+    BAR.addEventListener("click", function(ev){
+      var b = ev.target.closest("[data-a]"); if(!b) return;
+      var a = b.dataset.a;
+      if(a === "ir"){ MIN = true; SIG = ""; desenhar(true); irPara(b.dataset.id); }   // recolhe para o campo ficar à vista
+      else if(a === "min"){ MIN = !MIN; SIG = ""; desenhar(true); }
+      else if(a === "prox" || a === "ant") passo(a === "prox" ? 1 : -1);
+      else if(a === "sair"){ if(confirm("Encerrar a revisão?\n\nO cadastro continua aberto; a fila é esquecida.")){ gravarFila(null); BAR.remove(); BAR = null; } }
+    });
+    return BAR;
+  }
+  // alteração não salva: a mesma conta do aviso "sair sem salvar" (js/117) ou a faixa do cadastro (js/193)
+  function alterado(){
+    try{ if(window.CAD_temPendencias && window.CAD_temPendencias()) return true; }catch(e){}
+    try{ return !!(window.CAD_temAlteracao && window.CAD_temAlteracao()); }catch(e){ return false; }
+  }
+  async function passo(d){
+    var o = lerFila(); if(!o) return;
+    var j = o.i + d; if(j < 0) return;
+    var a = cadAtual();
+    if(a && alterado()){
+      if(!confirm("Salvar o " + rotCtd(a.ctd) + " antes de " + (d > 0 ? "ir ao próximo" : "voltar ao anterior") + "?\n\nOK = salvar e seguir · Cancelar = ficar neste cadastro")) return;
+      try{ await window.CAD_salvarNuvem(); }catch(e){}
+      if(alterado()){ alert("O cadastro não foi salvo; a revisão fica neste cadastro."); return; }
+    }
+    if(j >= o.fila.length){ gravarFila(null); alert("Fim da fila da revisão (" + o.fila.length + " cadastros).\n\nNo Painel Geral, \"Revisão Ficha × DESP 3\" mostra o que ainda falta."); if(BAR){ BAR.remove(); BAR = null; } return; }
+    o.i = j; gravarFila(o); abrirAtual(o);
+  }
+  function desenhar(forcar){
+    var o = lerFila(), a = cadAtual();
+    if(!o || !naFila(o, a) || window.__CAD_RESTAURANDO || window.__BNF_PENDENTE){ if(BAR && (!o || (a && !naFila(o, a)))){ BAR.remove(); BAR = null; } return; }
+    var p = pontosAoVivo();
+    var sig = JSON.stringify([p, o.i, MIN]); if(!forcar && sig === SIG && BAR && document.contains(BAR)) return; SIG = sig;
+    var b = barra(), ult = o.i + 1 >= o.fila.length;
+    var por = { itens:[], benf:[], limite:[] }; p.forEach(function(x){ por[x.g].push(x); });
+    b.classList.toggle("min", MIN); b.classList.toggle("ok", !p.length);
+    b.innerHTML = '<div class="rvf-bt"><span class="rvf-pos">' + (o.i + 1) + ' de ' + o.fila.length + '</span><b>' + esc(rotCtd(a.ctd)) + '</b>'
+      + '<span class="rvf-st">' + (p.length ? p.length + (p.length === 1 ? " ponto" : " pontos") : "✓ confere") + '</span>'
+      + '<button type="button" class="rvf-ic" data-a="min" aria-expanded="' + String(!MIN) + '" title="' + (MIN ? "Mostrar os pontos" : "Recolher") + '">' + (MIN ? "▴" : "▾") + '</button></div>'
+      + (MIN ? "" : '<div class="rvf-corpo">'
+        + (p.length ? Object.keys(por).filter(function(g){ return por[g].length; }).map(function(g){
+            return '<div class="rvf-g g-' + g + '"><div class="rvf-gt">' + GR[g].rot + '</div>' + por[g].map(function(x){
+              return '<button type="button" class="rvf-p" data-a="ir" data-id="' + esc(x.id) + '">' + esc(x.msg) + '</button>'; }).join("") + '</div>';
+          }).join("") : '<p class="rvf-tudo">A Ficha confere com a DESP 3 nestes pontos. Salve e siga para o próximo.</p>')
+        + '</div>')
+      + '<div class="rvf-pe"><button type="button" class="rvf-b" data-a="ant"' + (o.i ? "" : " disabled") + '>‹ Anterior</button>'
+      + '<button type="button" class="rvf-b pri" data-a="prox">' + (ult ? "Concluir" : "Próximo ›") + '</button>'
+      + '<button type="button" class="rvf-b lk" data-a="sair">Encerrar</button></div>';
+  }
+
+  /* ---------- ligação ---------- */
+  function botaoPainel(){
+    var ac = document.querySelector(".pg-acoes"); if(!ac || $("pgBtnRevFicha")) return;
+    var b = document.createElement("button"); b.type = "button"; b.className = "pg-btn"; b.id = "pgBtnRevFicha";
+    b.title = "Cadastro por cadastro, o que ainda diverge entre a Ficha de Vistoria e a DESP 3 (itens do imóvel, 3.1/3.2 × laudo, 500 caracteres)";
+    b.innerHTML = '<svg class="pgi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 11l2 2 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="4" y="3" width="16" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 17h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> Revisão Ficha × DESP 3';
+    b.addEventListener("click", abrirLista);
+    var ref = $("pgBtnGraf"); if(ref && ref.parentNode === ac) ref.after(b); else ac.appendChild(b);
+  }
+  window.RVF_abrirLista = abrirLista;
+  function iniciarMod(){ botaoPainel(); desenhar(true); }
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciarMod); else iniciarMod();
+  setInterval(function(){ botaoPainel(); desenhar(false); }, 1500);
 })();
 </script>
 <!--APPVER:FIM-->
