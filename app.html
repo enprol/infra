@@ -55531,6 +55531,8 @@ window.DRL_gerarPDF=async function(opts){
         o = JSON.parse(fr.result);
         if(!o || o._app !== "ENPROL-FichaCampo") throw new Error("Este arquivo não é uma Ficha de Campo do app da ENPROL.");
       }catch(e){ alert("Não consegui ler o arquivo:\n" + e.message); input.value = ""; return; }
+      var itensApp = o.itensImovel; delete o.itensImovel;                 // 20/12/2026: Itens do imóvel (js/232), fora da ficha de campo guardada
+      var levarItens = function(){ try{ var r = itensApp && window.ITM_receberDoApp ? window.ITM_receberDoApp(itensApp) : null; return r ? "\n• " + r.itens + " item(ns) do imóvel (" + r.fotos + " foto(s)) → quadro “Itens do imóvel” da Ficha (após o 2.4.4)" : ""; }catch(e){ console.warn("itens do imóvel:", e); return ""; } };
       garantirEstrutura(o);
       input.value = "";
       if(!(await filtrarAcessoRepetido(o))) return;     // foto de acesso igual à de outro cadastro: pergunta antes
@@ -55543,21 +55545,25 @@ window.DRL_gerarPDF=async function(opts){
       }
       if(!CAMPO){
         CAMPO = garantirEstrutura(o); CAMPO_render(); marcarSujo();
-        alert("Ficha de campo importada: " + ((o.geral && o.geral.processo) || "sem nº") + "\n" + resumoImport(o) + ".");
+        var txtItens = levarItens();
+        alert("Ficha de campo importada: " + ((o.geral && o.geral.processo) || "sem nº") + "\n" + resumoImport(o) + "." + txtItens);
         return;
       }
       importarSobreExistente(o, file.name).then(function(r){
-        if(r) alert("Ficha de campo atualizada:\n• " + r.nCampos + " campo(s) aplicado(s)\n• " + r.nFotos + " foto(s) aplicada(s)\n\nConfira e edite abaixo se precisar.");
+        if(r) alert("Ficha de campo atualizada:\n• " + r.nCampos + " campo(s) aplicado(s)\n• " + r.nFotos + " foto(s) aplicada(s)" + levarItens() + "\n\nConfira e edite abaixo se precisar.");
       });
     };
     (window.MG_fichas ? MG_fichas.ler(fr, file) : fr.readAsText(file));
   };
   // cadastro sem arquivo de importação: abre uma ficha de campo em branco, só para receber as fotografias (e gerar o mapa de localização delas)
+  function campoVazio(){
+    var v = function(id){ var e = _(id); return e ? String(e.value || "").trim() : ""; }, agora = new Date().toISOString();
+    return garantirEstrutura({ _app:"ENPROL-FichaCampo", _v:1, _semArquivo:true, id:"f" + Date.now() + Math.random().toString(36).slice(2, 6), criadaEm:agora,
+      geral:{ processo:v("fb_proc_ctd"), lote:v("fb_proc_lote"), ferrovia:v("fb_proc_ferrovia"), dataVistoria:"" }, campos:{}, tecnico:{} });
+  }
   window.CAMPO_iniciarVazia = function(){
     if(CAMPO){ alert("Este cadastro já tem uma ficha de campo. Use “+ Adicionar imagens” em cada tópico."); return; }
-    var v = function(id){ var e = _(id); return e ? String(e.value || "").trim() : ""; }, agora = new Date().toISOString();
-    CAMPO = garantirEstrutura({ _app:"ENPROL-FichaCampo", _v:1, _semArquivo:true, id:"f" + Date.now() + Math.random().toString(36).slice(2, 6), criadaEm:agora,
-      geral:{ processo:v("fb_proc_ctd"), lote:v("fb_proc_lote"), ferrovia:v("fb_proc_ferrovia"), dataVistoria:"" }, campos:{}, tecnico:{} });
+    CAMPO = campoVazio();
     CAMPO_render(); marcarSujo();
     alert("Ficha de campo criada, sem arquivo.\n\nAdicione as fotografias em “+ Adicionar imagens” (ou arraste-as) em cada tópico. O mapa de localização lê a coordenada gravada no carimbo de cada foto.");
   };
@@ -55954,6 +55960,21 @@ window.DRL_gerarPDF=async function(opts){
       return true;
     },
     adicionar: function(gid, files, passo){ return adicionarArquivos(gid, files, passo); },
+    /* 20/12/2026: fotos já prontas (data URL) dos itens do imóvel vindas dos apps de campo (js/232). Sem aba Campo, ela é criada
+       vazia. A imagem que já está em qualquer tópico não se repete. Devolve a chave de cada foto, na ordem da lista. */
+    adicionarSrcs: function(gid, lista){
+      if(!CAMPO) CAMPO = campoVazio();
+      var g = galeriaPorId(CAMPO, gid); if(!g) return [];
+      var ja = {}; todasFotos(CAMPO).forEach(function(o){ ja[chaveFoto(o.p.src)] = 1; });
+      var ks = (lista || []).map(function(p){
+        if(!p || !p.src) return "";
+        var k = chaveFoto(p.src); if(ja[k]) return k;
+        ja[k] = 1; var n = { src:p.src, leg:p.leg || "", em:p.em || new Date().toISOString() }; if(p.orig) n.orig = p.orig;
+        g.arr.push(n); return k;
+      });
+      CAMPO_render(); marcarSujo();
+      return ks;
+    },
     legenda: function(gid, i, v){ var c = ctxFoto(gid, i); if(c){ c.p.leg = v; marcarSujo(); } },
     coord: function(gid, i, z, E, N){ var c = ctxFoto(gid, i); return c ? editarCoordFoto(c.p, z, E, N) : { ok:false, erro:"foto não encontrada" }; },
     lerCoordenadas: function(forcar){ return lerCoordenadas(!!forcar); },
@@ -56273,6 +56294,7 @@ window.DRL_gerarPDF=async function(opts){
     itens.sort(function(a, b){ return (a.rank - b.rank) || (a.i - b.i); });
     if(tem) itens.forEach(function(o){ if(!o.topico) o.topico = "Demais fotografias"; });
     if(tem && window.BNF_fotosNoRelatorio){ try{ window.BNF_fotosNoRelatorio(itens, chaveFoto); }catch(e){ console.warn("fotos das benfeitorias:", e); } }   // 12/12/2026: foto da benfeitoria → tópico Benfeitorias (js/220)
+    if(tem && window.ITM_fotosNoRelatorio){ try{ window.ITM_fotosNoRelatorio(itens); }catch(e){ console.warn("fotos dos itens do imóvel:", e); } }   // 20/12/2026: foto de item (criação, plantação, água) leva a frase do item na legenda (js/232)
     return { itens:itens, temTopicos:tem };
   };
   var MAPAS_REL = {}, MAPAS_REL_N = [];
@@ -56455,7 +56477,8 @@ window.DRL_gerarPDF=async function(opts){
                 // 03/12/2026: o app novo não manda relato nem local/data (escritos aqui, no PC); manda o grau CONFIRMADO
                 + (campos.rel_grau_conf != null && campos.rel_grau_conf !== "" ? "• grau de vulnerabilidade confirmado → Conclusão do Relatório Técnico\n" : "")
                 + (campos.rel_34_relato ? "• relato de campo → Relatório Técnico\n" : "")
-                + ((o.assinaturas && o.assinaturas.fb) ? "• assinatura do(a) vistoriador(a)\n" : "");
+                + ((o.assinaturas && o.assinaturas.fb) ? "• assinatura do(a) vistoriador(a)\n" : "")
+                + ((o.itensImovel && (o.itensImovel.itens || []).length) ? "• " + o.itensImovel.itens.length + " item(ns) do imóvel (" + (o.itensImovel.fotos || []).length + " foto(s)) → quadro “Itens do imóvel” e Mesa de fotos\n" : "");
         if(jaTem) msg += "\nATENÇÃO: " + jaTem + " campo(s) já preenchido(s) serão substituídos.";
         msg += "\n\nImportar agora?";
         if(!confirm(msg)){ input.value = ""; return; }
@@ -56495,6 +56518,7 @@ window.DRL_gerarPDF=async function(opts){
           var pv = document.getElementById("fb_ass_img_prev");
           if(pv) pv.innerHTML = '<img src="'+o.assinaturas.fb+'" style="max-height:64px;border:1px solid #cfd9e4;border-radius:6px;padding:3px;background:#fff;">';
         }
+        try{ if(o.itensImovel && window.ITM_receberDoApp) window.ITM_receberDoApp(o.itensImovel); }catch(err){ console.warn("itens do imóvel:", err); }
         try{ if(window.FB_montarProcesso) window.FB_montarProcesso(); }catch(err){}
         try{ if(window.CAD_marcarSujo) window.CAD_marcarSujo(); }catch(err){}
         alert("Ficha Social importada.\n\nConfira as abas “Ficha de Vistoria e Cadastro Socioeconômico (Anexo B)” e “Relatório Técnico de Caracterização Socioeconômica”.");
@@ -56703,6 +56727,10 @@ window.DRL_gerarPDF=async function(opts){
           } });
 
         // ---- confirmação ----
+        var itI = o.itensImovel, nItI = itI && Array.isArray(itI.itens) ? itI.itens.length : 0;
+        if(nItI && window.ITM_receberDoApp)
+          lista.push({ sec:"Itens do imóvel", rot:"Itens do imóvel (após o 2.4.4)", atual:"", novo:nItI + " item(ns), " + (itI.fotos || []).length + " foto(s) — somados aos que já estão no quadro", auto:true,
+            ap:function(){ try{ window.ITM_receberDoApp(itI); }catch(err){ console.warn("itens do imóvel:", err); } } });
         var novos = lista.filter(function(l){ return l.auto; }), conf = lista.filter(function(l){ return !l.auto; });
         var ctdCad = sc_txt((G("fb_proc_ctd") || {}).value), ctdArq = sc_txt(campos.fb_proc_ctd);
         var aviso = "";
@@ -69333,6 +69361,9 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     var t = (uso === "Rural" ? "Imóvel rural" : "Imóvel");
     var pr = produz(); if(pr.length) t += ", com produção de " + juntar(pr);
     t += ".";
+    // 20/12/2026: o que a Ficha registrou em Itens do imóvel (criações, plantações e água, js/232) — a mesma história nos três relatórios
+    var it = ""; try{ it = window.ITM_fraseDesp3 ? window.ITM_fraseDesp3() : ""; }catch(e){}
+    if(it) t += " " + it;
     var s = await solosNaArea(), aviso = "";
     if(s.erro) aviso = "Solos: " + s.erro + ".";
     else {
@@ -83599,7 +83630,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.20-1';
+window.APP_VERSAO = '2026.12.20-2';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.18-1';
@@ -86942,7 +86973,9 @@ body.mf-aberta{overflow:hidden}
   function fonte(){
     function g(l){ var b = []; l.forEach(function(x){ try{ b = b.concat(window.BNF_lerLinhas ? window.BNF_lerLinhas(x) : []); }catch(e){} }); return b; }
     var ex = []; try{ ex = JSON.parse(v("d2m2_extras") || "[]") || []; }catch(e){}
-    return { plantio:v("fb_491_plantio"), criacao:v("fb_491_criacao"), reprod:v("fb_32_rep"), hidro:v("fb_243_hidro"), terra:v("fb_242_terra"), nrep:v("fb_31_nrep"), redePublica:marcado("fb_471_agua_0"),
+    // 20/12/2026: com Itens do imóvel na Ficha (js/232), plantio e criação vêm dos itens (o texto gerado é frase, não lista); a água soma
+    var it = null; try{ it = window.ITM_paraDesp2 ? window.ITM_paraDesp2() : null; }catch(e){}
+    return { plantio:(it && it.plantio) || v("fb_491_plantio"), criacao:(it && it.criacao) || v("fb_491_criacao"), reprod:v("fb_32_rep"), hidro:[v("fb_243_hidro"), it && it.agua].filter(Boolean).join(". "), terra:v("fb_242_terra"), nrep:v("fb_31_nrep"), redePublica:marcado("fb_471_agua_0"),
       benfRep:g(["121", "122", "123", "124"]), benf:g(["131", "132"]), textos:[v("d2m2_expl"), v("d2m2_hidro"), v("d2m2_estudo")].concat(ex.map(function(x){ return x.txt || ""; })).join("\n") };
   }
   function confrontantes(){   // sem o próprio titular, que confronta consigo quando tem duas parcelas
@@ -88028,6 +88061,667 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
     var s = FB_LIM_CAMPOS.map(function(id){ var t = G(id); return (t ? t.value.length : -1) + (G("rtf_" + id) ? "r" : ""); }).join(",");
     if(s !== ultimo){ ultimo = s; todos(); }
   }, 700);
+})();
+</script><style>/* Ficha de Vistoria: Itens do imóvel e marcas da terra (js/232). Pendência = âmbar (css/203); marcado = azul-marinho da Ficha. */
+#panel-desp1-vist .itm-card{background:#f6f9fd; border:1px solid #dbe5f0; border-radius:14px; padding:14px 16px 12px; margin:6px 0 12px;}
+#panel-desp1-vist .itm-h{display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap;}
+#panel-desp1-vist .itm-h b{font:700 15px/1.2 Bahnschrift, "Segoe UI", sans-serif; color:#0B2F55;}
+#panel-desp1-vist .itm-h div span{margin-left:8px; font-size:12.5px; color:#4a6582;}
+#panel-desp1-vist .itm-sel{font-size:11px; font-weight:600; color:#1B5A96; background:#e6eef8; border-radius:999px; padding:3px 9px;}
+#panel-desp1-vist .itm-dica{margin:6px 0 10px; font-size:12.5px; color:#3d5672; line-height:1.45;}
+#panel-desp1-vist .itm-grupos{display:grid; gap:8px;}
+#panel-desp1-vist .itm-g{display:grid; grid-template-columns:150px 1fr; gap:10px; align-items:start;}
+#panel-desp1-vist .itm-gt{font:700 13px/1.25 Bahnschrift, "Segoe UI", sans-serif; color:#0B2F55; padding-top:6px;}
+#panel-desp1-vist .itm-gt span{margin-right:6px;}
+#panel-desp1-vist .itm-gt i{display:block; margin-top:2px; font:400 11px/1.3 "Segoe UI", sans-serif; color:#6a8099; font-style:normal;}
+#panel-desp1-vist .itm-chips{display:flex; flex-wrap:wrap; gap:6px;}
+#panel-desp1-vist .itm-chip{font:600 12.5px/1 "Segoe UI", sans-serif; color:#1C3A57; background:#fff; border:1px solid #cfdbe7; border-radius:999px; padding:7px 12px; cursor:pointer; transition:background .12s, border-color .12s;}
+#panel-desp1-vist .itm-chip:hover{border-color:#1B5A96; background:#eef4fb;}
+#panel-desp1-vist .itm-chip[aria-pressed="true"]{background:#0B2F55; border-color:#0B2F55; color:#fff;}
+#panel-desp1-vist .itm-chip[aria-pressed="true"]::before{content:"✓ ";}
+#panel-desp1-vist .itm-chip.outra{border-style:dashed; color:#1B5A96;}
+#panel-desp1-vist .itm-chip:disabled{opacity:.55; cursor:default;}
+#panel-desp1-vist .itm-chip:focus-visible, #panel-desp1-vist .itm-seg button:focus-visible, #panel-desp1-vist .itm-b:focus-visible{outline:3px solid #1B5A96; outline-offset:2px;}
+
+#panel-desp1-vist .itm-lista{display:grid; gap:10px; margin-top:12px;}
+#panel-desp1-vist .itm-lista:empty{display:none;}
+#panel-desp1-vist .itm-it{background:#fff; border:1px solid #dfe7f0; border-left:4px solid #2f8a5b; border-radius:12px; padding:10px 12px; transition:box-shadow .2s;}
+#panel-desp1-vist .itm-it.pend{border-color:var(--pend-fio, #EDC86E); border-left-color:var(--pend, #D99A1E); background:var(--pend-claro, #FFF6DB);}
+#panel-desp1-vist .itm-it.realce{box-shadow:0 0 0 3px #1B5A96;}
+#panel-desp1-vist .itm-it-h{display:flex; align-items:center; gap:8px;}
+#panel-desp1-vist .itm-it-h b{font:700 13.5px/1.2 Bahnschrift, "Segoe UI", sans-serif; color:#0B2F55;}
+#panel-desp1-vist .itm-ok{font-size:11.5px; font-weight:600; color:#1f6b44; background:#e3f4ea; border-radius:999px; padding:2px 8px;}
+#panel-desp1-vist .itm-falta{font-size:11.5px; font-weight:700; color:var(--pend-texto, #6B4100); background:#fff; border:1px solid var(--pend, #D99A1E); border-radius:999px; padding:2px 8px;}
+#panel-desp1-vist .itm-semft{font-size:11.5px; font-weight:600; color:#5d7590; background:#eef3f8; border-radius:999px; padding:2px 8px;}
+#panel-desp1-vist .itm-x{margin-left:auto; border:0; background:transparent; color:#7b8fa5; font-size:14px; width:28px; height:28px; border-radius:8px; cursor:pointer;}
+#panel-desp1-vist .itm-x:hover{background:#eef3f8; color:#b3261e;}
+#panel-desp1-vist .itm-it-c{display:flex; flex-wrap:wrap; gap:8px 14px; align-items:flex-end; margin-top:8px;}
+#panel-desp1-vist .itm-f{display:flex; flex-direction:column; gap:3px; min-width:200px; flex:1 1 220px; margin:0;}
+#panel-desp1-vist .itm-f.q{flex:0 1 170px; min-width:140px;}
+#panel-desp1-vist .itm-f.sem{margin-top:8px;}
+#panel-desp1-vist .itm-f span{font-size:11px; font-weight:600; color:#4a6582;}
+#panel-desp1-vist .itm-f input{font-size:13px; padding:6px 9px; border:1px solid #cfdbe7; border-radius:8px; background:#fff;}
+#panel-desp1-vist .itm-it.pend .itm-f.sem input{border-color:var(--pend, #D99A1E);}
+#panel-desp1-vist .itm-seg{display:flex; flex-wrap:wrap; align-items:center; gap:4px;}
+#panel-desp1-vist .itm-seg > span{font-size:11px; font-weight:600; color:#4a6582; margin-right:4px; min-width:34px;}
+#panel-desp1-vist .itm-seg button{font:600 12px/1 "Segoe UI", sans-serif; color:#1C3A57; background:#f1f5fa; border:1px solid #dbe4ee; border-radius:8px; padding:6px 9px; cursor:pointer;}
+#panel-desp1-vist .itm-seg button:hover{border-color:#1B5A96;}
+#panel-desp1-vist .itm-seg button[aria-pressed="true"]{background:#0B2F55; border-color:#0B2F55; color:#fff;}
+#panel-desp1-vist .itm-seg button:disabled{opacity:.6; cursor:default;}
+#panel-desp1-vist .itm-fot{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px;}
+#panel-desp1-vist .itm-mini{position:relative; width:74px; height:56px; padding:0; border:0; border-radius:8px; overflow:hidden; cursor:zoom-in; box-shadow:0 0 0 2px var(--c, #5b6b7b);}
+#panel-desp1-vist .itm-mini img{width:100%; height:100%; object-fit:cover; display:block;}
+#panel-desp1-vist .itm-mini b{position:absolute; left:3px; top:3px; font:700 10px/1 Bahnschrift, sans-serif; color:#fff; background:var(--c, #5b6b7b); border-radius:4px; padding:2px 4px;}
+#panel-desp1-vist .itm-b{display:inline-flex; align-items:center; gap:5px; font:600 12.5px/1 "Segoe UI", sans-serif; color:#1C3A57; background:#fff; border:1px solid #cfdbe7; border-radius:9px; padding:8px 12px; cursor:pointer;}
+#panel-desp1-vist .itm-b:hover{background:#f1f5fa;}
+#panel-desp1-vist .itm-b.pri{background:#0B2F55; border-color:#0B2F55; color:#fff;}
+#panel-desp1-vist .itm-b.pri:hover{background:#1B5A96;}
+#panel-desp1-vist .itm-b.leve{border-style:dashed; color:#5d7590;}
+#panel-desp1-vist .itm-b.ocupado{opacity:.6; pointer-events:none;}
+#panel-desp1-vist .itm-b.ocupado::after{content:" …";}
+
+#panel-desp1-vist .itm-pend{margin-top:12px;}
+#panel-desp1-vist .itm-pend.tem{background:var(--pend-claro, #FFF6DB); border:1px solid var(--pend-fio, #EDC86E); border-radius:10px; padding:9px 12px;}
+#panel-desp1-vist .itm-ph{font:700 12.5px/1.2 Bahnschrift, "Segoe UI", sans-serif; color:var(--pend-texto, #6B4100); margin-bottom:5px;}
+#panel-desp1-vist .itm-pend ul{margin:0; padding-left:18px; display:grid; gap:5px;}
+#panel-desp1-vist .itm-pend li{font-size:12.5px; color:var(--pend-texto, #6B4100); line-height:1.4;}
+#panel-desp1-vist .itm-pend li button{margin-left:8px; font:600 11.5px/1 "Segoe UI", sans-serif; color:#0B2F55; background:#fff; border:1px solid var(--pend, #D99A1E); border-radius:7px; padding:4px 8px; cursor:pointer;}
+#panel-desp1-vist .itm-pend li button:hover{background:#fff1c9;}
+#panel-desp1-vist .itm-tudo{font-size:12.5px; font-weight:600; color:#1f6b44;}
+
+/* 2.4.3: marcas da terra */
+#panel-desp1-vist .itm-terra{display:grid; gap:6px; margin:4px 0 8px; padding:10px 12px; background:#f6f9fd; border:1px solid #dbe5f0; border-radius:12px;}
+#panel-desp1-vist .itm-seg.terra{display:grid; grid-template-columns:92px 1fr; align-items:start;}
+#panel-desp1-vist .itm-seg.terra > span{font-size:11.5px; padding-top:6px;}
+#panel-desp1-vist .itm-seg.terra .ops{display:flex; flex-wrap:wrap; gap:4px;}
+/* a Ficha põe rótulo em maiúsculas: aqui não */
+#panel-desp1-vist .itm-card label, #panel-desp1-vist .itm-card label span, #panel-desp1-vist .itm-terra label{text-transform:none; letter-spacing:normal;}
+#panel-desp1-vist .itm-f{display:flex !important;}
+#panel-desp1-vist .itm-terra-b{display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:4px;}
+#panel-desp1-vist .itm-terra-b span{font-size:11.5px; color:#6a8099;}
+.itm-ov .bnf-fot-dlg footer .itm-ins{display:inline-flex; align-items:center; font:600 13.5px/1 inherit; border-radius:10px; padding:10px 16px; cursor:pointer; background:#fff; color:#1C3A57; border:1px solid #cfdbe7;}
+.itm-ov .bnf-fot-dlg footer .itm-ins:hover{background:#f1f5fa;}
+@media (max-width:760px){ #panel-desp1-vist .itm-g{grid-template-columns:1fr;} }
+</style><script>/* ===== Ficha de Vistoria: Itens do imóvel (criações, plantações e água) e marcas da terra — 20/12/2026 (Fernando, RCQ) =====
+   Por quê: o fiscal reprova quando a Ficha, a DESP 2 e a DESP 3 contam histórias diferentes e quando um item citado (gado, cabras,
+   galinhas, plantação, rio, barreiro, açude…) não tem foto. Em 20/12/2026, 58 cadastros citavam item sem foto com legenda.
+   O que faz (só na tela; o modelo aprovado da Ficha não muda):
+   - Quadro "Itens do imóvel" logo após o 2.4.4: marca-se o que existe; cada item pede uma foto, escolhida da Mesa de fotos (aba
+     Campo) ou inserida do computador (entra na Mesa, no tópico "Imagens gerais do imóvel", já ligada ao item). Sem foto possível:
+     diz-se o motivo. Uma foto pode provar vários itens.
+   - Os itens escrevem o 2.4.4 (água) e o 4.9 (plantio e criação) quando estão vazios, e "Escrever pelos itens" refaz quando se quer.
+   - Pendências em âmbar: item sem foto, foto que saiu da Mesa, texto da Ficha que cita um item que não está no quadro (nem numa
+     benfeitoria com foto), texto que não cita um item marcado, relevo escrito diferente da Inclinação marcada.
+   - 2.4.3: marcas de Forma, Cota/greide, Posição, Situação e Inclinação = os próprios campos da DESP 3 (av_sg_tn_*), como o 2.4.1.
+     Um lugar só: Ficha e DESP 3 não têm como divergir.
+   - Quem mais lê os itens: legenda da foto nos relatórios (ITM_fotosNoRelatorio, js/130; a da benfeitoria tem prioridade),
+     lembrete do RCQ da DESP 2 (ITM_paraDesp2, js/227) e descrição sumária da DESP 3 (ITM_fraseDesp3, js/180).
+   Guardado em #fb_itens (JSON), junto com os outros campos da Ficha. */
+(function(){
+  "use strict";
+  /* ---------- itens (pura) ---------- */
+  var GRUPOS = [
+    { g:"criacao", rot:"Criações", ico:"🐐", dica:"animais criados no imóvel, mesmo os poucos, para a família" },
+    { g:"plantio", rot:"Plantações", ico:"🌱", dica:"lavoura, fruteiras, palma, capim, horta" },
+    { g:"agua", rot:"Água", ico:"💧", dica:"rio, riacho, açude, barreiro, poço, cisterna, nascente" }
+  ];
+  // k, grupo, rótulo do botão, nome no texto, como aparece escrito nos textos da Ficha
+  var TIPOS = [
+    ["bovinos", "criacao", "Bovinos (gado)", "bovinos", /\bgado\b|bovin|\bvacas?\b|\bbois?\b|bezerr|novilh/i],
+    ["caprinos", "criacao", "Caprinos (cabras)", "caprinos", /\bcabras?\b|caprin|\bbodes?\b|cabrit/i],
+    ["ovinos", "criacao", "Ovinos (ovelhas)", "ovinos", /ovelh|\bovin|carneir/i],
+    ["suinos", "criacao", "Suínos (porcos)", "suínos", /\bporcos?\b|\bsu[ií]n(o|os|ocultura)\b|leit[ãa]o/i],
+    ["aves", "criacao", "Aves (galinhas)", "aves", /galinh|\baves\b|\bfrangos?\b|\bperus?\b|capote|\bguin[ée]s?\b/i],
+    ["equinos", "criacao", "Cavalos e jumentos", "equinos e muares", /cavalo|\b[ée]guas?\b|equin|jument|\bburros?\b|\bmulas?\b|\bmuares?\b/i],
+    ["abelhas", "criacao", "Abelhas", "abelhas", /abelh|apicult|melipon/i],
+    ["peixes", "criacao", "Peixes", "peixes", /\bpeixes?\b|piscicult|til[áa]pia/i],
+    ["outra_c", "criacao", "Outra criação", "outra criação", null],
+    ["lavoura", "plantio", "Lavoura (milho, feijão…)", "lavoura", /\bmilho|feij[ãa]o|mandioca|lavoura|\bro[çc]as?\b|algod[ãa]o|\bsorgo/i],
+    ["fruteiras", "plantio", "Fruteiras", "fruteiras", /fruteir|frut[ií]fer|mangueir|\bmangas?\b|cajueir|coqueir|bananeir|acerol|goiab|imbu|umbu|laranj|lim[ãa]o|mam[ãa]o|\bpinha|graviola|\bcaj[áa]\b|[sc]erigue|siriguel|maracuj|pomar/i],
+    ["palma", "plantio", "Palma forrageira", "palma forrageira", /\bpalmas?\b/i],
+    ["pastagem", "plantio", "Pastagem / capim", "pastagem", /pastage|\bpastos?\b|capim|braqui|buffel/i],
+    ["horta", "plantio", "Horta", "horta", /\bhortas?\b|hortali|coentro|alface|cebolinh/i],
+    ["outra_p", "plantio", "Outra plantação", "outra plantação", null],
+    ["rio", "agua", "Rio", "rio", /(^|[^a-zà-ÿ])rios?([^a-zà-ÿ]|$)/i],
+    ["riacho", "agua", "Riacho / curso d'água", "riacho", /riacho|c[óo]rrego|curso d.[áa]gua|\bgrotas?\b|regato/i],
+    ["acude", "agua", "Açude / barragem", "açude", /a[çc]udes?|barrage/i],
+    ["barreiro", "agua", "Barreiro", "barreiro", /barreiro/i],
+    ["poco", "agua", "Poço", "poço", /\bpo[çc]os?\b|cacimb/i],
+    ["cisterna", "agua", "Cisterna", "cisterna", /cistern/i],
+    ["nascente", "agua", "Nascente / olho d'água", "nascente", /nascente|olhos? d.[áa]gua/i],
+    ["outra_a", "agua", "Outra fonte de água", "outra fonte de água", null]
+  ].map(function(t){ return { k:t[0], g:t[1], rot:t[2], nome:t[3], re:t[4], outra:/^outra_/.test(t[0]) }; });
+  var POR_K = {}; TIPOS.forEach(function(t){ POR_K[t.k] = t; });
+  var FIN = [["familia", "Consumo da família"], ["venda", "Venda"], ["ambos", "Família e venda"]];
+  var ONDE = [["desap", "Área a desapropriar"], ["rem", "Remanescente"], ["ambas", "Nas duas"]];
+  var SUF_FIN = { familia:", para consumo da família", venda:", para venda", ambos:", para consumo da família e venda" };
+  var SUF_ONDE = { desap:", na área a desapropriar", rem:", no remanescente", ambas:", na área a desapropriar e no remanescente" };
+  // textos da Ficha que o fiscal lê (onde um item pode ser citado)
+  var FONTES = [["fb_15_obs", "1.5"], ["fb_21_amb", "2.1"], ["fb_23_fis", "2.3"], ["fb_242_terra", "2.4.3"], ["fb_243_hidro", "2.4.4"], ["fb_244_comp", "2.4.5"],
+    ["fb_31_nrep", "3.1"], ["fb_32_rep", "3.2"], ["fb_491_plantio", "4.9 Plantio"], ["fb_491_criacao", "4.9 Criação"], ["fb_491_desc", "4.9.1"], ["fb_4105", "4.10.5"]];
+  // campo da Ficha que cada grupo escreve
+  var ALVO = { agua:{ id:"fb_243_hidro", rot:"2.4.4 Hidrografia" }, plantio:{ id:"fb_491_plantio", rot:"4.9 Plantio" }, criacao:{ id:"fb_491_criacao", rot:"4.9 Criação de animais" } };
+
+  function limpo(t){ return String(t == null ? "" : t).replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\*\*/g, "").replace(/§[A-Z](:[a-z])?/g, " ").replace(/\s+/g, " ").trim(); }
+  function lista(a){ a = a.filter(Boolean); return a.length < 2 ? (a[0] || "") : a.slice(0, -1).join(", ") + " e " + a[a.length - 1]; }
+  function maiusc(t){ return t ? t.charAt(0).toUpperCase() + t.slice(1) : ""; }
+  function minusc(t){ t = limpo(t); return t && t === t.toUpperCase() ? t.toLowerCase() : t; }
+  function novoItem(k){ return { k:k, q:"", esp:"", fin:"", onde:"", fotos:[], sem:"" }; }
+  function ler(json){
+    var o = {}; try{ o = JSON.parse(json || "{}") || {}; }catch(e){ o = {}; }
+    var it = Array.isArray(o.itens) ? o.itens : [];
+    var fora = Array.isArray(o.fora) ? o.fora.filter(function(k){ return POR_K[k]; }) : [];
+    return { fora:fora, itens:it.filter(function(x){ return x && POR_K[x.k]; }).map(function(x){
+      var n = novoItem(x.k);
+      ["q", "esp", "fin", "onde", "sem"].forEach(function(c){ n[c] = String(x[c] == null ? "" : x[c]); });
+      n.fotos = Array.isArray(x.fotos) ? x.fotos.filter(function(f){ return typeof f === "string" && f; }) : [];
+      return n;
+    }) };
+  }
+  function gravavel(st){ var f = st.fora || []; return st.itens.length || f.length ? JSON.stringify(f.length ? { v:1, itens:st.itens, fora:f } : { v:1, itens:st.itens }) : ""; }
+  // "Outra": o nome escrito vai no meio da frase ("Coelhos" -> "coelhos"; sigla e nome próprio composto ficam)
+  function nomeTxt(it){
+    var t = POR_K[it.k]; if(!t.outra) return t.nome;
+    var n = minusc(it.esp); if(!n) return t.nome;
+    return /^[A-ZÀ-Ý][a-zà-ÿ]/.test(n) && !/\s[A-ZÀ-Ý]/.test(n) ? n.charAt(0).toLowerCase() + n.slice(1) : n;
+  }
+  function detalhe(it){
+    var t = POR_K[it.k], p = [t.outra ? "" : minusc(it.esp), limpo(it.q)].filter(Boolean);
+    return nomeTxt(it) + (p.length ? " (" + p.join("; ") + ")" : "");
+  }
+  function doGrupo(st, g){ return st.itens.filter(function(it){ return POR_K[it.k].g === g; }); }
+  // agrupa pela ordem de chaves; cada grupo vira "a e b" + sufixo
+  function porChave(itens, campo, ordem, suf){
+    var out = [];
+    ordem.concat([""]).forEach(function(c){
+      var d = itens.filter(function(it){ return (ordem.indexOf(it[campo]) >= 0 ? it[campo] : "") === c; });
+      if(d.length) out.push(lista(d.map(detalhe)) + (suf[c] || ""));
+    });
+    return out;
+  }
+  function juntarGrupos(p){ return p.length < 2 ? (p[0] || "") : p.slice(0, -1).join("; ") + "; e " + p[p.length - 1]; }
+  function textoGrupo(st, g){
+    var it = doGrupo(st, g); if(!it.length) return "";
+    if(g === "agua") return "O imóvel possui " + juntarGrupos(porChave(it, "onde", ["desap", "ambas", "rem"], SUF_ONDE)) + ".";
+    return (g === "criacao" ? "Criação de " : "Plantio de ") + juntarGrupos(porChave(it, "fin", ["familia", "ambos", "venda"], SUF_FIN)) + ".";
+  }
+  // o texto cita o item? (o "outra" é procurado pelo nome escrito)
+  function cita(it, txt){
+    var t = POR_K[it.k], tx = limpo(txt); if(!tx) return false;
+    if(t.re) return t.re.test(tx.replace(/passage(m|ns) de gado/gi, " "));
+    var n = minusc(it.esp).toLowerCase(); return !!n && tx.toLowerCase().indexOf(n) >= 0;
+  }
+  // nomes de lugar e direção que parecem item ("ao nascente" = leste; estados; município, sítio ou fazenda Barreiros, Riacho…)
+  var LUGARES = /\b(ao|lado|sol|parte|face|sentido|lado do)\s+(do\s+)?nascente\b|\brio grande do (norte|sul)\b|\brio de janeiro\b|\brio branco\b|\b(munic[íi]pio|cidade|distrito|povoado|localidade|comunidade|s[íi]tio|fazenda)\s+(d[eoa]s?\s+)?[a-zà-ÿ]+/gi;   // só a 1ª palavra do nome (texto em maiúsculas não deixa saber onde o nome acaba)
+  // tipos citados nos textos, por oração; a oração que nega ("não possui poço") não conta
+  function citados(textos){
+    var out = {};
+    textos.forEach(function(f){
+      limpo(f.txt).split(/[.;,\n]|\s+mas\s+|\s+por[ée]m\s+/i).forEach(function(o){
+        if(!o.trim() || /\b(n[ãa]o|nenhum|nenhuma|sem|inexist\w*|ausentes?)\b/i.test(o)) return;
+        o = o.replace(/passage(m|ns) de gado/gi, " ").replace(LUGARES, " ");
+        TIPOS.forEach(function(t){ if(t.re && t.re.test(o)){ (out[t.k] = out[t.k] || []); if(out[t.k].indexOf(f.rot) < 0) out[t.k].push(f.rot); } });
+      });
+    });
+    return out;
+  }
+  // relevo escrito × Inclinação marcada (DESP 3)
+  function relevoConflita(txt, incl){
+    var t = limpo(txt).toLowerCase(); if(!t || !incl) return "";
+    var plano = /(^|[^a-z])plan[oa]s?\b/.test(t.replace(/semi[- ]?plan[oa]s?/g, " ")), acid = /acidentad|montanhos|forte[- ]ondulad/.test(t), ond = /ondulad/.test(t);
+    if(plano && !/^(Plano|Semi plano)$/.test(incl)) return "plano";
+    if(acid && /^(Plano|Semi plano)$/.test(incl)) return "acidentado";
+    if(ond && incl === "Plano") return "ondulado";
+    return "";
+  }
+  /* pendências (só na tela). temFoto(k): a foto está ativa na Mesa; cobertoBenf(tipo): uma benfeitoria com foto já mostra isso.
+     textos = [{id, rot, txt}], alvos = {grupo: texto atual do campo que o grupo escreve}, incl = Inclinação marcada */
+  function pendencias(st, textos, alvos, temFoto, cobertoBenf, incl){
+    var p = [];
+    st.itens.forEach(function(it, i){
+      var vivas = it.fotos.filter(temFoto);
+      if(vivas.length) return;
+      if(it.fotos.length) p.push({ tipo:"saiu", i:i, msg:POR_K[it.k].rot + ": a foto saiu da Mesa de fotos." });
+      else if(!limpo(it.sem)) p.push({ tipo:"semfoto", i:i, msg:POR_K[it.k].rot + ": falta a foto." });
+    });
+    var cit = citados(textos);
+    TIPOS.forEach(function(t){
+      if(!cit[t.k] || (st.fora || []).indexOf(t.k) >= 0 || st.itens.some(function(it){ return it.k === t.k; }) || (cobertoBenf && cobertoBenf(t))) return;
+      p.push({ tipo:"citado", k:t.k, msg:"O texto " + lista(cit[t.k]) + " cita " + t.rot.toLowerCase().replace(/ \(.*$/, "") + ", mas não há esse item no quadro." });
+    });
+    GRUPOS.forEach(function(G){
+      var it = doGrupo(st, G.g); if(!it.length) return;
+      var txt = (alvos || {})[G.g] || "", faltam = it.filter(function(x){ return !cita(x, txt); });
+      if(!limpo(txt)) p.push({ tipo:"vazio", g:G.g, msg:"O " + ALVO[G.g].rot + " está vazio." });
+      else if(faltam.length) p.push({ tipo:"naocita", g:G.g, msg:"O " + ALVO[G.g].rot + " não cita " + lista(faltam.map(nomeTxt)) + "." });
+    });
+    var rel = textos.filter(function(f){ return /^fb_(23_fis|242_terra|244_comp)$/.test(f.id) && relevoConflita(f.txt, incl); })[0];
+    if(rel) p.push({ tipo:"relevo", msg:"O " + rel.rot + " fala em relevo " + relevoConflita(rel.txt, incl) + ", mas a Inclinação marcada é \"" + incl + "\"." });
+    return p;
+  }
+  // legenda da foto: "Criação de caprinos, para consumo da família; Açude, no remanescente"
+  function fraseFoto(itens){
+    return maiusc(itens.map(function(it){
+      var t = POR_K[it.k];
+      if(t.g === "agua") return maiusc(detalhe(it)) + (SUF_ONDE[it.onde] || "");
+      return (t.g === "criacao" ? "criação de " : "plantio de ") + detalhe(it) + (SUF_FIN[it.fin] || "");
+    }).join("; "));
+  }
+  function fraseDesp3(st){
+    var nomes = function(g){ return doGrupo(st, g).map(nomeTxt); };
+    var p = [], c = nomes("criacao"), pl = nomes("plantio"), a = nomes("agua");
+    if(c.length) p.push("criação de " + lista(c));
+    if(pl.length) p.push("plantio de " + lista(pl));
+    if(a.length) p.push("recursos hídricos (" + lista(a) + ")");
+    return p.length ? "Possui " + lista(p) + "." : "";
+  }
+  // para o lembrete do RCQ da DESP 2 (js/227): nomes simples, separados por vírgula
+  function paraDesp2(st){
+    function nm(it){ return minusc(it.esp) || POR_K[it.k].nome; }
+    return { plantio:doGrupo(st, "plantio").map(nm).join(", "), criacao:doGrupo(st, "criacao").map(nm).join(", "),
+      agua:doGrupo(st, "agua").map(function(it){ return (POR_K[it.k].outra ? "" : POR_K[it.k].nome + " ") + minusc(it.esp); }).join(", ") };
+  }
+  function textoTerra(v){
+    var p = [];
+    if(v.forma) p.push("forma " + v.forma.toLowerCase());
+    if(v.incl) p.push("relevo " + v.incl.toLowerCase());
+    if(v.sit) p.push(v.sit.toLowerCase());
+    if(v.pos) p.push("posição " + v.pos.toLowerCase());
+    if(v.cota) p.push("cota/greide " + v.cota.toLowerCase());
+    return p.length ? "Terreno de " + lista(p) + "." : "";
+  }
+  // exemplos nas caixas do item (web e apps de campo)
+  var PH_ESP = { lavoura:"Ex.: milho e feijão", fruteiras:"Ex.: manga, caju e acerola", pastagem:"Ex.: capim-buffel", rio:"Ex.: Rio Pajeú", riacho:"Ex.: Riacho do Mel",
+    poco:"Ex.: artesiano, amazonas (cacimbão)", aves:"Ex.: galinhas e patos", acude:"Ex.: açude de terra" };
+  var PH_Q = { criacao:"Ex.: 12 cabeças", plantio:"Ex.: 0,5 ha ou 30 pés", agua:"Ex.: 1 ou vazão" };
+  /* junta os itens vindos de um app de campo (b) aos que já estão no cadastro (a): o mesmo tipo (no "outra", o mesmo nome)
+     vira um só item; campo vazio é preenchido, as fotos se somam e nada do que já estava é apagado */
+  function mesclar(a, b){
+    var cp = function(x){ return JSON.parse(JSON.stringify(x)); };
+    var out = { fora:(a.fora || []).slice(), itens:a.itens.map(cp) };
+    (b.fora || []).forEach(function(k){ if(out.fora.indexOf(k) < 0) out.fora.push(k); });
+    b.itens.forEach(function(n){
+      var t = POR_K[n.k], nome = minusc(n.esp).toLowerCase();
+      var x = out.itens.filter(function(y){ return y.k === n.k && (!t.outra || minusc(y.esp).toLowerCase() === nome); })[0];
+      if(!x){ out.itens.push(cp(n)); return; }
+      ["q", "esp", "fin", "onde", "sem"].forEach(function(c){ if(!limpo(x[c]) && limpo(n[c])) x[c] = n[c]; });
+      n.fotos.forEach(function(k){ if(x.fotos.indexOf(k) < 0) x.fotos.push(k); });
+    });
+    // o que está no quadro deixa de valer como "não é item do imóvel"
+    out.fora = out.fora.filter(function(k){ return !out.itens.some(function(y){ return y.k === k; }); });
+    return out;
+  }
+  /* ---------- fim dos itens ---------- */
+
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]; }); }
+  function v(id){ var e = $(id); return e ? String(e.value || "") : ""; }
+  var CK = {};
+  function chave(src){
+    src = String(src || ""); if(!src) return "";
+    var kc = src.length + ":" + src.slice(-48);
+    return CK[kc] || (CK[kc] = window.FOTO_chave ? window.FOTO_chave(src) : kc);
+  }
+  function fotosCampo(){
+    var l = []; try{ l = (window.CAMPO_getFotos ? window.CAMPO_getFotos() : []) || []; }catch(e){}
+    return l.map(function(f, i){
+      return { n:i + 1, src:f.src, k:chave(f.src), leg:f.legenda || "", gid:f.gid || "", grupo:f.grupo || "", cor:window.CAMPO_corGaleria ? window.CAMPO_corGaleria(f.gid) : "#5b6b7b" };
+    }).filter(function(f){ return f.src; });
+  }
+  function estado(){ return ler(v("fb_itens")); }
+  var gravando = false;
+  function gravar(st){
+    var ta = $("fb_itens"); if(!ta) return;
+    var nv = gravavel(st); if(ta.value === nv) return;
+    gravando = true;
+    try{ ta.value = nv; ta.dispatchEvent(new Event("input", { bubbles:true })); ta.dispatchEvent(new Event("change", { bubbles:true })); }
+    finally{ gravando = false; }
+  }
+  function travado(){ var h = $("fb_243_hidro"); return !!(h && (h.disabled || h.readOnly || h.closest("[inert]"))); }
+  // escreve num campo da Ficha (com o editor de texto rico) e marca o cadastro como alterado
+  function escrever(id, txt){
+    var e = $(id); if(!e || e.disabled || e.readOnly) return false;
+    e.value = txt;
+    try{ if(window.RTF && e.hasAttribute("data-rtf")) window.RTF.render(id); }catch(x){}
+    e.dispatchEvent(new Event("input", { bubbles:true })); e.dispatchEvent(new Event("change", { bubbles:true }));
+    return true;
+  }
+  function marcarUso(g){   // 4.9.1: Plantio / Criação de animais marcados mostram o campo "especificar"
+    var c = $(g === "plantio" ? "fb_491_uso_2" : g === "criacao" ? "fb_491_uso_3" : ""); if(!c || c.checked || c.disabled) return;
+    c.checked = true; c.dispatchEvent(new Event("change", { bubbles:true }));
+  }
+  function escreverGrupo(g, st){
+    var t = textoGrupo(st, g); if(!t) return;
+    marcarUso(g); escrever(ALVO[g].id, t);
+  }
+  // os itens escrevem sozinhos o campo vazio e continuam escrevendo enquanto ninguém mexer no texto; editado à mão, só pelo botão
+  var AUTO = {};
+  function preencherVazios(st){
+    GRUPOS.forEach(function(G){
+      var atual = limpo(v(ALVO[G.g].id)), novo = textoGrupo(st, G.g);
+      if(!novo || atual === novo) return;
+      if(!atual || (AUTO[G.g] && atual === AUTO[G.g])){ escreverGrupo(G.g, st); AUTO[G.g] = limpo(v(ALVO[G.g].id)); }
+    });
+  }
+  function textosFicha(){ return FONTES.map(function(f){ return { id:f[0], rot:f[1], txt:v(f[0]) }; }); }
+  function legendasBenf(){ try{ return (window.BNF_fotosAvaliadas ? window.BNF_fotosAvaliadas() : []).map(function(x){ return x.legenda || ""; }).join(" | "); }catch(e){ return ""; } }
+
+  /* ---------- quadro ---------- */
+  var CARD = null;
+  function montar(){
+    if(CARD && document.contains(CARD)) return CARD;
+    var h = $("fb_243_hidro"), vf = h && h.closest(".vfield");
+    if(!vf){
+      // o campo que guarda os itens precisa existir antes de o cadastro ser aberto (restaurarCampos procura pelo id)
+      var p = $("panel-desp1-vist"); if(p && !$("fb_itens")) p.insertAdjacentHTML("beforeend", '<textarea id="fb_itens" hidden aria-hidden="true"></textarea>');
+      return null;
+    }
+    var velho = $("fb_itens"), guardado = velho ? velho.value : "";
+    if(velho) velho.remove();
+    CARD = document.createElement("div"); CARD.className = "vfield grow itm-card"; CARD.id = "itm_card";
+    CARD.setAttribute("data-sem-doc", ""); CARD.setAttribute("data-sem-pend", "");
+    CARD.innerHTML = '<div class="itm-h"><div><b>Itens do imóvel</b><span>criações, plantações e água</span></div><span class="itm-sel">vale para a Ficha, a DESP 2 e a DESP 3</span></div>'
+      + '<p class="itm-dica">Marque o que existe no imóvel, mesmo o que é só para a família. <b>Todo item precisa de uma foto</b>: item citado sem foto volta reprovado.</p>'
+      + '<div class="itm-grupos"></div><div class="itm-lista"></div><div class="itm-pend" aria-live="polite"></div>'
+      + '<textarea id="fb_itens" hidden aria-hidden="true"></textarea>';
+    vf.after(CARD);
+    if(guardado) $("fb_itens").value = guardado;
+    return CARD;
+  }
+  function chipsHtml(st){
+    return GRUPOS.map(function(G){
+      return '<div class="itm-g"><div class="itm-gt"><span aria-hidden="true">' + G.ico + '</span>' + G.rot + '<i>' + esc(G.dica) + '</i></div><div class="itm-chips" role="group" aria-label="' + G.rot + '">'
+        + TIPOS.filter(function(t){ return t.g === G.g; }).map(function(t){
+          var on = !t.outra && st.itens.some(function(it){ return it.k === t.k; });
+          return '<button type="button" class="itm-chip' + (t.outra ? " outra" : "") + '" data-k="' + t.k + '"' + (t.outra ? "" : ' aria-pressed="' + on + '"') + '>' + (t.outra ? "＋ " : "") + esc(t.rot) + '</button>';
+        }).join("") + '</div></div>';
+    }).join("");
+  }
+  function segHtml(it, campo, ops, rot){
+    return '<div class="itm-seg" role="group" aria-label="' + rot + '"><span>' + rot + '</span>' + ops.map(function(o){
+      return '<button type="button" data-c="' + campo + '" data-v="' + o[0] + '" aria-pressed="' + (it[campo] === o[0]) + '">' + o[1] + '</button>';
+    }).join("") + '</div>';
+  }
+  function itemHtml(it, i, fotos, ro){
+    var t = POR_K[it.k], G = GRUPOS.filter(function(g){ return g.g === t.g; })[0];
+    var por = {}; fotos.forEach(function(f){ por[f.k] = f; });
+    var vivas = it.fotos.map(function(k){ return por[k]; }).filter(Boolean), pend = !vivas.length && !limpo(it.sem), saiu = !vivas.length && it.fotos.length;
+    return '<div class="itm-it' + (pend ? " pend" : "") + '" data-i="' + i + '">'
+      + '<div class="itm-it-h"><span class="itm-ico" aria-hidden="true">' + G.ico + '</span><b>' + esc(t.rot) + '</b>'
+      + (vivas.length ? '<span class="itm-ok">✓ com foto</span>' : pend ? '<span class="itm-falta">' + (saiu ? "A foto saiu da Mesa" : "Falta a foto") + '</span>' : '<span class="itm-semft">sem foto · motivo registrado</span>')
+      + (ro ? "" : '<button type="button" class="itm-x" data-a="tirar" aria-label="Tirar ' + esc(t.rot) + '" title="Tirar este item">✕</button>') + '</div>'
+      + '<div class="itm-it-c">'
+      + '<label class="itm-f"><span>' + (t.outra ? "Qual?" : "Especificar") + '</span><input type="text" data-c="esp" maxlength="80" value="' + esc(it.esp) + '" placeholder="' + esc(t.outra ? "Diga o que é" : (PH_ESP[t.k] || "Opcional")) + '"' + (ro ? " disabled" : "") + '></label>'
+      + '<label class="itm-f q"><span>Quantidade</span><input type="text" data-c="q" maxlength="40" value="' + esc(it.q) + '" placeholder="' + PH_Q[t.g] + '"' + (ro ? " disabled" : "") + '></label>'
+      + (t.g !== "agua" ? segHtml(it, "fin", FIN, "Para") : "") + segHtml(it, "onde", ONDE, "Onde")
+      + '</div>'
+      + '<div class="itm-fot">'
+      + vivas.map(function(f){ return '<button type="button" class="itm-mini" data-k="' + esc(f.k) + '" style="--c:' + f.cor + '" title="Ampliar a foto ' + f.n + '"><img src="' + f.src + '" alt="Foto ' + f.n + '"><b>' + f.n + '</b></button>'; }).join("")
+      + (ro ? "" : '<button type="button" class="itm-b pri" data-a="mesa">📷 ' + (vivas.length ? "Trocar fotos" : "Escolher da Mesa") + '</button>'
+        + '<label class="itm-b"><input type="file" accept="image/*" multiple data-a="arquivo" hidden>⬆ Inserir do computador</label>'
+        + (vivas.length ? "" : '<button type="button" class="itm-b leve" data-a="sem" aria-expanded="' + !!limpo(it.sem) + '">Não foi possível fotografar</button>'))
+      + '</div>'
+      + (!vivas.length && (limpo(it.sem) || it._abrirSem) ? '<label class="itm-f sem"><span>Por que não há foto?</span><input type="text" data-c="sem" maxlength="160" value="' + esc(it.sem) + '" placeholder="Ex.: os animais estavam soltos no pasto no dia da visita"' + (ro ? " disabled" : "") + '></label>' : "")
+      + '</div>';
+  }
+  function pendHtml(p, ro){
+    if(!p.length) return '<div class="itm-tudo">✓ Itens, fotos e textos da Ficha conferem.</div>';
+    return '<div class="itm-ph">' + p.length + (p.length === 1 ? " ponto para resolver" : " pontos para resolver") + ' antes de entregar</div><ul>' + p.map(function(x){
+      var b = "";
+      if(!ro && x.tipo === "citado") b = '<button type="button" data-a="add" data-k="' + x.k + '">＋ Pôr no quadro</button><button type="button" class="leve" data-a="fora" data-k="' + x.k + '" title="O texto fala de outra coisa (nome de lugar, direção…)">Não é item do imóvel</button>';
+      if(!ro && (x.tipo === "naocita" || x.tipo === "vazio")) b = '<button type="button" data-a="escrever" data-g="' + x.g + '">Escrever pelos itens</button>';
+      if(x.tipo === "semfoto" || x.tipo === "saiu") b = '<button type="button" data-a="ir" data-i="' + x.i + '">Ver o item</button>';
+      return '<li>' + esc(x.msg) + b + '</li>';
+    }).join("") + '</ul>';
+  }
+  var SIG = "";
+  function render(forcar){
+    var c = montar(); if(!c) return;
+    var st = estado(), fotos = fotosCampo(), ro = travado();
+    var sig = v("fb_itens") + "#" + fotos.map(function(f){ return f.k; }).join(",") + "#" + ro;
+    if(forcar || sig !== SIG){
+      SIG = sig;
+      var foco = document.activeElement && c.contains(document.activeElement) ? document.activeElement : null, fc = foco && foco.dataset ? (foco.dataset.c || "") : "", fi = foco && foco.closest(".itm-it") ? foco.closest(".itm-it").dataset.i : null;
+      c.querySelector(".itm-grupos").innerHTML = chipsHtml(st);
+      c.querySelector(".itm-lista").innerHTML = st.itens.map(function(it, i){ if(ABRIR_SEM[i]) it._abrirSem = 1; return itemHtml(it, i, fotos, ro); }).join("");
+      Array.prototype.forEach.call(c.querySelectorAll(".itm-chip"), function(b){ b.disabled = ro; });
+      if(fc && fi != null){ var nf = c.querySelector('.itm-it[data-i="' + fi + '"] [data-c="' + fc + '"]'); if(nf){ nf.focus(); try{ nf.setSelectionRange(nf.value.length, nf.value.length); }catch(e){} } }
+    }
+    pendRender(st, fotos, ro);
+    terraRender();
+  }
+  var PSIG = "";
+  function pendRender(st, fotos, ro){
+    var c = CARD; if(!c) return;
+    var vivas = {}; fotos.forEach(function(f){ vivas[f.k] = 1; });
+    var lb = legendasBenf();
+    var p = pendencias(st, textosFicha(), { agua:v("fb_243_hidro"), plantio:v("fb_491_plantio"), criacao:v("fb_491_criacao") },
+      function(k){ return !!vivas[k]; }, function(t){ return t.re && t.re.test(lb); }, v("av_sg_tn_inclinacao"));
+    var h = pendHtml(p, ro); if(h === PSIG) return; PSIG = h;
+    var box = c.querySelector(".itm-pend"); box.innerHTML = h; box.classList.toggle("tem", p.length > 0);
+  }
+  var ABRIR_SEM = {};
+  function alterar(fn){ var st = estado(); fn(st); gravar(st); preencherVazios(st); render(true); }
+
+  /* ---------- seletor de fotos (mesma aparência do das benfeitorias, js/220) ---------- */
+  var OV = null, voltar = null;
+  function fechar(){ if(!OV) return; OV.remove(); OV = null; document.removeEventListener("keydown", tecla, true); if(voltar && document.contains(voltar)) voltar.focus(); }
+  function tecla(ev){ if(ev.key === "Escape"){ ev.stopPropagation(); fechar(); } }
+  function semCampo(){
+    var d = null; try{ d = window.CAMPO_mesa && window.CAMPO_mesa.dados(); }catch(e){}
+    if(d) return false;
+    alert("Este cadastro ainda não tem a aba Campo (Mesa de fotos).\nImporte a ficha do campo na DESP 1 › Campo e depois volte aqui para ligar a foto.");
+    return true;
+  }
+  // insere do computador na Mesa (tópico "Imagens gerais do imóvel") e devolve as chaves das fotos novas
+  function inserir(files, passo){
+    if(!files || !files.length || semCampo()) return Promise.resolve({ ks:[], r:null });
+    var antes = {}; fotosCampo().forEach(function(f){ antes[f.k] = 1; });
+    return window.CAMPO_mesa.adicionar("fotosImovel", files, passo).then(function(r){
+      var ks = fotosCampo().filter(function(f){ return !antes[f.k]; }).map(function(f){ return f.k; });
+      var avis = [];
+      if(r && r.repetidas) avis.push(r.repetidas + (r.repetidas === 1 ? " imagem já estava" : " imagens já estavam") + " na Mesa: escolha na grade.");
+      if(r && r.falhas && r.falhas.length) avis.push("Não abriu como imagem: " + r.falhas.join(", ") + " (use JPG ou PNG).");
+      if(avis.length) alert(avis.join("\n"));
+      return { ks:ks, r:r };
+    });
+  }
+  function abrirMesa(i, origem){
+    if(semCampo()) return;
+    fechar(); voltar = origem || null;
+    var st = estado(), it = st.itens[i]; if(!it) return;
+    var fotos = fotosCampo(), sel = it.fotos.filter(function(k){ return fotos.some(function(f){ return f.k === k; }); }), filtro = "";
+    OV = document.createElement("div"); OV.className = "bnf-fot-ov itm-ov";
+    OV.innerHTML = '<section class="bnf-fot-dlg" role="dialog" aria-modal="true" aria-labelledby="itmFotTit">'
+      + '<header><div><h2 id="itmFotTit">Foto do item</h2><p><span class="it">' + esc(GRUPOS.filter(function(g){ return g.g === POR_K[it.k].g; })[0].rot) + '</span>' + esc(fraseFoto([it])) + '</p></div>'
+      + '<button type="button" class="x" data-a="fechar" aria-label="Fechar">✕</button></header>'
+      + '<nav class="fil" aria-label="Filtrar por tópico do Campo"></nav><div class="grade" role="group" aria-label="Fotos da Mesa"></div>'
+      + '<footer><span class="cont" aria-live="polite"></span><span class="dica">Uma foto pode provar vários itens. Não achou? Insira do computador: ela entra na Mesa.</span>'
+      + '<label class="sec itm-ins"><input type="file" accept="image/*" multiple hidden>⬆ Inserir do computador</label>'
+      + '<button type="button" class="sec" data-a="fechar">Cancelar</button><button type="button" class="pri" data-a="usar">Usar estas fotos</button></footer></section>';
+    var grade = OV.querySelector(".grade"), cont = OV.querySelector(".cont"), nav = OV.querySelector(".fil");
+    function desenhar(){
+      var tps = []; fotos.forEach(function(f){ var t = tps.filter(function(x){ return x.gid === f.gid; })[0]; if(!t){ t = { gid:f.gid, t:f.grupo || "Fotos", cor:f.cor, n:0 }; tps.push(t); } t.n++; });
+      nav.innerHTML = fotos.length ? '<button type="button" data-f="" aria-pressed="' + !filtro + '">Todas <b>' + fotos.length + '</b></button>' + tps.map(function(t){ return '<button type="button" data-f="' + esc(t.gid) + '" aria-pressed="' + (filtro === t.gid) + '" style="--c:' + t.cor + '"><i></i>' + esc(t.t) + ' <b>' + t.n + '</b></button>'; }).join("") : "";
+      if(!fotos.length){ grade.innerHTML = '<div class="vazio"><b>Nenhuma foto na Mesa.</b><br>Use <b>⬆ Inserir do computador</b>, aqui embaixo.</div>'; cont.textContent = ""; return; }
+      grade.innerHTML = fotos.filter(function(f){ return !filtro || f.gid === filtro; }).map(function(f){
+        var j = sel.indexOf(f.k);
+        return '<button type="button" class="ft' + (j >= 0 ? " on" : "") + '" data-k="' + esc(f.k) + '" style="--c:' + f.cor + '" aria-pressed="' + (j >= 0) + '">'
+          + '<span class="im"><img src="' + f.src + '" alt="" loading="lazy"></span><span class="n">Foto ' + f.n + '</span>'
+          + (j >= 0 ? '<span class="ok">✓</span>' : '<span class="ok vz"></span>') + '<span class="lg">' + esc(f.leg || f.grupo) + '</span></button>';
+      }).join("") || '<div class="vazio">Nenhuma foto neste tópico.</div>';
+      cont.textContent = sel.length ? sel.length + (sel.length === 1 ? " foto escolhida" : " fotos escolhidas") : "Nenhuma foto escolhida";
+    }
+    OV.addEventListener("click", function(ev){
+      if(ev.target === OV) return fechar();
+      var a = ev.target.closest("[data-a]"), fb = ev.target.closest("[data-f]"), ft = ev.target.closest(".ft");
+      if(a && a.dataset.a === "fechar") return fechar();
+      if(a && a.dataset.a === "usar"){ var ii = i; alterar(function(s){ if(s.itens[ii]) s.itens[ii].fotos = sel.slice(); }); fechar(); return; }
+      if(fb){ filtro = fb.dataset.f; desenhar(); return; }
+      if(ft){ var k = ft.dataset.k, j = sel.indexOf(k); if(j >= 0) sel.splice(j, 1); else sel.push(k); desenhar(); }
+    });
+    OV.querySelector(".itm-ins input").addEventListener("change", function(ev){
+      var inp = ev.target; cont.textContent = "Inserindo na Mesa…";
+      inserir(inp.files, function(f, n){ cont.textContent = "Inserindo na Mesa… " + f + " de " + n; }).then(function(o){
+        inp.value = ""; fotos = fotosCampo(); o.ks.forEach(function(k){ if(sel.indexOf(k) < 0) sel.push(k); }); filtro = ""; desenhar();
+      });
+    });
+    document.body.appendChild(OV); document.addEventListener("keydown", tecla, true);
+    desenhar();
+    var p = OV.querySelector(".ft") || OV.querySelector(".pri"); if(p) p.focus();
+  }
+  function verFoto(k, foco){
+    var f = fotosCampo().filter(function(x){ return x.k === k; })[0]; if(!f) return;
+    var ov = document.createElement("div"); ov.id = "campo_lightbox"; ov.className = "bnf-ver";
+    ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-label", "Foto ampliada");
+    ov.innerHTML = '<button type="button" class="cl-x" aria-label="Fechar">×</button><img src="' + f.src + '" alt="Foto ' + f.n + '"><div class="cl-leg"><b>Foto ' + f.n + '</b><br>' + esc(f.leg || f.grupo) + '</div><div class="cl-dica">Esc fecha</div>';
+    function sair(){ ov.remove(); window.removeEventListener("keydown", tc, true); if(foco && document.contains(foco)) foco.focus(); }
+    function tc(ev){ if(ev.key === "Escape"){ ev.preventDefault(); ev.stopImmediatePropagation(); sair(); } }
+    ov.addEventListener("click", function(ev){ if(ev.target === ov || ev.target.classList.contains("cl-x")) sair(); });
+    var velho = $("campo_lightbox"); if(velho) velho.remove();
+    document.body.appendChild(ov); window.addEventListener("keydown", tc, true); ov.querySelector(".cl-x").focus();
+  }
+
+  /* ---------- eventos do quadro ---------- */
+  document.addEventListener("click", function(ev){
+    var c = CARD; if(!c || !ev.target.closest || !c.contains(ev.target)) return;
+    var ch = ev.target.closest(".itm-chip"), a = ev.target.closest("[data-a]"), sg = ev.target.closest(".itm-seg button"), mi = ev.target.closest(".itm-mini");
+    var row = ev.target.closest(".itm-it"), i = row ? +row.dataset.i : -1;
+    if(travado() && !mi && !(a && a.dataset.a === "ir")) return;
+    if(ch){
+      var k = ch.dataset.k;
+      if(POR_K[k].outra){ alterar(function(s){ s.itens.push(novoItem(k)); }); var u = c.querySelector(".itm-it:last-child [data-c=esp]"); if(u) u.focus(); return; }
+      var st = estado(), j = st.itens.map(function(x){ return x.k; }).indexOf(k);
+      if(j < 0) return alterar(function(s){ s.itens.push(novoItem(k)); });
+      var x = st.itens[j];
+      if((x.fotos.length || limpo(x.q) || limpo(x.esp) || limpo(x.sem)) && !confirm("Tirar \"" + POR_K[k].rot + "\" do quadro? O que foi preenchido nele se perde (a foto continua na Mesa).")) return;
+      return alterar(function(s){ s.itens.splice(j, 1); });
+    }
+    if(sg && row){ var cp = sg.dataset.c, vl = sg.dataset.v; return alterar(function(s){ var it = s.itens[i]; if(it) it[cp] = it[cp] === vl ? "" : vl; }); }
+    if(mi){ ev.preventDefault(); return verFoto(mi.dataset.k, mi); }
+    if(!a) return;
+    var acao = a.dataset.a;
+    if(acao === "tirar" && row){
+      var it0 = estado().itens[i];
+      if(it0 && (it0.fotos.length || limpo(it0.q) || limpo(it0.esp) || limpo(it0.sem)) && !confirm("Tirar \"" + POR_K[it0.k].rot + "\" do quadro? O que foi preenchido nele se perde (a foto continua na Mesa).")) return;
+      ABRIR_SEM = {}; return alterar(function(s){ s.itens.splice(i, 1); });
+    }
+    if(acao === "mesa" && row) return abrirMesa(i, a);
+    if(acao === "sem" && row){ ABRIR_SEM[i] = 1; render(true); var si = c.querySelector('.itm-it[data-i="' + i + '"] [data-c=sem]'); if(si) si.focus(); return; }
+    if(acao === "fora") return alterar(function(s){ s.fora = s.fora || []; if(s.fora.indexOf(a.dataset.k) < 0) s.fora.push(a.dataset.k); });
+    if(acao === "add") return alterar(function(s){ if(!s.itens.some(function(x){ return x.k === a.dataset.k; })) s.itens.push(novoItem(a.dataset.k)); });
+    if(acao === "escrever"){
+      var g = a.dataset.g, atual = limpo(v(ALVO[g].id)), novo = textoGrupo(estado(), g);
+      if(atual && !confirm("Substituir o texto do " + ALVO[g].rot + " pelo escrito a partir dos itens?\n\nAgora: " + atual + "\n\nNovo: " + novo)) return;
+      escreverGrupo(g, estado()); AUTO[g] = limpo(v(ALVO[g].id)); render(true); return;
+    }
+    if(acao === "ir"){ var r = c.querySelector('.itm-it[data-i="' + a.dataset.i + '"]'); if(r){ r.scrollIntoView({ block:"center", behavior:"smooth" }); r.classList.add("realce"); setTimeout(function(){ r.classList.remove("realce"); }, 1600); } }
+  });
+  document.addEventListener("change", function(ev){
+    var inp = ev.target; if(!CARD || !inp || inp.dataset.a !== "arquivo" || !CARD.contains(inp)) return;
+    var row = inp.closest(".itm-it"), i = row ? +row.dataset.i : -1; if(i < 0) return;
+    var lb = inp.closest("label"); if(lb) lb.classList.add("ocupado");
+    inserir(inp.files).then(function(o){
+      inp.value = ""; if(lb) lb.classList.remove("ocupado");
+      if(o.ks.length) alterar(function(s){ var it = s.itens[i]; if(it) o.ks.forEach(function(k){ if(it.fotos.indexOf(k) < 0) it.fotos.push(k); }); });
+    });
+  });
+  // digitação nas caixas do item: grava sem redesenhar (não perde o cursor)
+  document.addEventListener("input", function(ev){
+    var t = ev.target; if(!t) return;
+    if(t.id === "fb_itens"){ if(!gravando){ ABRIR_SEM = {}; AUTO = {}; render(true); } return; }
+    if(CARD && t.dataset && t.dataset.c && CARD.contains(t)){
+      var row = t.closest(".itm-it"), i = row ? +row.dataset.i : -1; if(i < 0) return;
+      var st = estado(); if(!st.itens[i]) return;
+      st.itens[i][t.dataset.c] = t.value; gravar(st); SIG = v("fb_itens") + SIG.slice(SIG.indexOf("#"));
+      if(t.dataset.c === "sem"){ var hd = row.querySelector(".itm-it-h"); row.classList.toggle("pend", !limpo(t.value) && !row.querySelector(".itm-mini")); if(hd){ var fl = hd.querySelector(".itm-falta, .itm-semft"); if(fl && !row.querySelector(".itm-mini")){ fl.className = limpo(t.value) ? "itm-semft" : "itm-falta"; fl.textContent = limpo(t.value) ? "sem foto · motivo registrado" : "Falta a foto"; } } }
+      if(t.dataset.c !== "sem") preencherVazios(st);
+      pendRender(st, fotosCampo(), travado());
+    }
+  });
+  // sair de uma caixa do item: o campo vazio da Ficha ganha o texto
+  document.addEventListener("focusout", function(ev){ if(CARD && ev.target && ev.target.dataset && ev.target.dataset.c && CARD.contains(ev.target)) preencherVazios(estado()); });
+
+  /* ---------- 2.4.3: marcas da terra = campos da DESP 3 (av_sg_tn_*) ---------- */
+  var TERRA = [["av_sg_tn_forma", "Forma"], ["av_sg_tn_inclinacao", "Inclinação"], ["av_sg_tn_situacao", "Situação"], ["av_sg_tn_posicao", "Posição"], ["av_sg_tn_cota", "Cota/greide"]];
+  var TBOX = null, TSIG = "";
+  function terraRender(){
+    var ta = $("fb_242_terra"), vf = ta && ta.closest(".vfield"); if(!vf) return;
+    if(!TBOX || !document.contains(TBOX)){
+      TBOX = document.createElement("div"); TBOX.className = "itm-terra"; TBOX.setAttribute("data-sem-doc", ""); TBOX.setAttribute("data-sem-pend", "");
+      var lb = vf.querySelector("label"); if(lb) lb.after(TBOX); else vf.prepend(TBOX);
+      var hl = lb && !lb.querySelector(".hint-auto") ? lb : null; if(hl) hl.insertAdjacentHTML("beforeend", ' <span class="hint-auto"> marcas = Terra nua da DESP 3 · SGPD</span>');
+    }
+    var ro = !!(ta.disabled || ta.readOnly || ta.closest("[inert]"));
+    var sig = TERRA.map(function(t){ return v(t[0]); }).join("|") + "#" + ro + "#" + !!limpo(ta.value);
+    if(sig === TSIG) return; TSIG = sig;
+    TBOX.innerHTML = TERRA.map(function(t){
+      var s = $(t[0]); if(!s) return "";
+      var ops = Array.prototype.filter.call(s.options, function(o){ return o.value; });
+      return '<div class="itm-seg terra" role="group" aria-label="' + t[1] + '"><span>' + t[1] + '</span><div class="ops">' + ops.map(function(o){
+        return '<button type="button" data-tn="' + t[0] + '" data-v="' + esc(o.value) + '" aria-pressed="' + (s.value === o.value) + '"' + (ro ? " disabled" : "") + '>' + esc(o.text) + '</button>';
+      }).join("") + '</div></div>';
+    }).join("") + (ro ? "" : '<div class="itm-terra-b"><button type="button" class="itm-b" data-tn-escrever>' + (limpo(ta.value) ? "Reescrever o 2.4.3 pelas marcas" : "Escrever o 2.4.3 pelas marcas") + '</button><span>As marcas são as mesmas da DESP 3 › Terra nua: mudar aqui muda lá.</span></div>');
+  }
+  function terraValores(){ return { forma:v("av_sg_tn_forma"), incl:v("av_sg_tn_inclinacao"), sit:v("av_sg_tn_situacao"), pos:v("av_sg_tn_posicao"), cota:v("av_sg_tn_cota") }; }
+  document.addEventListener("click", function(ev){
+    if(!TBOX || !ev.target.closest || !TBOX.contains(ev.target)) return;
+    var b = ev.target.closest("[data-tn]");
+    if(b){
+      var s = $(b.dataset.tn); if(!s || s.disabled) return;
+      s.value = s.value === b.dataset.v ? "" : b.dataset.v;
+      s.dispatchEvent(new Event("input", { bubbles:true })); s.dispatchEvent(new Event("change", { bubbles:true }));
+      if(window.CAD_marcarSujo) try{ window.CAD_marcarSujo(); }catch(e){}
+      TSIG = ""; terraRender(); pendRender(estado(), fotosCampo(), travado());
+      var nb = TBOX.querySelector('[data-tn="' + b.dataset.tn + '"][data-v="' + (window.CSS && CSS.escape ? CSS.escape(b.dataset.v) : b.dataset.v) + '"]'); if(nb) nb.focus();
+      return;
+    }
+    if(ev.target.closest("[data-tn-escrever]")){
+      var novo = textoTerra(terraValores()), atual = limpo(v("fb_242_terra"));
+      if(!novo) return alert("Marque ao menos uma característica da terra.");
+      if(atual && !confirm("Substituir o texto do 2.4.3 pelo escrito a partir das marcas?\n\nAgora: " + atual + "\n\nNovo: " + novo)) return;
+      escrever("fb_242_terra", novo); TSIG = ""; terraRender();
+    }
+  });
+
+  /* ---------- quem mais lê os itens ---------- */
+  // relatórios fotográficos (js/130 › CAMPO_organizarFotos, depois das benfeitorias): a foto ligada a item ganha a frase do item
+  window.ITM_fotosNoRelatorio = function(itens){
+    var st = estado(); if(!st.itens.length) return;
+    itens.forEach(function(o){
+      if(o.benf) return;                                                    // a legenda da benfeitoria tem prioridade
+      var k = chave(o.ref && o.ref.p ? o.ref.p.src : o.src); if(!k) return;
+      var dela = st.itens.filter(function(it){ return it.fotos.indexOf(k) >= 0; }); if(!dela.length) return;
+      var leg = limpo(o.legenda);
+      if(leg && dela.every(function(it){ return cita(it, leg); })) return;  // a legenda já diz o que é
+      o.legenda = (leg ? leg.replace(/[.;]+$/, "") + " – " : "") + fraseFoto(dela);
+    });
+  };
+  window.ITM_paraDesp2 = function(){ var st = estado(); return st.itens.length ? paraDesp2(st) : null; };
+  window.ITM_fraseDesp3 = function(){ return fraseDesp3(estado()); };
+  window.ITM_lista = function(){ return estado().itens; };
+  /* itens vindos dos apps de campo (pacote.itensImovel = { v, itens, fora, fotos:[{k, src, leg, em, orig}] }): as fotos entram na
+     Mesa (tópico "Imagens gerais do imóvel"; a mesma imagem não se repete) e os itens se juntam aos do quadro */
+  window.ITM_receberDoApp = function(pkg){
+    if(!pkg || typeof pkg !== "object") return null;
+    var novo = ler(JSON.stringify({ itens:pkg.itens, fora:pkg.fora }));
+    if(!novo.itens.length && !novo.fora.length) return null;
+    var fotos = (Array.isArray(pkg.fotos) ? pkg.fotos : []).filter(function(p){ return p && typeof p.src === "string" && /^data:image\//.test(p.src); });
+    var mapa = {}, nFotos = 0;
+    if(fotos.length && window.CAMPO_mesa && window.CAMPO_mesa.adicionarSrcs){
+      var ks = window.CAMPO_mesa.adicionarSrcs("fotosImovel", fotos.map(function(p){ return { src:p.src, leg:p.leg || "", em:p.em || "", orig:p.orig || null }; })) || [];
+      fotos.forEach(function(p, i){ if(ks[i]){ mapa[p.k || chave(p.src)] = ks[i]; nFotos++; } });
+    }
+    novo.itens.forEach(function(it){ it.fotos = it.fotos.map(function(k){ return mapa[k]; }).filter(Boolean); });
+    var st = mesclar(estado(), novo);
+    gravar(st); preencherVazios(st); render(true);
+    return { itens:novo.itens.length, fotos:nFotos };
+  };
+
+  function visivel(){ var p = $("panel-desp1-vist"); return !!(p && p.getClientRects().length); }
+  function iniciar(){ montar(); render(true); }
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else iniciar();
+  setInterval(function(){ if(visivel()) render(false); }, 1500);
 })();
 </script>
 <!--APPVER:FIM-->
