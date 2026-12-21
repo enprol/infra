@@ -75607,170 +75607,22 @@ body.fbx-com-modal { overflow:hidden; }
 #panel-desp1-vist .fbx-oolho:disabled { opacity:.4; cursor:not-allowed; color:#5a6b7c; background:#fff; }
 #panel-desp1-vist .fbx-odocs-h { font-size:12px; color:#9aa5b4; }
 </style><script>/* =====================================================================
-   FICHA DE VISTORIA (Anexo B) — MODOS FORMULÁRIO · CONTEÚDO (12/11/2026)
-   Mesmo seletor das outras abas de relatório da DESP 1 (Relatório Socioeconômico, Parecer, Campo):
-     🧩 Formulário  — as seções em acordeão, como era;
-     📖 Conteúdo    — sumário à esquerda e a ficha inteira à direita, na ordem e na numeração do PDF.
-
-   Nada é duplicado: os blocos de cada seção (o título h2 E o .vcard logo depois dele) são os MESMOS
-   elementos do formulário, emprestados ao documento enquanto o modo Conteúdo está ligado e devolvidos
-   ao voltar (como o js/188). O par h2 + .vcard viaja junto e na mesma ordem, então quem percorre o
-   painel em ordem de DOM (pendências por seção do js/193, h2.nextElementSibling) continua certo.
-   Nenhum campo novo: o FB_gerarPDF e o salvar (js/117) leem os mesmos ids.
+   FICHA DE VISTORIA (Anexo B) — TOPO DA ABA (21/12/2026)
+   O seletor "Formulário · Conteúdo da ficha" (12/11/2026) saiu a pedido do Fernando: a ficha é sempre o Formulário, em abas (js/235).
+   No lugar dele, logo abaixo do cabeçalho, fica o cartão "Aplicativo da assistente social" (.fbx-app, html/043), à vista em todas
+   as abas. O js/217 põe a faixa de resumo depois do cartão. Só a posição muda: o cartão é o mesmo elemento.
    ===================================================================== */
 (function(){
   "use strict";
-  function $(id){ return document.getElementById(id); }
-  function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]; }); }
-  function txt(e){ return String(e && e.textContent || "").replace(/[▾▸►]/g, "").replace(/\s+/g, " ").trim(); }
-  var LS_KEY = "fb_modo";
-
-  function painel(){ return $("panel-desp1-vist"); }
-  function wrap(){ var p = painel(); return p ? p.querySelector(".wrap") : null; }
-  function cardDe(id){ var e = $(id); return e ? e.closest(".vcard") : null; }
-  // 17/11/2026: o card do Processo Nº divide a linha com o Nº Origem (.fbx-duo, js/199): os dois viajam juntos
-  function cardProc(){ var c = cardDe("fb_proc_ctd"); return (c && c.closest(".fbx-duo")) || c; }
-
-  /* ---- topo do documento: a lista do que vai para o documento, na ordem do PDF ---- */
-  function topicos(){
-    var w = wrap(); if(!w) return [];
-    var out = [], proc = cardProc(), apl = cardDe("fb_aplicador");
-    var cab = [proc, apl].filter(function(c){ return c && (c.parentNode === w || (c.parentNode && c.parentNode.closest && c.parentNode.closest("#fbdoc"))); });
-    if(cab.length) out.push({ id:"cab", num:"", head:"Identificação do processo", nos:cab });
-    var hs = Array.prototype.filter.call(w.querySelectorAll("h2.vsec.acc"), function(h){ return !h.closest(".doc-barra"); });
-    hs.forEach(function(h, i){
-      var c = h.nextElementSibling; while(c && !(c.classList && c.classList.contains("vcard"))) c = c.nextElementSibling;
-      var t = txt(h.firstElementChild || h), m = /^(\d+)\s*[—–-]\s*(.*)$/.exec(t);
-      out.push({ id:"s" + (i + 1), num:m ? m[1] + "." : "", head:m ? m[2] : t, nos:c ? [h, c] : [h], h2:h, corpo:c });
-    });
-    return out;
+  function subir(){
+    var P = document.getElementById("panel-desp1-vist"), w = P && P.querySelector(".wrap"); if(!w) return;
+    var app = w.querySelector(":scope > .fbx-app");
+    var ref = w.querySelector(":scope > .doc-barra") || w.querySelector(":scope > h1");
+    if(app && ref && ref.nextElementSibling !== app) ref.after(app);
   }
-  function subtopicos(corpo){
-    if(!corpo) return [];
-    return Array.prototype.filter.call(corpo.querySelectorAll(".vsub"), function(v){
-      var t = txt(v); return /^\d+(\.\d+)+\s/.test(t) || /^Assinatura do/i.test(t);
-    }).map(function(v){
-      var t = txt(v), m = /^(\d+(?:\.\d+)+)\s*[—–-]?\s*(.*)$/.exec(t);
-      return { el:v, num:m ? m[1] : "", head:m ? m[2] : t };
-    });
-  }
-
-  /* ---- empréstimo: guarda de onde saiu cada nó para devolver no lugar exato ---- */
-  var movidos = [];
-  function emprestar(el, destino){
-    if(!el || !destino || el.parentNode === destino) return;
-    movidos.push({ el:el, pai:el.parentNode, prox:el.nextSibling });
-    destino.appendChild(el);
-  }
-  function devolver(){
-    for(var i = movidos.length - 1; i >= 0; i--){
-      var m = movidos[i];
-      try{ m.pai.insertBefore(m.el, (m.prox && m.prox.parentNode === m.pai) ? m.prox : null); }
-      catch(e){ try{ m.pai.appendChild(m.el); }catch(e2){} }
-    }
-    movidos = [];
-  }
-
-  /* ---- casca: seletor de modos + contêiner do documento (criados uma vez) ---- */
-  function casca(){
-    var w = wrap(); if(!w) return false;
-    if(!$("fb_modo_sw")){
-      var sw = document.createElement("div");
-      sw.className = "dd-sw"; sw.id = "fb_modo_sw"; sw.setAttribute("role", "tablist"); sw.setAttribute("aria-label", "Forma de edição da Ficha de Vistoria");
-      sw.innerHTML = '<button type="button" role="tab" data-m="form"><b>🧩 Formulário</b><small>as seções em fichas separadas, como antes</small></button>'
-                   + '<button type="button" role="tab" data-m="doc"><b>📖 Conteúdo da ficha</b><small>a ficha inteira, na ordem e na numeração do PDF — editável no próprio lugar</small></button>';
-      sw.addEventListener("click", function(ev){ var b = ev.target.closest && ev.target.closest("button[data-m]"); if(b) window.FBDOC_modo(b.getAttribute("data-m")); });
-      // logo abaixo do cabeçalho da aba (doc-barra do js/166, ou h1/p.sub enquanto ela não existe)
-      var ref = w.querySelector(":scope > .doc-barra") || w.querySelector(":scope > p.sub") || w.querySelector(":scope > h1");
-      if(ref) ref.after(sw); else w.insertBefore(sw, w.firstChild);
-    }
-    if(!$("fbdoc")){
-      var proc = cardProc(); if(!proc || proc.parentNode !== w) return false;
-      var box = document.createElement("div"); box.id = "fbdoc"; box.style.display = "none";
-      box.innerHTML = '<div class="dd-layout"><nav class="dd-navwrap" aria-label="Sumário da Ficha de Vistoria"><div class="dd-navtit">Sumário</div><div id="fbdoc_nav"></div>'
-        + '<div class="dd-legenda fbdoc-leg"><span><i class="m-pend"></i>com pendência</span></div></nav>'
-        + '<div class="dd-col"><div id="fbdoc_main" class="dd-doc"></div></div></div>';
-      w.insertBefore(box, proc);   // no lugar do primeiro bloco emprestado: a ordem do painel não muda
-      box.addEventListener("click", function(ev){
-        var a = ev.target.closest && ev.target.closest("#fbdoc_nav .nv"); if(!a) return;
-        ev.preventDefault(); irPara(a);
-      });
-    }
-    return true;
-  }
-  var alvos = {};   // id do sumário -> elemento
-  function irPara(a){
-    var e = alvos[a.getAttribute("data-ir")]; if(!e) return;
-    var s = e.closest(".dd-top") || e;
-    e.scrollIntoView({ behavior:"smooth", block:"start" });
-    s.classList.add("pisca"); setTimeout(function(){ s.classList.remove("pisca"); }, 1300);
-  }
-
-  /* ---- desenho do documento ---- */
-  function pend(t){ var s = t.h2 && (t.h2.firstElementChild || t.h2); return s ? (s.getAttribute("data-ctx-n") || "") : ""; }
-  function nav(){
-    var n = $("fbdoc_nav"); if(!n) return;
-    var h = "";
-    topicos().forEach(function(t){
-      var p = pend(t);
-      h += '<a href="#" class="nv lv1' + (p ? " tem-pend" : "") + '" data-ir="' + t.id + '"><span class="nv-n">' + esc(t.num) + '</span><span class="nv-t">' + esc(t.head) + '</span>'
-        + (p ? '<span class="nv-pend" title="' + esc(p) + '">' + esc(p.replace(/\D+/g, "")) + '</span>' : "") + '</a>';
-      subtopicos(t.corpo).forEach(function(s, k){
-        var id = t.id + "_" + k; alvos[id] = s.el;
-        h += '<a href="#" class="nv lv2" data-ir="' + id + '"><span class="nv-n">' + esc(s.num) + '</span><span class="nv-t">' + esc(s.head) + '</span></a>';
-      });
-    });
-    n.innerHTML = h;
-  }
-  function render(){
-    var main = $("fbdoc_main"); if(!main) return;
-    devolver(); main.innerHTML = ""; alvos = {};
-    topicos().forEach(function(t){
-      var sec = document.createElement("section");
-      sec.className = "dd-top lv1"; sec.id = "fbdd_" + t.id; sec.setAttribute("data-id", t.id);
-      sec.innerHTML = '<div class="dd-head"><span class="dd-num">' + esc(t.num) + '</span><span class="dd-tit">' + esc(t.head) + '</span></div><div class="dd-corpo"></div>';
-      main.appendChild(sec);
-      var corpo = sec.querySelector(".dd-corpo");
-      t.nos.forEach(function(n){ emprestar(n, corpo); });
-      alvos[t.id] = sec;
-    });
-    nav();
-  }
-  window.FBDOC_render = function(){ if(visivel()) render(); };
-  function visivel(){ var b = $("fbdoc"); return !!(b && b.style.display !== "none"); }
-
-  window.FBDOC_modo = function(m){
-    if(!casca()) return;
-    var doc = (m !== "form");
-    try{ localStorage.setItem(LS_KEY, doc ? "doc" : "form"); }catch(e){}
-    var box = $("fbdoc"), p = painel();
-    if(doc){ box.style.display = ""; render(); }
-    else { devolver(); box.style.display = "none"; var mn = $("fbdoc_main"); if(mn) mn.innerHTML = ""; }
-    if(p) p.classList.toggle("fbdoc-on", doc);
-    var sw = $("fb_modo_sw");
-    if(sw) Array.prototype.forEach.call(sw.querySelectorAll("button"), function(b){
-      var on = (b.getAttribute("data-m") === "doc") === doc; b.classList.toggle("on", on); b.setAttribute("aria-selected", on ? "true" : "false");
-    });
-  };
-
-  /* pendências por seção (js/193) mudam o atributo do título: o sumário acompanha */
-  var _tmNav = 0;
-  function vigiarPendencias(){
-    var p = painel(); if(!p || !window.MutationObserver) return;
-    new MutationObserver(function(){ if(!visivel()) return; clearTimeout(_tmNav); _tmNav = setTimeout(nav, 120); })
-      .observe(p, { attributes:true, subtree:true, attributeFilter:["data-ctx-n"] });
-  }
-
   function init(){
-    if(!painel() || !casca()) return;
-    vigiarPendencias();
-    var m = "doc"; try{ m = localStorage.getItem(LS_KEY) || "doc"; }catch(e){}
-    window.FBDOC_modo(m);
-    // o js/166 monta o cabeçalho da aba depois: o seletor sobe para logo abaixo dele
-    setTimeout(function(){
-      var w = wrap(), sw = $("fb_modo_sw"), bar = w && w.querySelector(":scope > .doc-barra");
-      if(bar && sw && bar.nextElementSibling !== sw) bar.after(sw);
-    }, 1500);
+    subir();
+    setTimeout(subir, 1500);   // o js/166 monta o cabeçalho da aba depois: o cartão sobe para logo abaixo dele
   }
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", function(){ setTimeout(init, 0); });
   else setTimeout(init, 0);
@@ -81164,10 +81016,10 @@ html.apr-ativa #appver-selo{ display:none !important; }
         + '<div class="fv-kpi"><small>Família</small><b data-k="fam">—</b><span data-k="famsub"></span></div>'
         + '<div class="fv-kpi"><small>Área total</small><b data-k="area">—</b><span data-k="areasub"></span></div>'
         + '<div class="fv-kpi"><small>Visita</small><b data-k="visita">—</b><span data-k="visub"></span></div></div>';
-      var sw = $("fb_modo_sw"), ref = sw || w.querySelector(":scope > .doc-barra") || w.querySelector(":scope > p.sub");
+      var ref = w.querySelector(":scope > .fbx-app") || w.querySelector(":scope > .doc-barra") || w.querySelector(":scope > p.sub");
       if(ref) ref.after(H); else w.insertBefore(H, w.firstChild);
     } else {
-      var sw2 = $("fb_modo_sw"); if(sw2 && sw2.nextElementSibling !== H) sw2.after(H);
+      var app = w.querySelector(":scope > .fbx-app"); if(app && app.nextElementSibling !== H) app.after(H);   // o cartão do aplicativo abre a aba (js/195)
     }
     function k(n, v){ var e = H.querySelector('[data-k="' + n + '"]'); if(e && e.innerHTML !== v) e.innerHTML = v; }
     var p = tot.n ? Math.round(tot.ok / tot.n * 100) : 0;
@@ -81187,24 +81039,15 @@ html.apr-ativa #appver-selo{ display:none !important; }
     // 21/12/2026: com as abas (js/235), seções e faixa do topo usam a conta das manchas (js/203), a mesma que as abas mostram
     var abas = P.classList.contains("fva") && !!window.PEND_medir, mede = abas ? window.PEND_medir : medir;
     if(abas && !P.getClientRects().length) return;
-    var tot = { n:0, ok:0 }, falta = 0, porSec = {};
+    var tot = { n:0, ok:0 }, falta = 0;
     secoes(P).forEach(function(s){
       if(!s.corpo) return;
-      var m = mede(s.corpo), sf = abas ? m.n - m.ok : s.falta, md = medidor(m, sf); tot.n += m.n; tot.ok += m.ok; falta += sf; porSec["s" + s.i] = md;
+      var m = mede(s.corpo), sf = abas ? m.n - m.ok : s.falta, md = medidor(m, sf); tot.n += m.n; tot.ok += m.ok; falta += sf;
       pinta(s.h2, "fbp-h2", md);
-      var dd = $("fbdd_s" + s.i); pinta(dd && dd.querySelector(":scope > .dd-head"), "fbp-dd", md);
     });
     // cabeçalho (processo + aplicador) entra no total
     ["fb_proc_ctd", "fb_aplicador"].forEach(function(id){ var e = $(id), c = e && e.closest(".vcard"); if(c){ var m = mede(c); tot.n += m.n; tot.ok += m.ok; if(abas) falta += m.n - m.ok; } });
     hero(P, tot, falta, abas);
-    Array.prototype.forEach.call(P.querySelectorAll("#fbdoc_nav .nv.lv1[data-ir]"), function(a){
-      var md = porSec[a.getAttribute("data-ir")]; if(!md) return;
-      var s = a.querySelector(":scope > .nv-prog");
-      if(!s){ s = document.createElement("span"); s.className = "nv-prog"; a.appendChild(s); }
-      var t = md.st === "ok" ? "✓" : (md.st === "sem" ? "" : md.p + "%");
-      if(s.textContent !== t) s.textContent = t;
-      var c = "nv-prog st-" + md.st; if(s.className !== c) s.className = c;
-    });
   }
 
   /* ===================== Técnica › Técnica ===================== */
@@ -83654,7 +83497,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.21-1';
+window.APP_VERSAO = '2026.12.21-2';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.20-4';
@@ -87765,9 +87608,9 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
    Mesma dinâmica do js/214 (Avaliação FTN): os tópicos de um painel viram abas numeradas numa barra presa ao topo; a aba ativa é a
    pílula azul; o contador mostra o que falta. Nada sai do lugar no DOM: cada bloco recebe data-ivg e quem não é da aba ativa ganha
    a classe .ivg-fora (css/230 esconde). Só vale com body.ativ-invasoes; fora dela tudo volta a ser como antes (INFRA intacta).
-     Ficha Cadastral (panel-desp1-vist): 1 Áreas da invasão (+ aplicativo da assistente social) · 2 Identificação (processo + tópico 1)
-       · 3 Imóvel · 4 Benfeitorias · 5 Socioeconômico · 6 Complementares — tanto no modo "Conteúdo da ficha" (#fbdoc_main > section)
-       quanto no "Formulário" (h2.vsec + .vcard).
+     Ficha Cadastral (panel-desp1-vist): 1 Áreas da invasão · 2 Identificação (processo + tópico 1)
+       · 3 Imóvel · 4 Benfeitorias · 5 Socioeconômico · 6 Complementares (h2.vsec + .vcard).
+       O aplicativo da assistente social fica acima das abas (js/195).
      Campo (panel-desp1-campo): uma aba por tópico da Ficha de Campo (#campodoc_main > section, montado pelo js/130; a aba é
        lembrada pelo data-id do tópico, que não muda quando o js/130 redesenha).
    Quem rola até um campo escondido (pendências, auditoria) passa por scrollIntoView: antes de rolar, a aba do campo é aberta. */
@@ -87785,7 +87628,7 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
 
   /* ---------- Ficha Cadastral ---------- */
   var FICHA_GRUPOS = [
-    { id:"a",  rot:"Áreas da invasão",  dica:"Área da propriedade e área construída (total e afetada) · aplicativo da assistente social" },
+    { id:"a",  rot:"Áreas da invasão",  dica:"Área da propriedade e área construída (total e afetada)" },
     { id:"s1", rot:"Identificação",     dica:"Identificação do processo + 1 — Identificação" },
     { id:"s2", rot:"Imóvel",            dica:"2 — Caracterização do imóvel" },
     { id:"s3", rot:"Benfeitorias",      dica:"3 — Descrição das benfeitorias" },
@@ -87797,23 +87640,15 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
     ["inv_areas_card"].forEach(function(id){ var e = G(id); if(e) u.push({ el:e, g:"a" }); });
     var w = P && P.querySelector(".wrap");
     if(w){
-      var app = w.querySelector(":scope > .fbx-app"); if(app) u.push({ el:app, g:"a" });
-      var sub = app && app.previousElementSibling; if(sub && sub.tagName === "P" && sub.classList.contains("sub")) u.push({ el:sub, g:"a" });
-      /* modo Formulário: os blocos do processo (Nº CTD, lote, aplicador…) ficam soltos entre o #fbdoc e o 1º tópico → Identificação */
-      var fd = G("fbdoc"), el = fd && fd.parentNode === w ? fd.nextElementSibling : null;
+      var sub = w.querySelector(":scope > p.sub"); if(sub) u.push({ el:sub, g:"a" });
+      /* os blocos do processo (Nº CTD, lote, aplicador…) ficam soltos antes do 1º tópico → Identificação */
+      var el = w.querySelector(":scope > .fbx-duo");
       while(el && !(el.tagName === "H2" && el.classList.contains("vsec")) && !el.classList.contains("vactions")){
         if(!el.classList.contains("fbx-modal")) u.push({ el:el, g:"s1" });
         el = el.nextElementSibling;
       }
     }
-    var main = G("fbdoc_main");
-    if(main) Array.prototype.forEach.call(main.children, function(s){
-      if(!s.classList || !s.classList.contains("dd-top")) return;
-      var id = (s.getAttribute("data-id") || "").toLowerCase(), g = id === "cab" ? "s1" : (/^s[1-5]$/.test(id) ? id : null);
-      if(g) u.push({ el:s, g:g, conta:true });
-    });
     if(P) P.querySelectorAll("h2.vsec").forEach(function(h){
-      if(h.closest("#fbdoc_main")) return;   // emprestado ao modo Conteúdo: a seção já conta
       var m = /^\s*(\d)\s*[—-]/.exec(h.textContent || ""); if(!m || +m[1] < 1 || +m[1] > 5) return;
       var g = "s" + m[1];
       u.push({ el:h, g:g, conta:true });
@@ -87853,8 +87688,6 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
 
   var CFG = [
     { painel:"panel-desp1-vist", rotulo:"Tópicos da Ficha Cadastral", unidades:fichaUnidades, grupos:fichaGrupos, contar:fichaContar,
-      /* na aba Áreas o cartão do documento ficaria vazio */
-      depois:function(c){ var d = G("fbdoc"); if(d){ var f = c.ativa === "a"; if(d.classList.contains("ivg-fora") !== f) d.classList.toggle("ivg-fora", f); if(f) d.setAttribute("data-ivg", "doc"); } },
       ancora:function(){ var h = G("fb_hero"); return h && h.parentNode ? { pai:h.parentNode, antes:h.nextSibling } : null; } },
     { painel:"panel-desp1-campo", rotulo:"Tópicos da Ficha de Campo", unidades:campoUnidades, grupos:campoGrupos, contar:campoContar,
       ancora:function(){ var d = G("campodoc"); return d && d.parentNode ? { pai:d.parentNode, antes:d } : null; } }
@@ -89236,6 +89069,15 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
   .fva-st{padding:1px 7px;}
 }
 
+/* barra estreita: a aba travada já está apagada; o selo "aguarda" fica só para o leitor de tela (a faixa de baixo explica) */
+@container (max-width:740px){ .fva-aba.st-espera .fva-st{position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%);} }
+
+/* aplicativo da assistente social: abre a ficha no lugar do antigo seletor Formulário/Conteúdo (js/195), numa barra fina */
+#panel-desp1-vist .wrap > .fbx-app{padding:8px 14px !important; margin:0 0 14px !important; gap:8px 14px;}
+#panel-desp1-vist .fbx-app .fbx-app-l{flex:1 1 200px;}
+#panel-desp1-vist .fbx-app .fbx-app-b > .vbtn{padding:7px 13px !important; font-size:13px !important; min-height:36px; box-sizing:border-box;}
+#panel-desp1-vist .fbx-app .fbx-app-b > .fbx-ajuda{width:36px; padding-inline:0 !important; justify-content:center;}
+
 /* o que falta na aba aberta */
 #panel-desp1-vist .fva-falta{display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:10px 0 16px; padding:0 8px; font-size:12.5px; color:#3b4b5c;}
 .fva-falta strong{flex:none; font-size:12.5px; font-weight:700;}
@@ -89252,13 +89094,13 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
 @media print{ .fva-falta{display:none !important;} }
 </style><script>/* ===== DESP 1 › Assistência Social › Ficha de Vistoria em abas, como a DESP 3 — 21/12/2026 (Fernando) =====
    Mesma barra da Avaliação FTN (js/214) e da INVASÕES (js/230, de quem usa as classes .inv-aba*). Cinco abas, uma por seção da ficha:
-     1 Identificação (aplicativo, processo, aplicador e seção 1) · 2 Imóvel · 3 Benfeitorias · 4 Socioeconômico · 5 Complementares.
+     1 Identificação (processo, aplicador e seção 1) · 2 Imóvel · 3 Benfeitorias · 4 Socioeconômico · 5 Complementares.
    Cada aba diz como está: "N pendentes" (âmbar), "completa" (verde) ou "aguarda" (cinza: a cascata do js/206 ainda não abriu).
    Logo abaixo da barra, a lista do que falta na aba aberta; clicar no item leva ao campo.
    A conta é a do js/203 (PEND_medir): pendente é exatamente o que pisca em âmbar, nem mais nem menos. Por isso as abas fechadas
    não usam display:none (o js/203 só enxerga campo com caixa na tela): ficam com altura zero e visibility:hidden (css/235).
-   Nada sai do lugar no DOM: cada bloco recebe data-fva e quem não é da aba aberta ganha .fva-fora. Vale no "Conteúdo da ficha" e no
-   "Formulário" (js/195). PDF, Word e salvar leem os mesmos ids. Na INVASÕES quem manda são as abas do js/230: aqui tudo se desliga.
+   Nada sai do lugar no DOM: cada bloco recebe data-fva e quem não é da aba aberta ganha .fva-fora.
+   O aplicativo da assistente social fica acima das abas, sempre à vista (js/195). PDF, Word e salvar leem os mesmos ids. Na INVASÕES quem manda são as abas do js/230: aqui tudo se desliga.
    Quem rola até um campo de outra aba (pendências, auditoria, revisão) usa scrollIntoView: a aba é aberta antes. */
 (function(){
   "use strict";
@@ -89302,17 +89144,10 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
 
   /* ---------- blocos de cada aba ---------- */
   function blocos(P){
-    var u = [], w = P.querySelector(".wrap"), fd = G("fbdoc"); if(!w) return u;
-    var app = w.querySelector(":scope > .fbx-app"); if(app) u.push({ el:app, g:"s1" });
+    var u = [], w = P.querySelector(".wrap"); if(!w) return u;
     var sub = w.querySelector(":scope > p.sub"); if(sub) u.push({ el:sub, g:"s1" });
-    // Conteúdo da ficha: cada seção é um cartão do documento
-    var main = G("fbdoc_main");
-    if(main) Array.prototype.forEach.call(main.children, function(s){
-      var id = s.getAttribute("data-id") || "";
-      if(id === "cab" || /^s[1-5]$/.test(id)) u.push({ el:s, g:id === "cab" ? "s1" : id });
-    });
-    // Formulário: blocos soltos do processo até a seção 1; depois, título + cartão de cada seção
-    var el = fd && fd.parentNode === w ? fd.nextElementSibling : null;
+    // blocos soltos do processo até a seção 1; depois, título + cartão de cada seção
+    var el = w.querySelector(":scope > .fbx-duo");
     while(el && !el.matches("h2.vsec, .vactions")){ if(!el.classList.contains("fbx-modal")) u.push({ el:el, g:"s1" }); el = el.nextElementSibling; }
     Array.prototype.forEach.call(w.querySelectorAll(":scope > h2.vsec"), function(h){
       var m = /^\s*([1-5])\s*[—–-]/.exec(h.textContent || ""); if(!m) return;
@@ -89367,7 +89202,7 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
     P.style.setProperty("--inv-abas-topo", v + "px"); return v;
   }
   function montar(P){
-    var h = G("fb_hero") || G("fb_modo_sw"); if(!h || !h.parentNode) return false;
+    var h = G("fb_hero") || P.querySelector(".wrap > .fbx-app"); if(!h || !h.parentNode) return false;
     if(!barra){
       barra = document.createElement("div"); barra.className = "inv-abas-barra fva-barra"; barra.setAttribute("data-sem-doc", "");
       barra.innerHTML = '<div class="inv-abas-lista" role="tablist" aria-label="Seções da Ficha de Vistoria"></div>';
@@ -89469,16 +89304,15 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
   Element.prototype.scrollIntoView = function(){ try{ revelar(this); }catch(e){} return siv.apply(this, arguments); };
 
   /* ---------- ligação ---------- */
-  // o js/195 troca de modo e redesenha as seções: remarca antes da pintura (microtarefa), sem piscar as cinco abas juntas
+  // bloco novo na ficha: remarca antes da pintura (microtarefa), sem piscar as cinco abas juntas
   var pend = false;
   function agendar(){ if(pend) return; pend = true; Promise.resolve().then(function(){ pend = false; atualizar(); }); }
   function iniciar(){
     var P = G(PAINEL); if(!P) return;
-    var w = P.querySelector(".wrap"), main = G("fbdoc_main"), ob = new MutationObserver(function(ms){
+    var w = P.querySelector(".wrap"), ob = new MutationObserver(function(ms){
       if(ms.some(function(m){ return Array.prototype.some.call(m.addedNodes, function(n){ return n !== barra && n !== faixa; }); })) agendar();
     });
     if(w) ob.observe(w, { childList:true });
-    if(main) ob.observe(main, { childList:true });
     new MutationObserver(agendar).observe(P, { attributes:true, attributeFilter:["class"] });
     new MutationObserver(agendar).observe(document.body, { attributes:true, attributeFilter:["class"] });
     P.addEventListener("input", agendar); P.addEventListener("change", agendar);
@@ -89486,7 +89320,7 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
     setInterval(atualizar, 1200);                               // preenchimento automático não dispara evento
     atualizar();
   }
-  // depois do js/195 (setTimeout 0 no DOMContentLoaded), que cria o #fbdoc_main
+  // depois do js/195 (setTimeout 0 no DOMContentLoaded), que põe o cartão do aplicativo no topo
   function comecar(){ setTimeout(iniciar, 50); }
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", comecar); else comecar();
   window.FVABAS_ativar = function(id){ ativar(id, true); };
