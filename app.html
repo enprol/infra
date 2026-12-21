@@ -77132,6 +77132,19 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
   ["input", "change"].forEach(function(tipo){ document.addEventListener(tipo, aoMudar, true); });
   setInterval(varrer, 1200);
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", varrer); else varrer();
+  /* 21/12/2026: a mesma regra das manchas, em números (abas da Ficha, js/235; medidores do js/217).
+     faltam = os elementos pendentes, na ordem da tela */
+  window.PEND_medir = function(raiz){
+    var r = { n:0, ok:0, faltam:[] };
+    Array.prototype.forEach.call(raiz.querySelectorAll(ALVOS + ", .fb-checks, #fb_familia"), function(e){
+      var falta;
+      if(e.id === "fb_familia"){ marcarFamilia(); if(e.closest("[inert]") || !e.getClientRects().length && !e.classList.contains(CLS)) return; falta = e.classList.contains(CLS); }
+      else if(e.classList.contains("fb-checks")){ if(!grupoConta(e)) return; falta = !e.querySelector("input[type=checkbox]:checked"); }
+      else { if(!conta(e)) return; falta = vazio(e); }
+      r.n++; if(falta) r.faltam.push(e); else r.ok++;
+    });
+    return r;
+  };
   window.PEND_varrer = varrer;   // para quem trocar campos por código e quiser o retorno na hora
 })();
 </script><style>/* Produtos não contratados (js/204): menu sem clique e painel inerte com aviso. */
@@ -81140,7 +81153,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
     if(s.innerHTML !== m.html) s.innerHTML = m.html;
     s.title = m.st === "sem" ? "Seção sem campos a preencher" : m.p + "% dos campos preenchidos";
   }
-  function hero(P, tot, falta){
+  function hero(P, tot, falta, abas){
     var w = P.querySelector(".wrap"); if(!w) return;
     var H = $("fb_hero");
     if(!H){
@@ -81162,7 +81175,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
     k("pct", p + "%"); k("cont", tot.ok + " de " + tot.n);
     var nome = val("fb_nome"), ctd = val("fb_proc_ctd");
     k("quem", (nome ? "<b>" + esc(nome) + "</b>" : "proprietário não preenchido") + (ctd ? " · CTD " + esc(ctd) : ""));
-    k("falta", falta ? String(falta) : "0"); k("faltasub", falta ? "na última gravação" : "nada pendente");
+    k("falta", falta ? String(falta) : "0"); k("faltasub", falta ? (abas ? "nas abas abaixo" : "na última gravação") : "nada pendente");
     var fk = H.querySelector(".fv-kpi.falta"); if(fk) fk.classList.toggle("zero", !falta);
     var fam = $("fb_familia"), nf = fam ? fam.querySelectorAll(".fb-fam-linha").length : 0;
     k("fam", nf ? String(nf) : "—"); k("famsub", nf ? (nf === 1 ? "pessoa" : "pessoas") : (window.FB_familiaNI && window.FB_familiaNI()) ? "não informada" : "composição vazia");
@@ -81171,16 +81184,19 @@ html.apr-ativa #appver-selo{ display:none !important; }
   }
   function ficha(){
     var P = $("panel-desp1-vist"); if(!P || !P.classList.contains("ativa")) return;
+    // 21/12/2026: com as abas (js/235), seções e faixa do topo usam a conta das manchas (js/203), a mesma que as abas mostram
+    var abas = P.classList.contains("fva") && !!window.PEND_medir, mede = abas ? window.PEND_medir : medir;
+    if(abas && !P.getClientRects().length) return;
     var tot = { n:0, ok:0 }, falta = 0, porSec = {};
     secoes(P).forEach(function(s){
       if(!s.corpo) return;
-      var m = medir(s.corpo), md = medidor(m, s.falta); tot.n += m.n; tot.ok += m.ok; falta += s.falta; porSec["s" + s.i] = md;
+      var m = mede(s.corpo), sf = abas ? m.n - m.ok : s.falta, md = medidor(m, sf); tot.n += m.n; tot.ok += m.ok; falta += sf; porSec["s" + s.i] = md;
       pinta(s.h2, "fbp-h2", md);
       var dd = $("fbdd_s" + s.i); pinta(dd && dd.querySelector(":scope > .dd-head"), "fbp-dd", md);
     });
     // cabeçalho (processo + aplicador) entra no total
-    ["fb_proc_ctd", "fb_aplicador"].forEach(function(id){ var e = $(id), c = e && e.closest(".vcard"); if(c){ var m = medir(c); tot.n += m.n; tot.ok += m.ok; } });
-    hero(P, tot, falta);
+    ["fb_proc_ctd", "fb_aplicador"].forEach(function(id){ var e = $(id), c = e && e.closest(".vcard"); if(c){ var m = mede(c); tot.n += m.n; tot.ok += m.ok; if(abas) falta += m.n - m.ok; } });
+    hero(P, tot, falta, abas);
     Array.prototype.forEach.call(P.querySelectorAll("#fbdoc_nav .nv.lv1[data-ir]"), function(a){
       var md = porSec[a.getAttribute("data-ir")]; if(!md) return;
       var s = a.querySelector(":scope > .nv-prog");
@@ -83638,7 +83654,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.20-4';
+window.APP_VERSAO = '2026.12.21-1';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.20-4';
@@ -89188,6 +89204,292 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
   function iniciarMod(){ botaoPainel(); desenhar(true); }
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciarMod); else iniciarMod();
   setInterval(function(){ botaoPainel(); desenhar(false); }, 1500);
+})();
+</script><style>/* DESP 1 › Ficha de Vistoria em abas, como a DESP 3 (21/12/2026, js/235). A barra é a .inv-abas-barra do css/230. */
+
+/* aba fechada: some da tela, mas os campos continuam com caixa (o js/203 conta as pendências de todas as abas).
+   :not(#_) só soma especificidade, como no css/230 (a grade do css/217 também usa !important) */
+#panel-desp1-vist.fva .fva-fora:not(#_):not(#_):not(#_){visibility:hidden !important; height:0 !important; min-height:0 !important; overflow:hidden !important;
+  margin-block:0 !important; padding-block:0 !important; border-block-width:0 !important; box-shadow:none !important; pointer-events:none !important;}
+#panel-desp1-vist.fva .fva-fora:not(#_):not(#_):not(#_) *{visibility:hidden !important; animation:none !important;}
+
+/* dentro da aba a seção fica sempre aberta */
+#panel-desp1-vist.fva h2.vsec.acc[data-fva]{cursor:default; pointer-events:none;}
+#panel-desp1-vist.fva h2.vsec.acc[data-fva] .acc-chevron{display:none;}
+
+/* situação de cada aba */
+#panel-desp1-vist .fva-barra{margin-bottom:0; container-type:inline-size;}
+#panel-desp1-vist .fva-barra .inv-abas-lista{justify-content:space-between;}
+#panel-desp1-vist .fva-aba{flex:1 0 auto;}
+#panel-desp1-vist .fva-aba .inv-aba-bt > span{flex:1;}
+.fva-st{flex:none; display:inline-flex; align-items:center; gap:4px; padding:2px 9px; border-radius:999px; font-style:normal; font-size:11px; font-weight:700; line-height:1.45; font-variant-numeric:tabular-nums;}
+.fva-st b{font-weight:800;} .fva-st small{font-size:inherit; font-weight:600;}
+.fva-aba.st-pend .fva-st{background:var(--pend-claro); color:var(--pend-texto); box-shadow:inset 0 0 0 1px var(--pend-fio);}
+.fva-aba.st-ok .fva-st{background:#dcf5e5; color:#15603a;}
+.fva-aba.st-espera .fva-st{background:#e7ebf0; color:#55657a;}
+.fva-aba.st-espera:not(.ativa){color:#6a7889;}
+.fva-aba.st-ok:not(.ativa) .inv-aba-n{background:#2f8a5b; color:#fff;}
+@container (max-width:1060px){ .fva-aba:not(.st-espera) .fva-st small{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);} }
+@container (max-width:900px){
+  .fva-aba:not(.ativa) .inv-aba-n{display:none;}
+  .fva-aba .inv-aba-bt{gap:5px; padding:8px 7px; font-size:12.5px;}
+  .fva-st{padding:1px 7px;}
+}
+
+/* o que falta na aba aberta */
+#panel-desp1-vist .fva-falta{display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:10px 0 16px; padding:0 8px; font-size:12.5px; color:#3b4b5c;}
+.fva-falta strong{flex:none; font-size:12.5px; font-weight:700;}
+.fva-falta.st-pend{align-items:flex-start !important;}
+.fva-falta.st-pend strong{padding-top:4px; color:var(--pend-texto);}
+.fva-falta.st-ok strong{color:#15603a;}
+.fva-itens{display:flex; flex-wrap:wrap; gap:6px; flex:1 1 320px; min-width:0;}
+.fva-falta button{padding:4px 11px; border:1px solid var(--pend-fio); border-radius:8px; background:#fff; color:#3b2c08; font:600 12px/1.35 "Segoe UI", system-ui, sans-serif; cursor:pointer; text-align:left; transition:background .15s, border-color .15s;}
+.fva-falta button:hover{background:var(--pend-claro); border-color:var(--pend);}
+.fva-falta button.mais, .fva-falta button.prox{border-color:#c9d8ea; color:#1b4f86;}
+.fva-falta button.mais:hover, .fva-falta button.prox:hover{background:#eef5fc; border-color:#1F6FC0;}
+.fva-falta button:focus-visible{outline:3px solid #7fb4ee; outline-offset:1px;}
+@media (prefers-reduced-motion:reduce){ .fva-aba, .fva-falta button{transition:none !important;} }
+@media print{ .fva-falta{display:none !important;} }
+</style><script>/* ===== DESP 1 › Assistência Social › Ficha de Vistoria em abas, como a DESP 3 — 21/12/2026 (Fernando) =====
+   Mesma barra da Avaliação FTN (js/214) e da INVASÕES (js/230, de quem usa as classes .inv-aba*). Cinco abas, uma por seção da ficha:
+     1 Identificação (aplicativo, processo, aplicador e seção 1) · 2 Imóvel · 3 Benfeitorias · 4 Socioeconômico · 5 Complementares.
+   Cada aba diz como está: "N pendentes" (âmbar), "completa" (verde) ou "aguarda" (cinza: a cascata do js/206 ainda não abriu).
+   Logo abaixo da barra, a lista do que falta na aba aberta; clicar no item leva ao campo.
+   A conta é a do js/203 (PEND_medir): pendente é exatamente o que pisca em âmbar, nem mais nem menos. Por isso as abas fechadas
+   não usam display:none (o js/203 só enxerga campo com caixa na tela): ficam com altura zero e visibility:hidden (css/235).
+   Nada sai do lugar no DOM: cada bloco recebe data-fva e quem não é da aba aberta ganha .fva-fora. Vale no "Conteúdo da ficha" e no
+   "Formulário" (js/195). PDF, Word e salvar leem os mesmos ids. Na INVASÕES quem manda são as abas do js/230: aqui tudo se desliga.
+   Quem rola até um campo de outra aba (pendências, auditoria, revisão) usa scrollIntoView: a aba é aberta antes. */
+(function(){
+  "use strict";
+  var PAINEL = "panel-desp1-vist", MAX = 8;
+  var ABAS = [
+    { id:"s1", rot:"Identificação",  dica:"Processo, aplicador(a) e 1 — Identificação" },
+    { id:"s2", rot:"Imóvel",         dica:"2 — Caracterização do imóvel" },
+    { id:"s3", rot:"Benfeitorias",   dica:"3 — Descrição das benfeitorias" },
+    { id:"s4", rot:"Socioeconômico", dica:"4 — Caracterização socioeconômica" },
+    { id:"s5", rot:"Complementares", dica:"5 — Informações complementares (propriedade)" }
+  ];
+  /* ---------- regras das abas (puras; teste em app-html/test/ficha-abas.test.js) ---------- */
+  // m = { n: itens a preencher, ok: preenchidos }; trava = a cascata ainda segura parte da aba
+  function estado(m, trava){
+    var falta = Math.max(0, m.n - m.ok);
+    if(falta) return { st:"pend", falta:falta, txt:String(falta), pal:falta === 1 ? "pendente" : "pendentes",
+      dica:m.ok + " de " + m.n + " itens preenchidos, " + falta + (falta === 1 ? " pendente" : " pendentes") };
+    if(trava) return { st:"espera", falta:0, txt:"", pal:"aguarda", dica:"Abre depois dos itens anteriores da Identificação" };
+    return { st:"ok", falta:0, txt:"✓", pal:"completa", dica:m.n ? "Todos os " + m.n + " itens preenchidos" : "Nada a preencher" };
+  }
+  // próxima aba com pendência depois da atual, dando a volta; "" se não houver
+  function proxima(ids, sts, atual){
+    var i = ids.indexOf(atual);
+    for(var k = 1; k < ids.length; k++){ var j = (i + k) % ids.length; if(sts[j].st === "pend") return ids[j]; }
+    return "";
+  }
+  function limpo(t){ return String(t || "").replace(/\s+/g, " ").replace(/\s*[:*]\s*$/, "").trim(); }
+  function numero(t){ var m = /^\s*(\d+(?:\.\d+)+)(?=\s|$)/.exec(String(t || "")); return m ? m[1] : ""; }
+  // nome do item: com o número do tópico na frente, para "CEP" do 1.3 não se confundir com o do 1.4
+  function nome(rotulo, topico){
+    var r = limpo(rotulo), n = numero(r), t = r;
+    if(!n && topico) t = r ? topico + " " + r : topico;
+    return t.length > 52 ? t.slice(0, 50).trim() + "…" : t;
+  }
+  /* ---------- fim das regras das abas ---------- */
+
+  var ativa = "s1", barra = null, lista = null, faixa = null, assin = "", assinF = "", tudoAberto = false, itens = [];
+  function G(id){ return document.getElementById(id); }
+  function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]; }); }
+  function inv(){ return document.body.classList.contains("ativ-invasoes"); }
+
+  /* ---------- blocos de cada aba ---------- */
+  function blocos(P){
+    var u = [], w = P.querySelector(".wrap"), fd = G("fbdoc"); if(!w) return u;
+    var app = w.querySelector(":scope > .fbx-app"); if(app) u.push({ el:app, g:"s1" });
+    var sub = w.querySelector(":scope > p.sub"); if(sub) u.push({ el:sub, g:"s1" });
+    // Conteúdo da ficha: cada seção é um cartão do documento
+    var main = G("fbdoc_main");
+    if(main) Array.prototype.forEach.call(main.children, function(s){
+      var id = s.getAttribute("data-id") || "";
+      if(id === "cab" || /^s[1-5]$/.test(id)) u.push({ el:s, g:id === "cab" ? "s1" : id });
+    });
+    // Formulário: blocos soltos do processo até a seção 1; depois, título + cartão de cada seção
+    var el = fd && fd.parentNode === w ? fd.nextElementSibling : null;
+    while(el && !el.matches("h2.vsec, .vactions")){ if(!el.classList.contains("fbx-modal")) u.push({ el:el, g:"s1" }); el = el.nextElementSibling; }
+    Array.prototype.forEach.call(w.querySelectorAll(":scope > h2.vsec"), function(h){
+      var m = /^\s*([1-5])\s*[—–-]/.exec(h.textContent || ""); if(!m) return;
+      if(h.classList.contains("fechado") && window.FV_toggleSec) window.FV_toggleSec(h);   // dentro da aba a seção fica sempre aberta
+      u.push({ el:h, g:"s" + m[1] });
+      var c = h.nextElementSibling; while(c && !c.matches(".vcard, h2")) c = c.nextElementSibling;
+      if(c && c.classList.contains("vcard")) u.push({ el:c, g:"s" + m[1] });
+    });
+    return u;
+  }
+  function medir(u, g){
+    var r = { n:0, ok:0, faltam:[] }, trava = false;
+    u.forEach(function(x){
+      if(x.g !== g) return;
+      var m = window.PEND_medir(x.el); r.n += m.n; r.ok += m.ok; r.faltam = r.faltam.concat(m.faltam);
+      if(!trava && x.el.tagName !== "H2") trava = x.el.matches(".fb-casc-off:not(.fb-casc-na)") || !!x.el.querySelector(".fb-casc-off:not(.fb-casc-na):not(h2)");
+    });
+    r.trava = trava; return r;
+  }
+
+  /* ---------- nome de cada item pendente ---------- */
+  function rotuloDe(e){
+    var vf = e.closest(".vfield"), l = vf && vf.querySelector("label"), t = "";
+    if(e.id === "fb_familia") return "Composição familiar";
+    var pes = e.closest(".fb-fam-linha");
+    if(pes) return "Pessoa " + (Array.prototype.indexOf.call(pes.parentElement.querySelectorAll(".fb-fam-linha"), pes) + 1) + ": "
+      + (e.classList.contains("fam-nome") ? "nome" : e.classList.contains("fam-par") ? "parentesco" : "idade");
+    if(l){
+      var c = l.cloneNode(true); Array.prototype.forEach.call(c.querySelectorAll(".hint-auto, .hint-inline, button, option"), function(x){ x.remove(); });
+      t = c.textContent;
+      if(!limpo(t) && l.querySelector("select")) t = l.querySelector("select").selectedOptions[0].textContent;   // CPF / CNPJ
+    }
+    return limpo(t) || e.getAttribute("aria-label") || "";
+  }
+  function topicoDe(e, raiz){
+    var n = "";
+    Array.prototype.some.call(raiz.querySelectorAll(".vsub, label"), function(t){
+      if(t.contains(e) || !(t.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING)) return !!(e.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING);
+      n = numero(t.textContent) || n; return false;
+    });
+    return n;
+  }
+  function tituloDe(e, raiz){                                   // campo sem rótulo próprio (1.5 Observações): o título do tópico
+    var t = ""; Array.prototype.forEach.call(raiz.querySelectorAll(".vsub"), function(v){ if(v.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) t = v.textContent; });
+    return limpo(t);
+  }
+
+  /* ---------- barra ---------- */
+  function topo(P){
+    var h = document.querySelector("header.app-header"), v = 0;
+    if(h && /sticky|fixed/.test(getComputedStyle(h).position)) v = Math.round(h.getBoundingClientRect().height);
+    P.style.setProperty("--inv-abas-topo", v + "px"); return v;
+  }
+  function montar(P){
+    var h = G("fb_hero") || G("fb_modo_sw"); if(!h || !h.parentNode) return false;
+    if(!barra){
+      barra = document.createElement("div"); barra.className = "inv-abas-barra fva-barra"; barra.setAttribute("data-sem-doc", "");
+      barra.innerHTML = '<div class="inv-abas-lista" role="tablist" aria-label="Seções da Ficha de Vistoria"></div>';
+      lista = barra.firstChild;
+      faixa = document.createElement("div"); faixa.className = "fva-falta"; faixa.setAttribute("data-sem-doc", "");
+      lista.addEventListener("click", function(ev){ var b = ev.target.closest(".inv-aba"); if(b) ativar(b.getAttribute("data-g"), true); });
+      lista.addEventListener("keydown", function(ev){
+        var d = ev.key === "ArrowRight" ? 1 : (ev.key === "ArrowLeft" ? -1 : 0); if(!d) return;
+        var i = ABAS.map(function(a){ return a.id; }).indexOf(ativa); ev.preventDefault();
+        ativar(ABAS[(i + d + ABAS.length) % ABAS.length].id, false);
+        var b = lista.querySelector(".inv-aba.ativa .inv-aba-bt"); if(b) b.focus();
+      });
+      faixa.addEventListener("click", function(ev){
+        var b = ev.target.closest("button"); if(!b) return;
+        if(b.dataset.ir) irPara(itens[+b.dataset.ir]);
+        else if(b.dataset.aba) ativar(b.dataset.aba, true);
+        else if(b.hasAttribute("data-mais")){ tudoAberto = true; assinF = ""; atualizar(); }
+      });
+    }
+    if(h.nextElementSibling !== barra) h.after(barra);
+    if(barra.nextElementSibling !== faixa) barra.after(faixa);
+    return true;
+  }
+  function desligar(P){
+    if(!P.classList.contains("fva")) return;
+    P.classList.remove("fva"); assin = assinF = "";
+    if(barra) barra.remove(); if(faixa) faixa.remove();
+    P.querySelectorAll("[data-fva]").forEach(function(e){ e.removeAttribute("data-fva"); e.classList.remove("fva-fora"); });
+  }
+  function marcar(P){                                           // que bloco é de que aba; devolve os blocos
+    var u = blocos(P);
+    u.forEach(function(x){
+      if(x.el.getAttribute("data-fva") !== x.g) x.el.setAttribute("data-fva", x.g);
+      var fora = x.g !== ativa; if(x.el.classList.contains("fva-fora") !== fora) x.el.classList.toggle("fva-fora", fora);
+    });
+    return u;
+  }
+  function atualizar(){
+    var P = G(PAINEL); if(!P || !window.PEND_medir) return;
+    if(inv()){ desligar(P); return; }
+    // Ficha fora da tela (Painel Geral na frente): nenhum campo tem caixa e tudo pareceria completo; fica como estava
+    if(!P.getClientRects().length || !montar(P)) return;
+    if(!P.classList.contains("fva")) P.classList.add("fva");   // sem o teste, o add repetido avisa o observador da classe e vira laço sem fim
+    topo(P);
+    var u = marcar(P), med = ABAS.map(function(a){ return medir(u, a.id); }), sts = med.map(function(m){ return estado(m, m.trava); });
+    desenhar(sts); desenharFalta(u, med, sts);
+  }
+  function desenhar(sts){
+    var s = ativa + "|" + sts.map(function(x){ return x.st + x.dica; }).join("|"); if(s === assin) return;
+    var foco = lista.contains(document.activeElement); assin = s;
+    lista.innerHTML = ABAS.map(function(a, i){
+      var x = sts[i], at = a.id === ativa;
+      return '<div class="inv-aba fva-aba st-' + x.st + (at ? " ativa" : "") + '" data-g="' + a.id + '">'
+        + '<button type="button" class="inv-aba-bt" role="tab" aria-selected="' + at + '" tabindex="' + (at ? 0 : -1) + '" title="' + esc(a.dica + "\n" + x.dica) + '">'
+        + '<i class="inv-aba-n" aria-hidden="true">' + (i + 1) + '</i><span>' + esc(a.rot) + '</span>'
+        + '<em class="fva-st">' + (x.txt ? "<b>" + x.txt + "</b>" : "") + '<small>' + x.pal + '</small></em></button></div>';
+    }).join("");
+    var b = lista.querySelector(".inv-aba.ativa");
+    if(b && lista.scrollWidth > lista.clientWidth) lista.scrollLeft = Math.max(0, b.offsetLeft - lista.offsetLeft - 40);
+    if(foco && b) b.firstChild.focus({ preventScroll:true });
+  }
+  function desenharFalta(u, med, sts){
+    var i = ABAS.map(function(a){ return a.id; }).indexOf(ativa), m = med[i], x = sts[i], P = G(PAINEL);
+    var prox = proxima(ABAS.map(function(a){ return a.id; }), sts, ativa), ip = ABAS.map(function(a){ return a.id; }).indexOf(prox);
+    itens = m.faltam;
+    var nomes = itens.map(function(e){ var r = rotuloDe(e), sec = e.closest("[data-fva]") || P; return nome(r || tituloDe(e, sec), topicoDe(e, sec)) || "Campo sem nome"; });
+    var s = [ativa, x.st, tudoAberto, prox, prox ? sts[ip].falta : "", nomes.join("¦")].join("|"); if(s === assinF) return; assinF = s;
+    var lim = tudoAberto || nomes.length <= MAX + 1 ? nomes.length : MAX, h = "";
+    if(x.st === "pend") h = '<strong>' + (x.falta === 1 ? "Falta 1 item" : "Faltam " + x.falta + " itens") + '</strong><div class="fva-itens">'
+      + nomes.slice(0, lim).map(function(n, k){ return '<button type="button" data-ir="' + k + '">' + esc(n) + '</button>'; }).join("")
+      + (lim < nomes.length ? '<button type="button" class="mais" data-mais>mais ' + (nomes.length - lim) + '</button>' : "") + '</div>';
+    else h = '<strong>' + (x.st === "ok" ? ABAS[i].rot + ": tudo preenchido" : ABAS[i].rot + ": abre depois dos itens anteriores da Identificação") + '</strong>'
+      + (prox ? '<button type="button" class="prox" data-aba="' + prox + '">Ir para ' + esc(ABAS[ip].rot) + ' (' + sts[ip].falta + ')</button>' : "");
+    faixa.className = "fva-falta st-" + x.st; faixa.innerHTML = h;
+  }
+
+  /* ---------- navegação ---------- */
+  function ativar(id, rolar){
+    var P = G(PAINEL); if(!P || !ABAS.some(function(a){ return a.id === id; })) return;
+    var mudou = id !== ativa; ativa = id; if(mudou) tudoAberto = false;
+    atualizar();
+    if(mudou && rolar && barra){
+      var y = barra.getBoundingClientRect().top + window.scrollY - topo(P) - 8;
+      if(window.scrollY > y) window.scrollTo(0, Math.max(0, y));
+    }
+  }
+  function irPara(e){
+    if(!e || !e.isConnected) return;
+    var v = e.closest(".vfield") || e; v.scrollIntoView({ block:"center", behavior:"smooth" });
+    v.classList.remove("tec-flash"); void v.offsetWidth; v.classList.add("tec-flash");
+    var f = e.matches(".fb-checks, #fb_familia") ? e.querySelector("input") : e;
+    if(f) f.focus({ preventScroll:true });
+  }
+  function revelar(el){
+    var P = G(PAINEL); if(!P || !P.classList.contains("fva") || !P.contains(el)) return;
+    var b = el.closest("[data-fva]"), g = b && b.getAttribute("data-fva"); if(g && g !== ativa) ativar(g, false);
+  }
+  var siv = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function(){ try{ revelar(this); }catch(e){} return siv.apply(this, arguments); };
+
+  /* ---------- ligação ---------- */
+  // o js/195 troca de modo e redesenha as seções: remarca antes da pintura (microtarefa), sem piscar as cinco abas juntas
+  var pend = false;
+  function agendar(){ if(pend) return; pend = true; Promise.resolve().then(function(){ pend = false; atualizar(); }); }
+  function iniciar(){
+    var P = G(PAINEL); if(!P) return;
+    var w = P.querySelector(".wrap"), main = G("fbdoc_main"), ob = new MutationObserver(function(ms){
+      if(ms.some(function(m){ return Array.prototype.some.call(m.addedNodes, function(n){ return n !== barra && n !== faixa; }); })) agendar();
+    });
+    if(w) ob.observe(w, { childList:true });
+    if(main) ob.observe(main, { childList:true });
+    new MutationObserver(agendar).observe(P, { attributes:true, attributeFilter:["class"] });
+    new MutationObserver(agendar).observe(document.body, { attributes:true, attributeFilter:["class"] });
+    P.addEventListener("input", agendar); P.addEventListener("change", agendar);
+    window.addEventListener("resize", function(){ topo(P); });
+    setInterval(atualizar, 1200);                               // preenchimento automático não dispara evento
+    atualizar();
+  }
+  // depois do js/195 (setTimeout 0 no DOMContentLoaded), que cria o #fbdoc_main
+  function comecar(){ setTimeout(iniciar, 50); }
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", comecar); else comecar();
+  window.FVABAS_ativar = function(id){ ativar(id, true); };
 })();
 </script>
 <!--APPVER:FIM-->
