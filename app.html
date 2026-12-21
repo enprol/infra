@@ -38049,8 +38049,8 @@ function AV_gerarDescSituacao(){
 
   /* ---- área extensa: o quadrante continua nas pranchas seguintes (02/10/2026) ----
      Se o contorno não cabe na janela da planta na escala em uso — a escolhida na barra ou, em
-     automático, a de 1:10.000 (a menor que o desenho aceita) —, a janela é fatiada em quadros
-     lado a lado (6% de sobreposição), na ordem do KM. Cada quadro é uma prancha com o mapa e um
+     automático, a de 1:2.000 (ESC_MAX_AREA) —, a janela é fatiada em quadros
+     lado a lado (7% de sobreposição), na ordem do KM. Cada quadro é uma prancha com o mapa e um
      mapa-chave; a tabela de coordenadas começa embaixo do mapa-chave e o resto vai para pranchas do fim (03/11/2026). */
   function planoMapa(){
     if(!G) return null;
@@ -38100,6 +38100,14 @@ function AV_gerarDescSituacao(){
       if(horiz) u.cy = (Math.min.apply(null, nn) + Math.max.apply(null, nn))/2;
       else u.cx = (Math.min.apply(null, ne) + Math.max.apply(null, ne))/2;
     }
+    /* 21/12/2026 (Fernando, CTD 005 SPS-04): numa área em diagonal a varredura acima desce o quadro junto com a direção do KM, deixa
+       parte da faixa de fora e abre mais uma folha só para ela (3 folhas quase repetidas onde cabem 2, com linhas de corte cruzadas).
+       A divisão em fila (quadrosEmFila) entra quando resolve com MENOS folhas; com o mesmo número fica a varredura de sempre. */
+    if(tiles.length > 2){
+      var fila = [0, 1].map(function(ex){ return quadrosEmFila(pts, wm, hm, dir, ex, ov, OV_CORTE); }).filter(Boolean)
+        .sort(function(a, b){ return a.length - b.length; })[0];
+      if(fila && fila.length < tiles.length) tiles = fila;
+    }
     tiles.forEach(function(t, i){ delete t.nova; t.id = i + 1; });   // id = ordem de criação: escopo das posições à mão (ROT_ESC), não muda com a ordem abaixo
     if(!tiles.length) return { esc:esc, tiles:null };
     /* 07/12/2026 (Fernando, CTD 013-CP SPS-07, Área 02): a 1ª folha é a do PONTO INICIAL da área (P01 = G.v[0]) e as demais
@@ -38120,6 +38128,25 @@ function AV_gerarDescSituacao(){
     // um quadro só: a poligonal se move como numa prancha comum — o deslocamento entra no centro do quadro (mapa-chave junto)
     if(tiles.length === 1){ tiles[0].cx -= PAN.x*esc/1000; tiles[0].cy += PAN.y*esc/1000; }
     return { esc:esc, tiles:tiles, wm:wm, hm:hm };
+  }
+  /* quadros em fila num eixo só (ex 0 = leste-oeste, 1 = norte-sul), no sentido de leitura (dir). A sobreposição é sempre ovc: a linha
+     de corte fica perto da margem nas duas folhas. A sobra se reparte entre as duas pontas (a do início nunca menor que ovi), então as
+     folhas mostram trechos parecidos; no sentido transversal cada quadro é centrado no trecho que aparece nele. Devolve null quando
+     algum trecho não cabe na altura do quadro com 12% de folga. */
+  function quadrosEmFila(pts, wm, hm, dir, ex, ovi, ovc){
+    var u = ex ? "N" : "E", v = ex ? "E" : "N", wu = ex ? hm : wm, hv = ex ? wm : hm, sent = dir[ex] < 0 ? -1 : 1;
+    var u0 = Infinity, u1 = -Infinity;
+    pts.forEach(function(q){ if(q[u] < u0) u0 = q[u]; if(q[u] > u1) u1 = q[u]; });
+    var L = u1 - u0, passo = wu*(1 - ovc), n = Math.max(2, Math.ceil((L + wu*(ovi + .08 - ovc))/passo - 1e-9));   // ,08 = folga mínima na ponta final
+    if(!isFinite(L) || n > 60) return null;
+    var folga = Math.max(wu*ovi, (n*wu - (n - 1)*wu*ovc - L)/2), ini = sent > 0 ? u0 : u1, out = [];
+    for(var k = 0; k < n; k++){
+      var cu = ini + sent*(wu/2 - folga + k*passo), v0 = Infinity, v1 = -Infinity;
+      pts.forEach(function(q){ if(Math.abs(q[u] - cu) <= wu/2){ if(q[v] < v0) v0 = q[v]; if(q[v] > v1) v1 = q[v]; } });
+      if(!(v1 - v0 <= hv*.88)) return null;                        // também recusa quadro sem nenhum ponto da área
+      out.push(ex ? { cx:(v0 + v1)/2, cy:cu } : { cx:cu, cy:(v0 + v1)/2 });
+    }
+    return out;
   }
   // enquadramento da prancha: o quadro dela, nas pranchas de mapa; nas demais, o contorno inteiro
   function enquadrarPg(pg){
@@ -39712,7 +39739,24 @@ function AV_gerarDescSituacao(){
       ROT_OCUP.push({ x:cx, y:yb - h1 + hh/2, w:w, h:hh + .6 });
     });
   }
-  function desenharNomesAreas(P, T){ CAMDXF(P, "ENP_AREA_TEXTO");
+  /* 21/12/2026: planta dividida — o "ÁREA + ha" automático cai no meio do trecho visível, em cima do eixo, e podia cobrir o número da
+     estaca. Vai para o lugar livre mais próximo (de 1 em 1 mm, até 24 mm) que ainda fica inteiro dentro da área e não bate nos rótulos de
+     RL/APP (ROT_OCUP, menos a reserva do próprio nome); sem lugar, não sai do meio. */
+  function desviarEstaca(cx, cy, w, h, pol){
+    var outros = ROT_OCUP.filter(function(b){ return Math.hypot(b.x - cx, b.y - cy) > .01; });
+    var livre = function(x, y){
+      return !CAIXAS_ESTACA.some(function(b){ return rotRetCruza(x, y, w, h, 0, b, .8); }) &&
+             !outros.some(function(b){ return Math.abs(b.x - x) < (b.w + w)/2 + .8 && Math.abs(b.y - y) < (b.h + h)/2 + .8; });
+    };
+    if(livre(cx, cy)) return [cx, cy];
+    var melhor = null, md = Infinity;
+    for(var i = -24; i <= 24; i++) for(var j = -24; j <= 24; j++){
+      var d = Math.hypot(i, j), x = cx + i, y = cy + j; if(d > 24 || d >= md || !livre(x, y)) continue;
+      if([[-1,-1],[1,-1],[1,1],[-1,1]].every(function(q){ return ptEmPoli(x + q[0]*(w/2 + 1), y + q[1]*(h/2 + 1), pol); })){ md = d; melhor = [x, y]; }
+    }
+    return melhor || [cx, cy];
+  }
+  function desenharNomesAreas(P, T, dividida){ CAMDXF(P, "ENP_AREA_TEXTO");
     var ESC_GERAL_TXT = geralAtivo() ? 2 : 1;   // planta geral: identificação das áreas bem maior
     var tam = TAM.confMapa*.9*ESC_GERAL_TXT*1.5, tam2 = TAM.dist*(ESC_GERAL_TXT > 1 ? 1.8 : 1)*1.5;   // 19/10/2026: identificação da área 1,5x maior
     var tamBase = tam, postos = [];
@@ -39731,6 +39775,7 @@ function AV_gerarDescSituacao(){
       var man = rotPosDe(chaveArea(a.i));                               // movido à mão na composição (14/10/2026)
       if(anelRem(a.i)){ var yr = ybRem(pol, cx, w, h1, h2, hh, postos); if(yr != null) yb = yr; }
       if(man){ cx = T.x(man.E); yb = T.y(man.N) - hh/2 + h1; }
+      else if(dividida && dentro && !anelRem(a.i)){ var dv = desviarEstaca(cx, yb - h1 + hh/2, w, hh, pol); cx = dv[0]; yb = dv[1] - hh/2 + h1; }
       postos.push({ x:cx, y:yb - h1 + hh/2, w:w, h:hh });
       if(!noMapa([cx, yb], -2)) return;
       hitAdd({ tipo:"rot", key:chaveArea(a.i), cx:cx, cy:yb - h1 + hh/2, w:w, h:hh + .6, ang:0 });
@@ -40376,10 +40421,31 @@ function AV_gerarDescSituacao(){
      desenho continua e uma seta para o lado dela. Vale para o quadro anterior e o seguinte. */
   // largura (mm, a partir da margem esquerda do mapa) do quadro branco da escala gráfica — a mesma conta de desenharFolhaBase
   function escLarg(T){ var passo = [10,20,25,50,100].find(function(m){ return m*T.mmPorM >= 14; }) || 100; return 3 + passo*T.mmPorM*2 + 34; }
+  /* 21/12/2026 (CTD 005 SPS-04, folha 2: o círculo cobria o P13): lugar do círculo ao longo da linha de corte. Fica no de sempre (p) se ali
+     não cobre vértice (com o rótulo) nem o contorno da área; senão, no livre mais próximo entre lo e hi (de 1 em 1 mm). fix = a outra
+     coordenada; vert = linha vertical (p, lo e hi em y). Sem lugar livre, fica no de sempre. */
+  function lugarCirculo(p, lo, hi, fix, vert, R, linhas){
+    var livre = function(q){
+      var c = vert ? [fix, q] : [q, fix];
+      return linhas.every(function(l){ return l.every(function(a, i){
+        if(Math.hypot(a[0] - c[0], a[1] - c[1]) < R + 9) return false;   // 9 mm: círculo do vértice + "P00"
+        var b = l[(i + 1) % l.length], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx*dx + dy*dy;
+        var k = L2 ? Math.max(0, Math.min(1, ((c[0] - a[0])*dx + (c[1] - a[1])*dy)/L2)) : 0;
+        return Math.hypot(a[0] + dx*k - c[0], a[1] + dy*k - c[1]) >= R + 1;
+      }); });
+    };
+    if(livre(p)) return p;
+    for(var d = 1; d <= hi - lo; d++){
+      if(p - d >= lo && livre(p - d)) return p - d;
+      if(p + d <= hi && livre(p + d)) return p + d;
+    }
+    return p;
+  }
   function desenharLinhasCorte(P, T, pg){
     CAMDXF(P, "ENP_LINHA_CORTE");
     var tl = pg.tiles, a = tl[pg.k], R = 4.6, x0 = MAPA.x, x1 = MAPA.x + MAPA.w, y0 = MAPA.y, y1 = MAPA.y + MAPA.h;
     var estilo = { cor:"#000000", peso:.45, tracejado:[7, 1.6, .9, 1.6] };
+    var linhas = contornos().map(function(cv){ return cv.map(function(q){ return [T.x(q.E), T.y(q.N)]; }); });
     [pg.k - 1, pg.k + 1].forEach(function(j){
       var b = tl[j]; if(!b) return;
       var dx = b.cx - a.cx, dy = b.cy - a.cy, vert = Math.abs(dx) >= Math.abs(dy);
@@ -40389,9 +40455,10 @@ function AV_gerarDescSituacao(){
         var x = T.x((a.cx + b.cx)/2); if(x < x0 + R || x > x1 - R) return;
         // 18/12/2026: com a linha perto da margem, o círculo de cima pode cair sob a seta do norte (canto direito) e o de baixo
         // sobre a escala gráfica (canto esquerdo): desce / sobe o que for preciso para ficar livre
-        var yTop = y0 + R + 26, yBot = y1 - R - 12;
-        if(Math.abs(x - (x1 - 11)) < R + 5) yTop = y0 + 32 + R;
+        var yTop = y0 + R + 26, yBot = y1 - R - 12, yMin = y0 + R + 6, ym = (y0 + y1)/2;
+        if(Math.abs(x - (x1 - 11)) < R + 5) yTop = yMin = y0 + 32 + R;
         if(x - R < x0 + escLarg(T) + 4) yBot = y1 - 15 - R;
+        yTop = lugarCirculo(yTop, yMin, ym - 2*R, x, true, R, linhas); yBot = lugarCirculo(yBot, ym + 2*R, yBot, x, true, R, linhas);
         pontas = [[x, yTop], [x, yBot]];   // em cima, abaixo da seta do norte; embaixo, acima da escala gráfica
         P.linha(x, pontas[0][1] + R, x, pontas[1][1] - R, estilo);   // a linha termina ao encontrar o círculo da folha
       } else {
@@ -40399,6 +40466,8 @@ function AV_gerarDescSituacao(){
         var xE = x0 + R + 3, xD = x1 - R - 3;
         if(y > y1 - 15 - R) xE = x0 + escLarg(T) + 4 + R;          // ao lado da escala gráfica
         if(y < y0 + 32 + R) xD = x1 - 18 - R;                     // ao lado da seta do norte
+        var xm = (x0 + x1)/2;
+        xE = lugarCirculo(xE, xE, xm - 2*R, y, false, R, linhas); xD = lugarCirculo(xD, xm + 2*R, xD, y, false, R, linhas);
         pontas = [[xE, y], [xD, y]];
         P.linha(pontas[0][0] + R, y, pontas[1][0] - R, y, estilo);   // idem na horizontal
       }
@@ -41038,6 +41107,7 @@ function AV_gerarDescSituacao(){
     }
 
     /* ---------- janela do mapa ---------- */
+    ROT_OCUP = [];                 // 21/12/2026: no PDF o pintor é o mesmo em todas as folhas e os rótulos da folha 1 seguiam "ocupando" lugar na 2
     CAIXAS_ESTACA = [];
     CAMDXF(P, "ENP_MAPA_MOLDURA");
     P.ret(MAPA2.x, MAPA2.y, MAPA2.w, MAPA2.h, { peso:.3 });
@@ -41143,7 +41213,7 @@ function AV_gerarDescSituacao(){
         G.v.forEach(function(p, i){ P.circ(pol[i][0], pol[i][1], ev.raio, { cor:ev.cor, peso:ev.peso, fill:ev.fill }); });
         if(op.rotulos) caixasRot = desenharRotulos(P, T, op, pol) || [];
       }
-      desenharNomesAreas(P, T);        // "ÁREA N + hectares" dentro de cada perímetro (a ativa e as de contexto) — padrão do sistema desde 05/10/2026
+      desenharNomesAreas(P, T, !!(pg && pg.mapa && pg.tiles && pg.tiles.length > 1));        // "ÁREA N + hectares" dentro de cada perímetro (a ativa e as de contexto) — padrão do sistema desde 05/10/2026
       var umSo = G.segs.length && gruposConf(cs).some(function(g){ return g.segs.length >= G.segs.length; });
       if(umSo && op.km) desenharKmEixo(P, T, pol, caixasRot);        // confrontante único: o KM (obrigatório) escolhe o lugar primeiro
       if(op.confMapa !== false){
@@ -83505,7 +83575,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.21-6';
+window.APP_VERSAO = '2026.12.21-7';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.20-4';
