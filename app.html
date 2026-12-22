@@ -59192,7 +59192,10 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
   function buildFundiaria(){
     var intro="A área objeto da desapropriação integra a propriedade rural foi delimitada com base no levantamento planimétrico georreferenciado certificado pelo SIGEF/INCRA e na poligonal de projeto da nova Faixa de Domínio da Ferrovia Transnordestina (EF-232).";
     var t=intro;
-    if(D2_fundSigef()==="Sim"){
+    if(window.D2M2_sigefPend && window.D2M2_sigefPend()){   // 22/12/2026: parcela na base do SIGEF, sem certificação
+      t=t.replace("levantamento planimétrico georreferenciado certificado pelo SIGEF/INCRA","levantamento planimétrico georreferenciado constante da base de dados do SIGEF/INCRA");
+      t+="\nO imóvel não possui parcela certificada no SIGEF. Em consulta à base de dados do sistema, foi identificado georreferenciamento com a situação “Não Certificada - Pendente de Titulação”: parcela validada pelo SIGEF, georreferenciamento aprovado por fiscalização e pendente de titulação.";
+    } else if(D2_fundSigef()==="Sim"){
       var cc=(C("ccir")||"").trim();
       t+="\nO imóvel possui certificação aprovada pelo SIGEF e cadastro ativo sob código INCRA/SNCR nº **"+(cc||"[INCRA/SNCR]")+"**.";
     }
@@ -61092,6 +61095,16 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     a6.aneis.forEach(function(r,i){
       var ps=m2exec(ClipperLib.ClipType.ctDifference, [ori(m2U(r,z))], DU).filter(function(ex){ return m2haEx(ex)>=0.001; }); if(!ps.length) return;
       ps.sort(function(a,b){ return m2haEx(b)-m2haEx(a); });
+      /* 22/12/2026 (006W): a parcela única atravessa a ferrovia, mas o KML da área abrangida deixa um fio de 1–2 cm na borda que ligava
+         as duas porções (os 41 ha saíam todos "a sul"). Os lados saem do corte com 5 cm de folga; a área continua a da conta (js/223). */
+      var DF=[], of=new ClipperLib.ClipperOffset(10); of.AddPaths(DU, ClipperLib.JoinType.jtMiter, ClipperLib.EndType.etClosedPolygon); of.Execute(DF, 5);
+      var pf=m2exec(ClipperLib.ClipType.ctDifference, [ori(m2U(r,z))], DF).filter(function(ex){ return m2haEx(ex)>=0.001; });
+      var tot=pf.reduce(function(t,ex){ return t+m2haEx(ex); },0), nor=pf.filter(function(ex){ return m2lado(m2centro(ex.outer),refU)>0; }).reduce(function(t,ex){ return t+m2haEx(ex); },0);
+      if(nor>tot*0.01 && nor<tot*0.99){
+        var rn=Math.round(a6.partes[i].rem*nor/tot*1e4)/1e4; L.norte.ha=Math.round((L.norte.ha+rn)*1e4)/1e4; L.sul.ha=Math.round((L.sul.ha+a6.partes[i].rem-rn)*1e4)/1e4;
+        pf.forEach(function(ex){ var y=L[m2lado(m2centro(ex.outer),refU)>0?'norte':'sul'], h=m2haEx(ex), c=m2centro(ex.outer); y.polys.push(m2LL(ex.outer,z)); if(!y.maior||h>y.maior.ha) y.maior={ha:h, c:d2utmInv(c.X/100,c.Y/100,z,true)}; });
+        return;
+      }
       var x=L[m2lado(m2centro(ps[0].outer),refU)>0?'norte':'sul']; x.ha=Math.round((x.ha+a6.partes[i].rem)*1e4)/1e4;
       ps.forEach(function(ex){ var h=m2haEx(ex), c=m2centro(ex.outer); x.polys.push(m2LL(ex.outer,z)); if(!x.maior||h>x.maior.ha) x.maior={ha:h, c:d2utmInv(c.X/100,c.Y/100,z,true)}; });
     });
@@ -61260,7 +61273,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     var need={}; (Array.isArray(aj.cams) ? d2camsMig(aj.cams) : sp.need).forEach(function(c){ need[c]=true; });   // 04/11/2026: ✎ Editar mapa pode trocar as camadas (aj.cams)
     var valores={}, voltaP=null;
     var a6m=window.AREAS_006?window.AREAS_006():null; if(a6m && a6m.modo!=='sigef') a6m=null;   // 14/12/2026: nos 006 com SIGEF, a área total é a das parcelas certificadas
-    var volta=m2est(Object.assign({ hidro:{ nome:'Curso hídrico identificado' } }, a6m ? { area:{ nome:(id==='m2_sig'||id==='m2_sig2') ? 'Perímetro do conjunto (parcelas e faixa)' : 'Área total da propriedade (SIGEF)' } } : {}, sp.car ? { car:{ nome:'Imóvel no CAR (SICAR)', op:.16, cor:'#ffd24a', peso:2.4, dash:'' }, appcar:{ nome:'APP (CAR)', cor:'#0b5a1c', op:.45 }, rl:{ nome:'Reserva Legal (CAR)' } } : {}));
+    var volta=m2est(Object.assign({ hidro:{ nome:'Curso hídrico identificado' } }, a6m && a6m.pend ? { sigef:{ nome:'Parcela SIGEF não certificada (pendente de titulação)' } } : {}, a6m ? { area:{ nome:(id==='m2_sig'||id==='m2_sig2') ? 'Perímetro do conjunto (parcelas e faixa)' : 'Área total da propriedade (SIGEF)' } } : {}, sp.car ? { car:{ nome:'Imóvel no CAR (SICAR)', op:.16, cor:'#ffd24a', peso:2.4, dash:'' }, appcar:{ nome:'APP (CAR)', cor:'#0b5a1c', op:.45 }, rl:{ nome:'Reserva Legal (CAR)' } } : {}));
     try{
       // Imagem 4: o CAR (arquivo carregado na aba ou base estadual) é buscado ANTES de enquadrar, para o quadro pegar o perímetro inteiro do CAR
       var carPre=null, area0=null;
@@ -69851,11 +69864,12 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   }
   function txtCaract(){ return dadosLinhas().map(function(d){ return "**" + d[0] + ":** " + d[1]; }).join("\n"); }   // como no modelo: só o rótulo em negrito
   function txtPadrao(){
+    var pd = sigefPend();   // 22/12/2026: parcelas na base do SIGEF sem certificação (006H, L, N, V, W e X)
     if(v("d2m2_padrao") === "2") return [
       "O imóvel rural objeto da presente caracterização corresponde a uma propriedade originalmente constituída por uma única unidade territorial, posteriormente seccionada pela implantação da infraestrutura ferroviária integrante do empreendimento.",
-      "Em decorrência dessa intervenção, distinguem-se **três porções territoriais** para fins de análise: a faixa correspondente ao **corredor ferroviário, abrangida pelo projeto**, e as **duas glebas remanescentes, denominadas A e B**, situadas em margens opostas da ferrovia e atualmente individualizadas e certificadas no Sistema de Gestão Fundiária (SIGEF).",
+      "Em decorrência dessa intervenção, distinguem-se **três porções territoriais** para fins de análise: a faixa correspondente ao **corredor ferroviário, abrangida pelo projeto**, e as **duas glebas remanescentes, denominadas A e B**, situadas em margens opostas da ferrovia e " + (pd ? "individualizadas no Sistema de Gestão Fundiária (SIGEF) por parcelas com a situação “" + PEND + "”." : "atualmente individualizadas e certificadas no Sistema de Gestão Fundiária (SIGEF)."),
       "Ressalta-se que a discriminação da área abrangida pelo projeto ferroviário e das áreas remanescentes possui finalidade descritiva e analítica, não devendo ser interpretada, isoladamente, como demonstração de que as três áreas integram o perímetro atual da propriedade rural.",
-      "**Para fins de caracterização do imóvel remanescente**, a **área total considerada** corresponde à soma das áreas das **Glebas A e B**, conforme suas respectivas delimitações e certificações. A faixa ferroviária é identificada separadamente, em razão de sua vinculação à intervenção que ocasionou o seccionamento territorial da propriedade."
+      "**Para fins de caracterização do imóvel remanescente**, a **área total considerada** corresponde à soma das áreas das **Glebas A e B**, conforme suas respectivas delimitações" + (pd ? "" : " e certificações") + ". A faixa ferroviária é identificada separadamente, em razão de sua vinculação à intervenção que ocasionou o seccionamento territorial da propriedade."
     ].join("\n");
     var n = v("d2m2_v_remN"), s = v("d2m2_v_remS");
     var a6 = window.AREAS_006 ? window.AREAS_006() : null;   // 14/12/2026 (fiscal): 006A–Z, conta da js/223
@@ -70195,7 +70209,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   // 14/12/2026: texto conforme a situação do lote (duas glebas certificadas, uma só, ou sem SIGEF); só troca o padrão de 26/10
   function ajustarAnalise(){
     var a6 = window.AREAS_006 ? window.AREAS_006() : null, R = window.RS006_areas; if(!a6 || !R) return;
-    var m = false; extras().forEach(function(e){ if(e && R.analiseAntiga(e.txt)){ e.txt = R.analise(a6); m = true; } });
+    var m = false; extras().forEach(function(e){ if(e && (R.analiseAntiga(e.txt) || (a6.modo === "sigef" && R.analiseSemParcela(e.txt)))){ e.txt = R.analise(a6); m = true; } });
     if(m) salvarExtras();
     var s0 = ovr("m2_sigmap"), s1 = R.semVazias(s0); if(s0 && s1 !== s0){ setOvr("m2_sigmap", s1); sujo(); }
   }
@@ -71011,7 +71025,16 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   /* 26/10/2026: parcelas SIGEF dos CTD 006A–006Z do SPS-04 (PA Riacho Seco), tiradas da camada Sigef Brasil_PE
      (FTN/CADASTROS/SPS-04/MODELO/QGIS/CAMADAS) casando os polígonos do arquivo SIGEF de cada cadastro (todos 1:1 em área).
      Usadas quando o arquivo SIGEF do cadastro foi importado sem os atributos. [nome da área, parcela, imóvel, status, ART, aprovação] */
+  /* 22/12/2026 (Fernando): H, L, N, V, W e X — parcelas que estão na base do SIGEF sem certificação, conferidas uma a uma em
+     sigef.incra.gov.br/geo/parcela/detalhe/<código>. Nelas a data é a de ENTRADA, e vêm também o responsável técnico e a área (ha). */
+  var PEND = "Não Certificada - Pendente de Titulação", RT_PEND = "SILAS CESAR DE CASTRO JUNIOR (DGA)";
   var SIGEF_006 = {
+    "006H":[["P. A. RIACHO SECO - LOTE 08 - LOTE 08 A","db07147d-c445-47b6-844a-4b394235fe8c","9999893933204 (código SNCR inibido)",PEND,"106544032013-PE","04/12/2017",RT_PEND,"8,8114"],["P. A. RIACHO SECO - LOTE 08 - LOTE 08 B","0da278fd-402c-40ab-8b3a-2b271bbb68fb","9999893933204 (código SNCR inibido)",PEND,"106544032013-PE","04/12/2017",RT_PEND,"7,8222"]],
+    "006L":[["P. A. RIACHO SECO - LOTE 12 - LOTE 12 A","9df596c1-3818-4ee3-bfeb-e39ba2d418ec","9999893933204 (código SNCR inibido)",PEND,"106544032013-PE","04/12/2017",RT_PEND,"7,7612"],["P. A. RIACHO SECO - LOTE 12 - LOTE 12 B","3cd5cb9e-656d-40f0-84ce-dd6b19dc077e","9999893933204 (código SNCR inibido)",PEND,"106544032013-PE","04/12/2017",RT_PEND,"7,5232"]],
+    "006N":[["P. A. RIACHO SECO - LOTE 14 - LOTE 14 A","3221e30b-043b-442f-9337-2546c4e86cd3","9999893933204 (código SNCR inibido)",PEND,"106544032013-PE","04/12/2017",RT_PEND,"7,5246"],["P. A. RIACHO SECO - LOTE 14 - LOTE 14 B","18706733-266b-482c-a6fb-b2672105c298","9999893933204 (código SNCR inibido)",PEND,"106544032013-PE","04/12/2017",RT_PEND,"8,6457"]],
+    "006V":[["P. A. RIACHO SECO - LOTE 22 - LOTE 22 A","c6fd4589-f28d-41c4-a4de-a9d0ea44742d","9999893933204 (código SNCR inibido)",PEND,"106544032013-PE","13/12/2017",RT_PEND,"4,9945"],["P. A. RIACHO SECO - LOTE 22 - LOTE 22 B","5d53ecdb-1c29-4b37-9d7d-db6ce238ed3b","9999893933204 (código SNCR inibido)",PEND,"106544032013-PE","13/12/2017",RT_PEND,"10,6497"]],
+    "006W":[["PA RIACHO SECO - LOTE 78 / ÁREA COLETIVA - Lote 78","068a50f0-f5ac-49ba-b782-ad8ad0785352","9999893933204 (código SNCR inibido)",PEND,"106544032013-PE","07/12/2017",RT_PEND,"44,7640"]],
+    "006X":[["PA RIACHO SECO - LOTE 38 - Lote 38 A","f49c6ad6-504d-46bd-9bd5-097fbbb5d11d","9999893933204 (código SNCR inibido)",PEND,"106544032013-PE","14/12/2017",RT_PEND,"1,8521"],["PA RIACHO SECO - LOTE 38 - Lote 38 B","600ccd65-5316-4cb4-805a-010d9bac2166","9999893933204 (código SNCR inibido)",PEND,"106544032013-PE","14/12/2017",RT_PEND,"14,2905"]],
     "006A":[["P. A. RIACHO SECO - LOTE 01 - LOTE 01 A","b4a1aabc-27ef-43e6-a2d2-3de613409b85","9511377791301","CERTIFICADA","106544032013-PE","04/12/2017"],["P. A. RIACHO SECO - LOTE 01 - LOTE 01 B","c338197d-3b2f-451d-a4c4-786c4ad9841a","9511377791301","CERTIFICADA","106544032013-PE","04/12/2017"]],
     "006B":[["P. A. RIACHO SECO - LOTE 02 - LOTE 02 A","a2a0fa4b-9ebf-4e69-8b52-7df3f4bb375e","9511377948723","CERTIFICADA","106544032013-PE","04/12/2017"],["P. A. RIACHO SECO - LOTE 02 - LOTE 02 B","e1a38038-caa9-41b3-b7ae-8d2eb0b0ef94","9511377948723","CERTIFICADA","106544032013-PE","04/12/2017"]],
     "006C":[["P. A. RIACHO SECO - LOTE 03 - LOTE 03 A","3a30865d-6c26-4904-8410-276e9c12f472","9510134925230","CERTIFICADA","106544032013-PE","04/12/2017"],["P. A. RIACHO SECO - LOTE 03 - LOTE 03 B","534e9579-755f-4108-a324-0897beb3f456","9510134925230","CERTIFICADA","106544032013-PE","04/12/2017"]],
@@ -71035,14 +71058,16 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   };
   function parcelasSigef(){
     var o = []; vetDado("sigef").arquivos.forEach(function(a){ (a.parcelas || []).forEach(function(p){ o.push(p); }); });
-    if(o.length || sps() !== "04") return o;
+    if(o.some(function(p){ return p.codigo; }) || sps() !== "04") return o;   // arquivo sem o código da parcela (006W): vale a tabela
     var m = /\b(006[A-Z])\b/i.exec(campo("cadastro") || ""), t = m && SIGEF_006[m[1].toUpperCase()];
     if(!t || !vetDado("sigef").arquivos.length) return o;   // sem o arquivo SIGEF no cadastro não lista (o mapa também não tem as parcelas)
     var imv = String(v("fb_sigef") || "").replace(/\D/g, "");
     if(imv.length >= 10 && !t.some(function(p){ return p[2] === imv; })) return o;   // o código do imóvel da Ficha não bate: não arrisca
-    return t.map(function(p){ return { nome:p[0], codigo:p[1], imovel:p[2], status:p[3], art:p[4], data:p[5] }; })
+    return t.map(function(p){ return { nome:p[0], codigo:p[1], imovel:p[2], status:p[3], art:p[4], data:p[5], rt:p[6] || "", area:p[7] || "" }; })
       .sort(function(a, b){ var x = a.nome.slice(-1), y = b.nome.slice(-1); return x < y ? -1 : x > y ? 1 : 0; });   // Gleba A antes da B
   }
+  function sigefPend(){ var ps = parcelasSigef(); return ps.length > 0 && ps.every(function(p){ return /^n[ãa]o certificada/i.test(p.status || ""); }); }
+  window.D2M2_sigefPend = sigefPend;
   // lista das parcelas no formato do CTD 006B (um bloco por parcela; só entram os dados que o arquivo trouxe)
   function listaParcelas(){
     var ps = parcelasSigef(); if(!ps.length) return "";
@@ -71054,8 +71079,10 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
       if(p.codigo) L.push("**Código da parcela:** " + p.codigo);
       if(p.imovel) L.push("**Código do imóvel:** " + p.imovel);
       if(p.status) L.push("**Status:** " + p.status);
+      if(p.area) L.push("**Área:** " + p.area + " ha");
+      if(p.rt) L.push("**Responsável técnico:** " + p.rt);
       if(p.art) L.push("**ART:** " + p.art);
-      if(p.data) L.push("**Data de aprovação:** " + p.data);
+      if(p.data) L.push((/^n[ãa]o certificada/i.test(p.status || "") ? "**Data de entrada:** " : "**Data de aprovação:** ") + p.data);
       return L.join("\n");
     });
     return intro + "\n" + blocos.join("\n\n");
@@ -71063,7 +71090,11 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   function txtSig(){
     var a6 = window.AREAS_006 ? window.AREAS_006() : null;
     if(a6 && a6.modo === "imovel") return "Não há parcela certificada no SIGEF sobre a área do imóvel.";   // 006H, L, N, V, W e X: sem mapa das parcelas
-    var t = "A imagem " + nImg("m2_sig") + " apresenta as parcelas certificadas no SIGEF que se sobrepõem à área do imóvel, em contraste com a faixa de domínio e com a área abrangida pelo projeto.";
+    var pend = !!(a6 && a6.pend), um = pend && a6.partes.length === 1;
+    var t = pend
+      ? "O imóvel não possui parcela certificada no SIGEF. Entretanto, em consulta de parcelas no sistema (https://sigef.incra.gov.br/consultar/parcelas), " + (um ? "foi identificada uma parcela" : "foram identificadas " + (a6.partes.length === 2 ? "duas" : a6.partes.length) + " parcelas") + " com a situação **“Não Certificada - Pendente de Titulação”**: parcela validada pelo SIGEF, georreferenciamento aprovado por fiscalização e pendente de titulação. O georreferenciamento foi realizado pelo mesmo profissional que certificou as demais parcelas válidas do assentamento, " + (parcelasSigef()[0].rt || "[responsável técnico]") + "."
+        + "\nA imagem " + nImg("m2_sig") + " apresenta " + (um ? "essa parcela" : "essas parcelas") + " em contraste com a faixa de domínio e com a área abrangida pelo projeto. As análises de sobreposição consideram a situação atual " + (um ? "da parcela" : "das parcelas") + " no SIGEF."
+      : "A imagem " + nImg("m2_sig") + " apresenta as parcelas certificadas no SIGEF que se sobrepõem à área do imóvel, em contraste com a faixa de domínio e com a área abrangida pelo projeto.";
     var s = valSobrep();
     var temFig = window.D2_m2Fig && window.D2_m2Fig("m2_sig2");
     if(s && s.n > 0 && temFig){
@@ -71074,6 +71105,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
       var nv = (s.vazioItens || []).length;
       t += (s.n > 0 ? " A mesma imagem indica " : " A imagem " + nImg("m2_sig2") + " indica ") + (nv > 1 ? "as " + nv + " áreas do imóvel não cobertas" : "a área do imóvel não coberta") + " pelas parcelas certificadas nem pela área abrangida pelo projeto (área vazia, sem certificação no SIGEF), " + (nv > 1 ? "totalizando" : "com") + " **" + haTxt(s.vazio) + "**, " + (window.AREAS_006 && window.AREAS_006() ? "que não compõe a área total certificada nem a área remanescente." : "que integra a área remanescente.");
     }
+    if(pend) t = t.replace(/às parcelas certificadas/g, um ? "à parcela" : "às parcelas").replace(/à parcela certificada/g, um ? "à parcela" : "a uma das parcelas").replace("pelas parcelas certificadas nem", um ? "pela parcela nem" : "pelas parcelas nem").replace("(área vazia, sem certificação no SIGEF)", "(área vazia, sem parcela no SIGEF)").replace("a área total certificada nem", "a área total da propriedade nem");
     var lp = listaParcelas(); if(lp) t += "\n" + lp;
     return t;
   }
@@ -83621,7 +83653,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.22-1';
+window.APP_VERSAO = '2026.12.22-2';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.22-1';
@@ -86365,7 +86397,10 @@ body.mf-aberta{overflow:hidden}
    DESP 2 (js/131, js/181), quadro de áreas (js/205), auditoria (js/191). O relatório gerencial (js/213) faz a mesma conta do cadastro salvo. */
 (function(){
   "use strict";
+  /* 22/12/2026 (Fernando): H, L, N, V, W e X têm parcela na base do SIGEF, mas NÃO CERTIFICADA (pendente de titulação). A conta é a das
+     parcelas, como nas certificadas; os textos dizem a situação real (a.pend, vindo da lista do js/181). */
   /* ---------------- conta das áreas do Riacho Seco (pura) ---------------- */
+  var SIT_PEND = "“Não Certificada - Pendente de Titulação”";
   function r4(x){ return Math.round(x * 1e4) / 1e4; }
   function br4(n){ return Number(n).toFixed(4).replace(".", ",").replace(/\B(?=(\d{3})+,)/g, "."); }
   /* g = { cert, parcelas:[ha medida no desenho], sobre:[[ha de cada pedaço sobreposto], …], imovel, abr }. As parcelas são repartidas
@@ -86388,10 +86423,11 @@ body.mf-aberta{overflow:hidden}
   }
   function quadro006(a){
     if(!a) return null;
+    var tp = a.pend ? "parcelas do SIGEF não certificadas, pendentes de titulação" : "parcelas certificadas no SIGEF";
     var L = a.modo === "sigef" ? [
-      ["Área total da propriedade", "soma das parcelas certificadas no SIGEF", a.total, true],
+      ["Área total da propriedade", "soma das " + tp, a.total, true],
       ["Área abrangida pelo projeto", "KML da área abrangida pelo projeto", a.abr, false],
-      ["Sobreposição", "parte das parcelas certificadas dentro da área abrangida pelo projeto", a.sobre, false],
+      ["Sobreposição", "parte das parcelas " + (a.pend ? "do SIGEF" : "certificadas") + " dentro da área abrangida pelo projeto", a.sobre, false],
       ["Área remanescente", "área total da propriedade − sobreposição", a.rem, true]
     ] : [
       ["Área total do imóvel", "KML da área total (sem parcela certificada no SIGEF)", a.total, true],
@@ -86409,7 +86445,11 @@ body.mf-aberta{overflow:hidden}
     var onde = !fecha ? "" : (cert.length > 1 ? ", com uma área remanescente a norte de " + br4(val.N) + " ha e uma área remanescente a sul de " + br4(val.S) + " ha"
       : ", toda a " + lado[cert[0]] + " da faixa de domínio projetada");
     var fim = onde + (d.img ? ", conforme demonstrado na imagem " + d.img : "") + ".";
-    if(a.modo === "sigef"){
+    if(a.modo === "sigef" && a.pend){
+      var um = a.partes.length === 1;
+      out.push("O imóvel não possui parcela certificada no SIGEF. A área total da propriedade é a " + (um ? "da parcela com situação " + SIT_PEND + " identificada" : "soma das parcelas com situação " + SIT_PEND + " identificadas") + " na base do SIGEF, de " + h(a.total) + ". A área abrangida pelo projeto é de " + h(a.abr) + ", e " + (a.sobre > 0 ? "a parte dela que se sobrepõe " + (um ? "a essa parcela" : "a essas parcelas") + " é de " + h(a.sobre) + "." : "não se sobrepõe a " + (um ? "essa parcela." : "essas parcelas.")));
+      out.push((a.sobre > 0 ? "Descontada essa sobreposição, a" : "A") + " área remanescente total é de " + h(a.rem) + fim);
+    } else if(a.modo === "sigef"){
       out.push("A área total da propriedade é a certificada no SIGEF, de " + h(a.total) + ". A área abrangida pelo projeto é de " + h(a.abr) + ", e " + (a.sobre > 0 ? "a parte dela que se sobrepõe " + (a.partes.length > 1 ? "às parcelas certificadas" : "à parcela certificada") + " é de " + h(a.sobre) + "." : "não se sobrepõe às parcelas certificadas."));
       out.push((a.sobre > 0 ? "Descontada essa sobreposição, a" : "A") + " área remanescente total é de " + h(a.rem) + fim);
     } else {
@@ -86428,6 +86468,16 @@ body.mf-aberta{overflow:hidden}
     if(a.modo === "imovel") return [ p1,
       "Este imóvel **não possui parcela certificada no SIGEF**. A ferrovia o separa em porções remanescentes a norte e a sul do corredor ferroviário.",
       "**Para fins de caracterização**, a área total considerada é a do imóvel, incluída a área abrangida pelo projeto. A área remanescente corresponde à área do imóvel menos a área abrangida pelo projeto." ].join("\n");
+    if(a.pend){
+      var ini = "Este imóvel **não possui parcela certificada no SIGEF**. Em consulta à base de dados do sistema, ";
+      if(a.partes.length === 1) return [ p1,
+        ini + "foi identificada uma parcela com a situação " + SIT_PEND + (a.sobre > a.abr * 0.5 ? ", cujo perímetro inclui a área abrangida pelo projeto." : "."),
+        "**Para fins de caracterização**, a área total da propriedade é a dessa parcela. A área remanescente corresponde a essa área menos a parte dela que se sobrepõe à área abrangida pelo projeto." ].join("\n");
+      return [ p1,
+        ini + "foram identificadas " + (a.partes.length === 2 ? "duas" : a.partes.length) + " parcelas com a situação " + SIT_PEND + ".",
+        "Distinguem-se **três porções territoriais para fins de análise**: a faixa correspondente ao **corredor ferroviário**, abrangida pelo projeto, e as **duas glebas a norte e a sul**, denominadas **Gleba A e Gleba B**, situadas em margens opostas da ferrovia e individualizadas por essas parcelas.",
+        "**Para fins de caracterização**, a área total da propriedade corresponde à soma das áreas das parcelas das Glebas A e B. A área remanescente corresponde a essa soma menos a parte das glebas que se sobrepõe à área abrangida pelo projeto. A faixa ferroviária é identificada separadamente, em razão de sua vinculação à intervenção que seccionou a propriedade." ].join("\n");
+    }
     if(a.partes.length === 1) return [ p1,
       "Uma das porções separadas pelo **corredor ferroviário** está individualizada e certificada no Sistema de Gestão Fundiária (SIGEF). A outra é área de posse, sem certificação.",
       "**Para fins de caracterização**, a área total da propriedade é a da parcela certificada. A área remanescente corresponde a essa área menos a parte dela que se sobrepõe à área abrangida pelo projeto." ].join("\n");
@@ -86437,6 +86487,8 @@ body.mf-aberta{overflow:hidden}
   }
   // texto-padrão de 26/10/2026 (o mesmo nos 26): só ele é trocado
   function analiseAntiga(t){ t = String(t || "").replace(/\*\*/g, "").replace(/\s+/g, " "); return /três porções territoriais para fins de análise/.test(t) && /não devendo ser interpretada, isoladamente/.test(t) && /Para fins de caracterização do imóvel remanescente NORTE e SUL, a área total considerada/.test(t); }
+  // 22/12/2026: texto automático de quando o imóvel ainda não tinha as parcelas carregadas; só ele, sem edição, é trocado
+  function analiseSemParcela(t){ var n = function(x){ return String(x || "").replace(/\s+/g, " ").trim(); }; return n(t) === n(analise006({ modo:"imovel" })); }
   // frase antiga das áreas vazias: elas não entram mais na remanescente
   function semVazias(t){ return String(t == null ? "" : t).replace(/,?\s*que integram? a área remanescente\b/g, ", que não compõe a área total certificada nem a área remanescente"); }
   /* ---------------- fim da conta do Riacho Seco ---------------- */
@@ -86455,17 +86507,18 @@ body.mf-aberta{overflow:hidden}
     var oK = "", dK = ""; try{ oK = window.MDP_areaTotalKml ? window.MDP_areaTotalKml() : ""; dK = window.MDP_areaDesapKml ? window.MDP_areaDesapKml() : ""; }catch(e){}
     var g = { cert:num(val("fb_area_total")), imovel:num(oK) > 0 ? num(oK) : num(val("fb_area_ocupada")), abr:num(dK) > 0 ? num(dK) : num(val("fb_area_desap")) };
     if(S.length && !D.length) return null;
-    var k = JSON.stringify([g, S, D]); if(k === cache.k) return cache.r;
+    var pend = !!(S.length && window.D2M2_sigefPend && window.D2M2_sigefPend());
+    var k = JSON.stringify([g, S, D, pend]); if(k === cache.k) return cache.r;
     if(S.length){
       var z = GA.zona(D[0][0][0]);
       g.parcelas = S.map(function(r){ return GA.exec(CL.ClipType.ctUnion, [GA.U(r, z)], []).reduce(function(t, x){ return t + GA.haEx(x); }, 0); });
       g.sobre = S.map(function(r){ return GA.sobreposicoes([r], D).map(function(x){ return x.ha; }); });
     }
-    var r = conta006(g); if(r) r.aneis = S;
+    var r = conta006(g); if(r){ r.aneis = S; r.pend = pend; }
     cache = { k:k, r:r }; return r;
   };
   window.AREAS_006_quadro = function(){ var q = quadro006(window.AREAS_006()); if(q) q.fmt = br4; return q; };
-  window.RS006_areas = { paragrafos:paragrafos006, analise:analise006, analiseAntiga:analiseAntiga, semVazias:semVazias };
+  window.RS006_areas = { paragrafos:paragrafos006, analise:analise006, analiseAntiga:analiseAntiga, analiseSemParcela:analiseSemParcela, semVazias:semVazias };
 })();
 </script><style>/* DESP 3 › Avaliação FTN — seletor "Avaliação abrangida" (15/12/2026), antes das abas; js/224 */
 #av_abr_box{max-width:1080px; margin:0 auto 14px; padding:14px 18px 16px; background:#fff; border:1px solid #dce1e8; border-radius:12px;}
