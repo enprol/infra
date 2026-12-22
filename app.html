@@ -22160,12 +22160,18 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
       bnr: ab.b && (anxNum(bt.tot13) > 0 || anxEl("rs_13") > 0)                // há benfeitorias não reprodutivas
     };
   }
+  // 22/12/2026 (Fernando): norma citada nas normas de referência da Metodologia dos dois RGV (SPS-04 e SPS-06/07)
+  const NORMA_DESAP = "Norma de desapropriação: VALEC 80-EG-00F-91-0001 2ª Revisão";
   // recortes do PDF da Metodologia (página 0-based, topo e base em pt, de cima para baixo)
   function anxMetBlocos(c){
-    const L = [], add = function(p,t,b,cab,gap){ L.push({p:p, t:t, b:b, cab:cab, gap:gap}); };
-    if(c.tn && (c.br || c.bnr)){ add(0,106,700); add(1,92,770); }                    // MÉTODO EVOLUTIVO: páginas 1 e 2 tal qual o PDF
-    else if(c.tn){ add(0,106,250); add(0,413,474); add(0,551,700); add(1,92,770); } // só Terra Nua: cabeça + comparativo direto (sem o Custo) até o fim da pág. 2
-    else { add(0,106,250); add(0,483,543); }                                         // só benfeitorias: cabeça + Método de quantificação de Custo
+    const L = [], add = function(p,t,b,cab,gap,junto){ L.push({p:p, t:t, b:b, cab:cab, gap:gap, junto:junto}); };
+    // 22/12/2026 (Fernando): a descrição do "Fator Oferta" (pág. 2 do modelo, 170–222 pt) não entra; "junto" = altura seguinte que fica na mesma página do título
+    // cabeça com as normas: a linha da norma de desapropriação do modelo (212–231 pt) é escrita pelo sistema (NORMA_DESAP)
+    const cabeca = function(b){ add(0,106,212,null,0); L.push({ txt:NORMA_DESAP + ".", t:212, b:231, gap:0 }); add(0,231,b); };
+    const variaveis = function(){ add(1,92,167.5,null,0,770-243.5); add(1,243.5,770); };
+    if(c.tn && (c.br || c.bnr)){ cabeca(700); variaveis(); }                    // MÉTODO EVOLUTIVO: páginas 1 e 2 do PDF, sem o Fator Oferta
+    else if(c.tn){ cabeca(250); add(0,413,474); add(0,551,700); variaveis(); } // só Terra Nua: cabeça + comparativo direto (sem o Custo) até o fim da pág. 2
+    else { cabeca(250); add(0,483,543); }                                         // só benfeitorias: cabeça + Método de quantificação de Custo
     if(c.br) add(2,92,782);                                                          // depreciação das benfeitorias reprodutivas
     if(c.bnr){
       // 23/10/2026: as 3 páginas do PDF da metodologia (depreciação das não reprodutivas) viram recortes por parágrafo, para o texto preencher a página
@@ -22278,6 +22284,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     corpo("Esta avaliação segue as normas e os documentos abaixo, com os valores e o modelo estatístico do Relatório Genérico de Valores (RGV) do trecho:");
     itens(["ABNT NBR 14.653-1:2019 — Avaliação de bens, Parte 1: Procedimentos gerais;",
       "ABNT NBR 14.653-3:2019, versão corrigida 2:2022 — Avaliação de bens, Parte 3: Imóveis rurais;",
+      NORMA_DESAP + ";",
       "ABNT NBR 12.721 — áreas equivalentes de construção;",
       "Resolução Normativa VALEC nº 10/2022/DIREX-VALEC/PRESI-VALEC e Decreto-Lei nº 3.365/1941;",
       "Relatório Genérico de Valores — EF-232 Ferrovia Transnordestina, lotes SPS-06 e SPS-07 (Pesqueira a São Joaquim do Monte/PE), SEI " + P.sei + ", processo " + P.processo + ", data de referência do modelo " + P.data_ref.split("-").reverse().join("/") + ", válido por 24 meses (até " + P.validade.split("-").reverse().join("/") + ")."]);
@@ -22355,11 +22362,14 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     novaPagina(doc,ctx);
     blocos.forEach(function(b, i){
       const h = (b.b - b.t) * S;
-      if(i > 0 && ctx.y + h > ctx.MB){
+      if(i > 0 && ctx.y + h + (b.junto || 0) * S > ctx.MB){
         novaPagina(doc,ctx);
         if(b.cab){ plano.push({ pag: doc.internal.getNumberOfPages(), p:b.p, t:b.cab.t, b:b.cab.b, y:ctx.y }); ctx.y += (b.cab.b - b.cab.t) * S + 4; }   // tabela partida: repete o cabeçalho
       }
-      plano.push({ pag: doc.internal.getNumberOfPages(), p:b.p, t:b.t, b:b.b, y:ctx.y });
+      if(b.txt){   // mesma fonte, corpo e posição das linhas vizinhas do modelo
+        doc.setFont("helvetica","normal"); doc.setFontSize(11 * S); doc.setTextColor(35,31,32);
+        doc.text("*", X0 + 71.3 * S, ctx.y + 13.1 * S); doc.text(b.txt, X0 + 81.3 * S, ctx.y + 13.3 * S);
+      } else plano.push({ pag: doc.internal.getNumberOfPages(), p:b.p, t:b.t, b:b.b, y:ctx.y });
       ctx.y += h + (b.gap != null ? b.gap : 10);
     });
     doc.deletePage(1);                                                               // a 1ª página (em branco) nasce com o documento
@@ -26352,7 +26362,7 @@ function AV_gerarDescSituacao(){
   var DEM_ATTR = 'Elevação: Mapzen / AWS Terrain Tiles (SRTM)';
   // Acervo Fundiário do INCRA (WMS MapServer). É um serviço público; os tiles são só imagens, então não precisa de CORS.
   // O servidor aceita EPSG:3857 (mesmo sem anunciar), por isso o WMS do Leaflet funciona direto sobre o mapa.
-  var INCRA_URL = 'https://acervofundiario.incra.gov.br/i3geo/ogc.php';
+  var INCRA_URL = 'https://geoportal.incra.gov.br/geoserver/ows';
   var INCRA_ATTR = 'Acervo Fundiário © INCRA / SIGEF';
   var INCRA_ZOOM_MIN = 9;
   var INCRA_TEMAS_BASE = [
@@ -27692,7 +27702,7 @@ function AV_gerarDescSituacao(){
     });
     h += '<div class="pgm-incra-op"><span>Transparência</span><b id="pgmIncraOpV">' + Math.round((1 - incraOp) * 100) + '%</b></div>'
       + '<input type="range" id="pgmIncraOp" min="0" max="90" value="' + Math.round((1 - incraOp) * 100) + '" aria-label="Transparência das camadas do INCRA">'
-      + '<div class="pgm-incra-nota">Aparecem a partir do zoom ' + INCRA_ZOOM_MIN + '. Fonte: acervofundiario.incra.gov.br</div></details>';
+      + '<div class="pgm-incra-nota">Aparecem a partir do zoom ' + INCRA_ZOOM_MIN + '. Fonte: geoportal.incra.gov.br</div></details>';
     return h;
   }
   // contorno sólido + preenchimento translúcido; o slider (incraOp) controla a intensidade
@@ -60784,18 +60794,23 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
      carregado no Modelo 02 › Formulário (só as que tocam a área de referência; nenhuma tocando = todas do arquivo).
      Devolve { polys, codes, fonte:'incra'|'arquivo'|'', erro } */
   async function d2sigefBuscar(bb, refPolys, st){
-    var acc={polys:[],codes:[]}, erro=null;
+    var lst=[], erro=null;
     // 14/12/2026: nos 006A–Z com o arquivo das parcelas, vale o arquivo (o mesmo da conta das áreas, js/223), com ou sem o INCRA no ar
-    var a6s=window.AREAS_006?window.AREAS_006():null; if(a6s && a6s.modo==="sigef") return { polys:a6s.aneis.slice(), codes:[], fonte:'arquivo', erro:null };
+    var a6s=window.AREAS_006?window.AREAS_006():null; if(a6s && a6s.modo==="sigef") return { polys:a6s.aneis.slice(), codes:[], fonte:'arquivo', erro:null, previsto:true };
     (st||function(){})('Buscando SIGEF…');
     try{ var uf=d2uf(), temas=['certificada_sigef_particular_'+uf,'certificada_sigef_publico_'+uf];
-      for(var ti=0;ti<temas.length;ti++){ var gj=await d2fetchJSON('/api/mapa/sigef?tema='+encodeURIComponent(temas[ti])+'&bbox='+d2bboxStr(bb)); if(!gj||gj.erro) throw new Error((gj&&gj.erro)||'consulta ao INCRA indisponível'); var gg=d2geojson(gj,refPolys,['parcela_codigo','codigo','cod']); acc.polys=acc.polys.concat(gg.polys); gg.codes.forEach(function(c){ if(acc.codes.indexOf(c)<0) acc.codes.push(c); }); }
-    }catch(e){ erro=(e&&e.message)||'consulta ao INCRA indisponível'; acc.polys=[]; acc.codes=[]; }
-    if(acc.polys.length) return { polys:acc.polys, codes:acc.codes, fonte:'incra', erro:null };
+      for(var ti=0;ti<temas.length;ti++){ var gj=await d2sigefJSON('/api/mapa/sigef?tema='+encodeURIComponent(temas[ti])+'&bbox='+d2bboxStr(bb)); (gj.features||[]).forEach(function(f){ var gg=d2geojson({features:[f]},null,['parcela_codigo','codigo','cod']); if(gg.polys.length) lst.push({ polys:gg.polys, code:gg.codes[0]||'' }); }); }
+      lst=m2sigefUteis(lst, refPolys);
+    }catch(e){ erro=(e&&e.message)||'consulta ao INCRA indisponível'; lst=[]; }
+    if(lst.length){ var acc={ polys:[], codes:[] }; lst.forEach(function(x){ acc.polys=acc.polys.concat(x.polys); if(x.code && acc.codes.indexOf(x.code)<0) acc.codes.push(x.code); }); return { polys:acc.polys, codes:acc.codes, fonte:'incra', erro:null }; }
     var arq=window.D2M2_vetores?window.D2M2_vetores('sigef'):null;
-    if(arq && arq.polys.length){ var ps=refPolys?arq.polys.filter(function(r){ return d2polysIntersect([r],refPolys); }):[]; return { polys:ps.length?ps:arq.polys.slice(), codes:[], fonte:'arquivo', erro:erro }; }
+    if(arq && arq.polys.length){ var ps=refPolys?arq.polys.filter(function(r){ return m2sigefUteis([{ polys:[r] }],refPolys).length>0; }):[]; return { polys:ps.length?ps:arq.polys.slice(), codes:[], fonte:'arquivo', erro:erro }; }
     return { polys:[], codes:[], fonte:'', erro:erro };
   }
+  // 22/12/2026: a consulta diz o motivo da falha (d2fetchJSON devolve null e escondia)
+  async function d2sigefJSON(u){ var r, j=null; try{ r=await fetch(u); }catch(e){ throw new Error('servidor de cadastros sem resposta'); } try{ j=await r.json(); }catch(e){} if(!r.ok || !j || j.erro) throw new Error((j&&j.erro)||'consulta ao INCRA indisponível'); return j; }
+  /* aviso do mapa quando as parcelas vieram do arquivo: só se o INCRA foi consultado. Nos 006A–Z o arquivo é a fonte prevista (sem aviso) */
+  function d2sigefAviso(sg){ if(!sg || sg.fonte!=='arquivo' || sg.previsto) return ''; return (sg.erro ? 'SIGEF do INCRA ('+sg.erro+')' : 'SIGEF do INCRA (nenhuma parcela sobre o imóvel)')+' — usadas as parcelas do arquivo carregado'; }
   async function d2mapGerar(cfg){
       var fid=cfg.fid, regra=cfg.regra||{}, rot=!!cfg.rot, need=cfg.need||{}, foco=cfg.foco||'area', T=cfg.txt||{}, st=cfg.st||function(){}, rotulos=[], rv=null;
       var geom={}, pinos=[], falhou=[];   // cam -> geometria
@@ -60874,7 +60889,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       }
       var sigefCodes=[], carCodes=[];
       if(need.sigef){ var sg=await d2sigefBuscar(bb, refPolys, st);
-        if(sg.polys.length){ geom.sigef={polys:sg.polys,lines:[],pts:[]}; sigefCodes=sg.codes; if(sg.fonte==='arquivo') falhou.push('SIGEF do INCRA ('+(sg.erro||'sem parcelas')+' — usadas as parcelas do arquivo carregado)'); }
+        if(sg.polys.length){ geom.sigef={polys:sg.polys,lines:[],pts:[]}; sigefCodes=sg.codes; var _sga=d2sigefAviso(sg); if(_sga) falhou.push(_sga); }
         else falhou.push(sg.erro?'SIGEF ('+sg.erro+')':'SIGEF (nenhuma parcela certificada sobreposta à área do imóvel)'); }
       if(need.car){ st('Buscando CAR…'); try{ var gjc=await d2fetchJSON('/api/mapa/car?uf='+d2uf()+'&bbox='+d2bboxStr(bb)); var gc=d2geojson(gjc,refPolys,['cod_imovel','codigo']); if(gc.polys.length) geom.car=gc; carCodes=gc.codes; }catch(e){ falhou.push('CAR'); } }
       if(need.rl){ st('Buscando Reserva Legal (CAR)…'); try{ var gjr=await d2fetchJSON('/api/mapa/car-rl?bbox='+d2bboxStr(bb)); var gr=d2geojson(gjr,null); if(gr.polys.length) geom.rl=gr; }catch(e){ falhou.push('Reserva Legal'); } }
@@ -60996,7 +61011,9 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       if(dd<best){ best=dd; lado=(dx*(pt.Y-a.Y)-dy*(pt.X-a.X))>0?1:-1; } } });
     return lado;
   }
-  function m2centro(path){ var a=0, cx=0, cy=0; for(var i=0,j=path.length-1;i<path.length;j=i++){ var f=path[j].X*path[i].Y-path[i].X*path[j].Y; a+=f; cx+=(path[j].X+path[i].X)*f; cy+=(path[j].Y+path[i].Y)*f; }
+  // 22/12/2026: conta a partir do 1º vértice — com o UTM inteiro em cm o produto passava da precisão do número e, em peça fina, o centro caía dezenas de metros fora
+  function m2centro(path0){ var ox=path0.length?path0[0].X:0, oy=path0.length?path0[0].Y:0, r=m2centro0(path0.map(function(q){ return { X:q.X-ox, Y:q.Y-oy }; })); return { X:r.X+ox, Y:r.Y+oy }; }
+  function m2centro0(path){ var a=0, cx=0, cy=0; for(var i=0,j=path.length-1;i<path.length;j=i++){ var f=path[j].X*path[i].Y-path[i].X*path[j].Y; a+=f; cx+=(path[j].X+path[i].X)*f; cy+=(path[j].Y+path[i].Y)*f; }
     if(!a){ var sx=0, sy=0; path.forEach(function(p){ sx+=p.X; sy+=p.Y; }); return {X:sx/path.length, Y:sy/path.length}; }
     return {X:cx/(3*a), Y:cy/(3*a)}; }
   // área total MENOS a faixa de domínio, separada em norte e sul do eixo
@@ -61157,20 +61174,47 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     var z=d2zonaDe(desap[0][0][0]), D=desap.map(function(r){ return m2U(r,z); }), out=[];
     sigPolys.forEach(function(r){ if(!r || r.length<3) return;
       m2exec(ClipperLib.ClipType.ctIntersection, [m2U(r,z)], D).forEach(function(ex){ var ha=m2haEx(ex); if(ha<0.0001) return;   // menos de 1 m²: ruído da borda
-        var c=m2centro(ex.outer); out.push({ outer:m2LL(ex.outer,z), holes:(ex.holes||[]).map(function(h){ return m2LL(h,z); }), ha:ha, c:d2utmInv(c.X/100,c.Y/100,z,true) }); }); });
+        var c=m2ptDentro(ex.outer); out.push({ outer:m2LL(ex.outer,z), holes:(ex.holes||[]).map(function(h){ return m2LL(h,z); }), ha:ha, c:d2utmInv(c.X/100,c.Y/100,z,true) }); }); });
     return out;
   }
   /* 29/10/2026 (Fernando): áreas VAZIAS = área total do imóvel que não está em parcela SIGEF nem na área abrangida pelo projeto
      (as frestas entre a certificação e a desapropriada, nas bordas desta). Integram a remanescente: área total − desapropriada
      = SIGEF − sobreposição + vazias. Mesmo formato de m2sobreposicoes; o ponto do rótulo fica DENTRO da peça (fresta fina). */
+  /* ---------------- limpeza SIGEF (pura) ---------------- */
+  /* 22/12/2026: tira de uma peça o que tem menos de "cm" de largura (encolhe, volta a crescer e corta pela peça original). Vértice de um KML
+     poucos mm fora da divisa do outro deixava um fio de centímetros por centenas de metros, colado numa peça de verdade: riscava a divisa
+     no mapa e abria o enquadramento (CTD 006B). Devolve [{outer, holes}] — a peça pode se dividir ou sumir. */
+  function m2limpar(ex, cm){
+    var J=ClipperLib.JoinType.jtMiter, F=ClipperLib.EndType.etClosedPolygon, an=[ex.outer].concat(ex.holes||[]), a=[], b=[], o=new ClipperLib.ClipperOffset(10);
+    o.AddPaths(an, J, F); o.Execute(a, -cm/2); if(!a.length) return [];
+    o=new ClipperLib.ClipperOffset(10); o.AddPaths(a, J, F); o.Execute(b, cm/2+1);
+    return m2exec(ClipperLib.ClipType.ctIntersection, an, b);
+  }
+  /* (o corte é pela área de sobreposição: testar só vértices perdia o lote com os vértices exatamente na divisa, como o 17-A no CTD 006Q)
+     parcelas do INCRA que interessam: lista [{ polys, code }] → a mesma lista sem (1) as vizinhas que só encostam na divisa e (2) a gleba-mãe,
+     quando os lotes individuais dentro dela já cobrem a maior parte do imóvel (o Geoportal traz as duas: contaria em dobro). */
+  function m2sigefUteis(lista, ref){
+    if(!lista.length || !ref || !ref.length) return lista;
+    var z=d2zonaDe(ref[0][0][0]), CT=ClipperLib.ClipType, ori=function(r){ var p=m2U(r,z); return ClipperLib.Clipper.Orientation(p)?p:p.slice().reverse(); };
+    var soma=function(L){ return L.reduce(function(t,e){ return t+m2haEx(e); },0); }, R=ref.map(ori);
+    var its=lista.map(function(x){ var P=x.polys.map(ori), d=[]; m2exec(CT.ctIntersection,P,R).forEach(function(e){ d=d.concat(m2limpar(e,10)); }); return { x:x, P:P, ha:soma(m2exec(CT.ctUnion,P,[])), dentro:soma(d) }; })
+      .filter(function(i){ return i.dentro>=0.0001; });
+    return its.filter(function(m){
+      var filhos=its.filter(function(f){ return f!==m && f.ha<m.ha*0.9 && soma(m2exec(CT.ctIntersection,f.P,m.P))>=f.ha*0.9; }); if(!filhos.length) return true;
+      var F=[]; filhos.forEach(function(f){ F=F.concat(f.P); });
+      return soma(m2exec(CT.ctIntersection,F,R))<m.dentro*0.5;
+    }).map(function(i){ return i.x; });
+  }
   function m2vazios(sigPolys, desap, area){
     var z=d2zonaDe(desap[0][0][0]), ori=function(p){ return ClipperLib.Clipper.Orientation(p)?p:p.slice().reverse(); };
     var SD=sigPolys.filter(function(r){ return r && r.length>2; }).concat(desap).map(function(r){ return ori(m2U(r,z)); });
-    var out=[];
-    m2exec(ClipperLib.ClipType.ctDifference, area.map(function(r){ return ori(m2U(r,z)); }), SD).forEach(function(ex){ var ha=m2haEx(ex); if(ha<0.0001) return;
+    var out=[], pc=[];
+    m2exec(ClipperLib.ClipType.ctDifference, area.map(function(r){ return ori(m2U(r,z)); }), SD).forEach(function(ex){ pc=pc.concat(m2limpar(ex,10)); });   // só o que tem 10 cm ou mais de largura
+    pc.forEach(function(ex){ var ha=m2haEx(ex); if(ha<0.0001) return;
       var p=m2ptDentro(ex.outer); out.push({ outer:m2LL(ex.outer,z), holes:(ex.holes||[]).map(function(h){ return m2LL(h,z); }), ha:ha, c:d2utmInv(p.X/100,p.Y/100,z,true) }); });
     return out.sort(function(a,b){ return b.ha-a.ha; });
   }
+  /* ---------------- fim da limpeza SIGEF ---------------- */
   // ponto dentro do anel (UTM cm): o centroide, ou o meio do trecho mais largo de uma horizontal que corta a peça
   function m2ptDentro(path){
     var c=m2centro(path), ll=path.map(function(q){ return [q.X,q.Y]; });
@@ -61263,7 +61307,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
           }
           var linT=[]; if(sobPre.length>1) linT.push('TOTAL SOBREPOSTO = '+fmtA(totS)+' ha'); if(vazPre.length>1) linT.push('TOTAL VAZIO (SEM SIGEF) = '+fmtA(totV)+' ha');
           if(linT.length) c.rotulos.push({ lon:(c.bb.w+(c.bb.e-c.bb.w)*0.5), lat:(c.bb.n-(c.bb.n-c.bb.s)*0.06), linhas:linT, tam:13, solto:true, evitar:todasSV });
-          if(sigPre.fonte==='arquivo') c.falhou.push('SIGEF do INCRA ('+(sigPre.erro||'sem parcelas')+' — usadas as parcelas do arquivo carregado)');
+          var _spa=d2sigefAviso(sigPre); if(_spa) c.falhou.push(_spa);
         }
         if(sp.rem){
           if(!area.length){ c.falhou.push('áreas remanescentes (sem o KML da área total)'); return; }
@@ -83577,10 +83621,10 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.21-8';
+window.APP_VERSAO = '2026.12.22-1';
 window.APP_MINIMO = '2026.10.07-0';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
-window.SERVIDOR_RECOMENDADO = '2026.12.20-4';
+window.SERVIDOR_RECOMENDADO = '2026.12.22-1';
 window.SERVIDOR_NOCIVAS = [];
 window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
 (function(){
