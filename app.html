@@ -20227,7 +20227,9 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     sumario: { tam:11, cor:[30,45,65], numTam:10, numCor:[120,132,146], folga:2 },
     // índice dos relatórios (25/10/2026, desenho do Modelo 02): nível 1 negrito, nível 2 normal recuado; nº, título em caixa alta, pontilhado e página
     indice: { titulo:"SUMÁRIO", tam1:11, tam2:10.5, recuo2:8, numW1:9, numW2:12, lh:5.2, passo1:7.2, passo2:6.2 },
-    assinatura: { nomeTam:11, cargoTam:10.5, entre:5.5 }
+    assinatura: { nomeTam:11, cargoTam:10.5, entre:5.5 },
+    // relatório fotográfico (23/12/2026, RCQ): 2 fotos por página, uma embaixo da outra
+    foto: { prop:0.75, minAlt:75, entre:5, titAlt:8, titTam:11, titCor:[27,58,92], titReguaCor:[190,200,212], capTam:8.5, capLh:3.6, capFolga:2.2, capCor:[70,70,70], molduraCor:[150,160,170], molduraLarg:0.2 }
   };
 
   // mm → unidade do documento (doc em mm: 1, exatamente)
@@ -20440,7 +20442,65 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
      Se só tem um restinho do tópico anterior, o capítulo segue nela — sem folha quase vazia. Regra única. */
   function quebraCapitulo(y, topY, botY){ return (y-topY) > T.espaco.capitulo*(botY-topY); }
 
-  window.DOCPDF = { T:T, U:U, fonteCorpo:fonteCorpo, logos:logos, moldura:moldura, cabecalho:cabecalho, rodape:rodape,
+  // tamanho (w,h) que cabe em maxW × maxH mantendo a proporção da imagem
+  function caber(w, h, maxW, maxH){ var e=Math.min(maxW/w, maxH/h); return { w:w*e, h:h*e }; }
+
+  /* RELATÓRIO FOTOGRÁFICO (23/12/2026, exigência do RCQ): sempre DUAS fotos por página, uma embaixo da outra, em quadro 4:3
+     centrado; a foto entra inteira, na proporção original (nunca esticada nem cortada), e a legenda sai completa.
+     A 1ª página aproveita o espaço livre se o quadro ficar com T.foto.minAlt ou mais; senão começa na próxima.
+     o: { fonte, x, w, y, topY, botY, itens:[{ src, cap, topico }], nova:fn (fecha a página e abre outra) } → y final */
+  function fotos(pdf, o){
+    var F=T.foto, u=U(pdf), f=o.fonte||"helvetica", its=o.itens||[], y=o.y, cx=o.x+o.w/2, ant=null;
+    if(!its.length) return y;
+    function letraCap(){ pdf.setFont(f,"italic"); pdf.setFontSize(F.capTam); cor(pdf,"setTextColor",F.capCor); }
+    letraCap();
+    var caps=its.map(function(it){ var c=String(it.cap||"").trim(); return c ? pdf.splitTextToSize(c, o.w*u) : []; });
+    var nCap=Math.max.apply(null, caps.map(function(c){ return c.length; })), capH=nCap ? F.capFolga+nCap*F.capLh : 0;
+    var nTit=its.some(function(it){ return it.topico; }) ? 2 : 0;
+    function alt(yIni){ return Math.min(o.w*F.prop, (o.botY-yIni-nTit*F.titAlt-2*capH-F.entre)/2); }
+    var fh=alt(y); if(fh<F.minAlt && y>o.topY+0.5){ o.nova(); y=o.topY; fh=alt(y); }
+    its.forEach(function(it, i){
+      if(i && i%2===0){ o.nova(); y=o.topY; fh=alt(y); }
+      var tp=it.topico||"";
+      if(tp!==ant){
+        if(tp){ pdf.setFont(f,"bold"); pdf.setFontSize(F.titTam); cor(pdf,"setTextColor",F.titCor); pdf.text(tp, o.x*u, (y+4)*u);
+          cor(pdf,"setDrawColor",F.titReguaCor); pdf.setLineWidth(F.molduraLarg*u); pdf.line(o.x*u, (y+5.4)*u, (o.x+o.w)*u, (y+5.4)*u); y+=F.titAlt; }
+        ant=tp;
+      }
+      var fw=fh/F.prop, x0=cx-fw/2;
+      if(it.src){ try{ var p=pdf.getImageProperties(it.src), d=caber(p.width, p.height, fw, fh);
+        pdf.addImage(it.src, /^data:image\/png/i.test(it.src)?"PNG":"JPEG", (cx-d.w/2)*u, (y+(fh-d.h)/2)*u, d.w*u, d.h*u); }catch(e){ console.warn("foto "+(i+1)+" fora do relatório fotográfico:", e); } }
+      cor(pdf,"setDrawColor",F.molduraCor); pdf.setLineWidth(F.molduraLarg*u); pdf.rect(x0*u, y*u, fw*u, fh*u);
+      letraCap(); caps[i].forEach(function(l, q){ pdf.text(l, cx*u, (y+fh+F.capFolga+F.capLh*0.8+q*F.capLh)*u, {align:"center"}); });
+      y+=fh+capH+F.entre;
+    });
+    pdf.setFont(f,"normal"); pdf.setTextColor(0,0,0);
+    return y;
+  }
+
+  /* 23/12/2026: os mapas automáticos nascem com uma borda branca de 2% de cada lado, e o quadro ficava 3 mm para dentro das margens.
+     Tira só as colunas brancas das laterais (até 4% de cada lado); sem borda, devolve a própria imagem. */
+  function semBordaLateral(src){
+    return new Promise(function(res){
+      var im=new Image(); im.onerror=function(){ res(src); };
+      im.onload=function(){ try{
+        var w=im.naturalWidth, h=im.naturalHeight, lim=Math.floor(w*0.04), c=document.createElement("canvas"); c.width=w; c.height=h;
+        var g=c.getContext("2d", { willReadFrequently:true }); g.fillStyle="#fff"; g.fillRect(0,0,w,h); g.drawImage(im,0,0);
+        function brancas(x0, passo){
+          var d=g.getImageData(x0<0?0:x0, 0, lim, h).data, n=0;
+          for(; n<lim; n++){ var x=passo>0?n:lim-1-n, suja=0; for(var y=0;y<h;y++){ var i=(y*lim+x)*4; if(d[i]<236||d[i+1]<236||d[i+2]<236) suja++; } if(suja>h*0.004) break; }
+          return n;
+        }
+        if(lim<1) return res(src);
+        var e=brancas(0,1), r=brancas(w-lim,-1); if(e+r<2) return res(src);
+        var k=document.createElement("canvas"); k.width=w-e-r; k.height=h; k.getContext("2d").drawImage(c, -e, 0);
+        res(k.toDataURL("image/jpeg", 0.93));
+      }catch(err){ res(src); } };
+      im.src=src;
+    });
+  }
+
+  window.DOCPDF = { fotos:fotos, caber:caber, semBordaLateral:semBordaLateral, T:T, U:U, fonteCorpo:fonteCorpo, logos:logos, moldura:moldura, cabecalho:cabecalho, rodape:rodape,
     capa:capa, topico:topico, tabelaCab:tabelaCab, tabelaZebra:tabelaZebra, tabelaLinha:tabelaLinha,
     seta:seta, sumarioLinha:sumarioLinha, indice:indice, assinatura:assinatura, quebraCapitulo:quebraCapitulo };
 })();
@@ -51166,15 +51226,14 @@ window.UFOTO_rodapeHTML=rodapeHTML;
         if(_pp.cad) K.push(new Paragraph({spacing:{after:20},children:[R("Nº do cadastro: ",{}),R(_pp.cad,{bold:true})]}));
         if(_pp.sei) K.push(new Paragraph({spacing:{after:20},children:[R("Processo administrativo (SEI nº): ",{}),R(_pp.sei,{bold:true})]})); }
       if(g("rel_expropriado")) K.push(new Paragraph({spacing:{after:120},children:[R("Nome do Expropriado: ",{}),R(g("rel_expropriado"),{bold:true})]}));
-      // 2 fotos por linha (espelho do PDF: fw=77mm≈291px, fh=55mm≈209px)
-      const frows=[];
-      for(let i=0;i<fts.length;i+=2){ const cells=[];
-        for(let j=i;j<Math.min(i+2,fts.length);j++){ const u=b64u8(fts[j]); const kid = u?[new Paragraph({alignment:AlignmentType.CENTER,spacing:{after:0},children:[new ImageRun({data:u,transformation:{width:291,height:209}})]})]:[new Paragraph({children:[R("")]})];
-          cells.push(new TableCell({width:{size:50,type:WidthType.PERCENTAGE},borders:noBorders,children:kid})); }
-        if(cells.length===1) cells.push(new TableCell({width:{size:50,type:WidthType.PERCENTAGE},borders:noBorders,children:[new Paragraph({children:[R("")]})]}));
-        frows.push(new TableRow({children:cells}));
+      // 23/12/2026 (RCQ): 2 fotos por página, uma embaixo da outra, na proporção original e com a legenda (espelho do PDF)
+      const legs=(window.REL_getFotosLeg?window.REL_getFotosLeg():[])||[], PXMM=96/25.4;
+      for(let i=0;i<fts.length;i++){ const u=b64u8(fts[i]); if(!u) continue;
+        const d=await new Promise(function(r){ const im=new Image(); im.onload=function(){ r({w:im.naturalWidth,h:im.naturalHeight}); }; im.onerror=function(){ r({w:4,h:3}); }; im.src=fts[i]; });
+        const t=DOCPDF.caber(d.w,d.h,107*PXMM,80*PXMM);
+        K.push(new Paragraph({alignment:AlignmentType.CENTER,pageBreakBefore:i>0&&i%2===0,keepNext:true,spacing:{before:60,after:40},children:[new ImageRun({data:u,transformation:{width:Math.round(t.w),height:Math.round(t.h)}})]}));
+        K.push(new Paragraph({alignment:AlignmentType.CENTER,spacing:{after:160},children:[R("Foto "+(i+1<10?"0":"")+(i+1)+(legs[i]?" – "+legs[i]:""),{size:17,italics:true,color:"464646"})]}));
       }
-      if(frows.length) K.push(new Table({width:{size:CW,type:WidthType.DXA},layout:FIX,columnWidths:colw([50,50]),borders:noBorders,rows:frows}));
     }
 
     // ================= CABEÇALHO / RODAPÉ =================
@@ -51541,24 +51600,10 @@ window.UFOTO_rodapeHTML=rodapeHTML;
           { var __mp = null; try{ __mp = window.CAMPO_mapaPara ? await window.CAMPO_mapaPara(fotosItens, { area:true }) : null; }catch(e){}   // mapa geral das fotos de campo deste relatório (20/10/2026)
             if(__mp){ const mw = cw, mh = mw*__mp.h/__mp.w; if(yc + mh + 6 > botY){ rod(); nova(); } try{ pdf.addImage(__mp.url, "JPEG", mL, yc, mw, mh); }catch(e){} yc += mh + 1.5; pdf.setFont(FONT,"italic"); pdf.setFontSize(8.5); pdf.setTextColor(70,70,70); pdf.text("Mapa de localização das fotografias", mL + cw/2, yc + 2.6, {align:"center"}); if(window.CAMPO_OBS_MAPA){ pdf.setFontSize(7.5); pdf.text(window.CAMPO_OBS_MAPA, mL + cw/2, yc + 6.2, {align:"center"}); yc += 3.6; } pdf.setFont(FONT,"normal"); pdf.setTextColor(0,0,0); yc += 7; } }
           // com o mapa, cada foto leva o número do alfinete ("Foto 01 – legenda")
-          const temLeg=fotosLeg.some(Boolean), fw=(cw-6)/2, fh=fw*0.72; let capH=(__mp||temLeg)?5:0, col=0, topAnt=null;
           const capR=function(i){ const l=fotosLeg[i]||""; return __mp ? ("Foto "+(i+1<10?"0":"")+(i+1)+(l?" – "+l:"")) : l; };
-          // 16/12/2026: legenda inteira (saía só a 1ª linha); a altura da fileira acompanha a maior legenda das duas fotos
-          const temCap=capH>0, CAP_LH=3.6, capLs=function(i){ if(i>=fotos.length || !capR(i)) return []; pdf.setFont(FONT,"italic"); pdf.setFontSize(8.5); const r=pdf.splitTextToSize(capR(i), fw); pdf.setFont(FONT,"normal"); return r; };
-          const capFila=function(i){ const n=Math.max(capLs(i).length, (fotosTop[i+1]||"")===(fotosTop[i]||"") ? capLs(i+1).length : 0, 1); return temCap ? 5+(n-1)*CAP_LH : 0; };
-          for(let i=0;i<fotos.length;i++){
-            const tp=fotosTop[i]||"";
-            if(tp!==topAnt){                                                           // título do tópico
-              if(col===1){ col=0; yc+=fh+5+capH; }
-              capH=capFila(i);
-              if(tp){ if(yc+8+fh+capH>botY){ rod(); nova(); } pdf.setFont(FONT,"bold"); pdf.setFontSize(11); pdf.setTextColor(27,58,92); pdf.text(tp, mL, yc+4); pdf.setDrawColor(190,200,212); pdf.setLineWidth(0.2); pdf.line(mL, yc+5.4, mL+cw, yc+5.4); pdf.setFont(FONT,"normal"); pdf.setTextColor(0,0,0); yc+=8; }
-              topAnt=tp;
-            }
-            if(col===0) capH=capFila(i);
-            if(col===0 && yc+fh+capH>botY){ rod(); nova(); } const x=mL+col*(fw+6); try{ pdf.addImage(fotos[i],"JPEG",x,yc,fw,fh); }catch(e){}
-            if(capH && capR(i)){ const cl=capLs(i); pdf.setFont(FONT,"italic"); pdf.setFontSize(8.5); pdf.setTextColor(70,70,70); cl.forEach(function(l,q){ pdf.text(l, x+fw/2, yc+fh+3.4+q*CAP_LH, {align:"center"}); }); pdf.setFont(FONT,"normal"); pdf.setTextColor(0,0,0); }
-            col++; if(col===2){ col=0; yc+=fh+5+capH; } }
-          if(col===1) yc+=fh+5+capH;
+          // 23/12/2026 (RCQ): 2 fotos por página, sem esticar — desenho único no motor (eram 2 por linha, forçadas a 0,72)
+          yc=DOCPDF.fotos(pdf, { fonte:FONT, x:mL, w:cw, y:yc, topY:topY, botY:botY, nova:function(){ rod(); nova(); },
+            itens:fotos.map(function(s,i){ return { src:s, cap:capR(i), topico:fotosTop[i]||"" }; }) });
         }
         imagens(id); continue;
       }
@@ -59051,7 +59096,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
   }
   window.D2_renderRessalvas=D2_renderRessalvas;
 
-  /* ---- 6.1 ANEXO 1 - Relatório Fotográfico (DESP-2): fotos + legenda, 4 por página no PDF ---- */
+  /* ---- 6.1 ANEXO 1 - Relatório Fotográfico (DESP-2): fotos + legenda, 2 por página no PDF ---- */
   var D2_fotos=[]; // {src, legenda}
   window.D2_fotoNome=[];
   window.D2_getFotos=function(){ return D2_fotos; };
@@ -59655,11 +59700,11 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
             + '</div></div>';
         return;
       }
-      // 6.1 ANEXO 1 - RELATÓRIO FOTOGRÁFICO — fotos + legenda (4 por página no PDF)
+      // 6.1 ANEXO 1 - RELATÓRIO FOTOGRÁFICO — fotos + legenda (2 por página no PDF)
       if(tp.id==="anexo_2_relat_rio_fotogr_fic"){
         html+='<div id="d2_row_fotos_marca"></div><div id="d2_row_fotos">'
             + rowOpen(tp)
-            + '<p class="hint-auto" style="margin:0 0 8px;">Adicione as fotos do imóvel — a numeração (Foto 01, 02, ...) é automática e o laudo imprime <b>4 fotos por página</b>. A legenda é opcional.</p>'
+            + '<p class="hint-auto" style="margin:0 0 8px;">Adicione as fotos do imóvel — a numeração (Foto 01, 02, ...) é automática e o laudo imprime <b>2 fotos por página</b>. A legenda é opcional.</p>'
             + '<div class="d2-fontes-wrap">'
               + '<p>Selecione as fontes cujas fotografias devem constar no Anexo 1. Você pode escolher uma ou as duas:</p>'
               + '<div class="d2-fontes">'
@@ -62219,6 +62264,12 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
   async function D2DOC_prepararImgs(){
     for(const x of (D2DOC.imgs||[])){ if(x.src && !/^data:image\/(jpe?g|png)/i.test(x.src)){ const u=await paraJpeg(x.src); if(u) x.src=u; } }
   }
+  // 23/12/2026: figuras e mapas inseridos sem a borda branca lateral, para o quadro encostar nas margens (PDF e Word). O cadastro guarda a imagem original.
+  async function figsLargas(){
+    const o={}; for(const k of Object.keys(figs)){ if(figs[k] && !figOculta(k)) o[k]=await DOCPDF.semBordaLateral(figs[k]); }
+    for(const x of (D2DOC.imgs||[])){ if(x.mapa && x.src) o["img:"+x.id]=await DOCPDF.semBordaLateral(x.src); }
+    return o;
+  }
   window.D2_gerarPDF=async function(opts){
     opts=opts||{}; await D2DOC_prepararImgs(); window.D2_puxar(false);
     if(!opts.modelo2){ try{ await window.D2_figsAutoFaltantes(); }catch(e){ console.warn('figuras automáticas:', e); } }   // 25/10/2026: plantas sem o modal (saíram da Técnica)
@@ -62266,6 +62317,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     }
     function rod(){ DOCPDF.rodape(pdf, { mL:mL, xR:M.xR, H:H }); }
     const topY=M.topY, botY=M.botY; let yc=0;
+    const FIGL=await figsLargas();   // mapas sem a borda branca lateral
     function nova(){ pdf.addPage(); cab(); yc=topY; }
     function ensure(h){ if(yc+h>botY){ rod(); nova(); } }
     // 1cm (10mm) de distância do conteúdo anterior, exceto se estamos no topo de uma
@@ -62455,25 +62507,23 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       });
       yc+=1.1; pdf.setTextColor(0,0,0);
     }
+    // tamanho do mapa: largura toda do texto; só reduz se a altura não couber numa página inteira
+    function figDim(src){
+      let ar=0.6; try{ const p=pdf.getImageProperties(src); if(p&&p.width&&p.height) ar=p.height/p.width; }catch(e){}
+      const h=Math.min(cw*ar, botY-topY-FIG_CAP); return { w:h/ar, h:h };
+    }
     function figura(fid){
       // 23/09/2026, pedido do usuário: mapa não inserido não entra no relatório
       // final — nem a moldura tracejada "INSERIR IMAGEM", nem a legenda/fonte.
       // Isso é rascunho de preenchimento, não algo pra entregar ao cliente.
       if(!figs[fid] || figOculta(fid)) return;
       const meta=figMeta(fid);
-      // mapa colado ao texto: altura máxima menor (sobra espaço para o texto seguinte) e,
-      // se não couber no resto da página, o mapa é reduzido até FIG_MINH em vez de pular
-      // de página deixando um buraco em branco (e o item seguinte isolado na próxima).
-      let iw=cw, ih=iw*0.6, ar=0.6;
-      try{ const p=pdf.getImageProperties(figs[fid]); if(p&&p.width&&p.height){ ar=p.height/p.width; ih=iw*ar; if(ih>FIG_MAXH){ih=FIG_MAXH; iw=ih/ar;} } }catch(e){}
+      // 23/12/2026 (Fernando): o quadro do mapa vai de margem a margem. Não encolhe mais para caber no resto da página: sem espaço, vai para a próxima.
+      const d=figDim(FIGL[fid]||figs[fid]); let iw=d.w, ih=d.h;
       if(yc>topY+5) yc-=3;   // encosta o mapa no parágrafo anterior (o respiro pós-parágrafo já basta)
-      const sobra=botY-yc-FIG_CAP;
-      if(ih>sobra){
-        if(sobra>=FIG_MINH && yc>topY+0.5){ ih=sobra; iw=ih/ar; if(iw>cw){ iw=cw; ih=iw*ar; } }
-        else { rod(); nova(); }
-      }
-      const fmt=/^data:image\/png/i.test(figs[fid])?"PNG":"JPEG";
-      try{ pdf.addImage(figs[fid],fmt,mL+(cw-iw)/2,yc,iw,ih); }catch(e){}
+      if(ih>botY-yc-FIG_CAP+0.01){ rod(); nova(); }
+      const src=FIGL[fid]||figs[fid], fmt=/^data:image\/png/i.test(src)?"PNG":"JPEG";
+      try{ pdf.addImage(src,fmt,mL+(cw-iw)/2,yc,iw,ih); }catch(e){}
       yc+=ih+3.5;
       pdf.setFont(FONT,"bolditalic"); pdf.setFontSize(9.5); pdf.setTextColor(0,0,0);
       pdf.splitTextToSize(meta[0],cw-8).forEach(function(l){ pdf.text(l,CX,yc,{align:"center"}); yc+=4.4; });
@@ -62483,18 +62533,20 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     // imagens avulsas do tópico (modo Conteúdo › "🖼 + Imagem"): mesmo desenho de figura(), legenda livre
     function imgsTopico(topico){
       (D2DOC.imgs||[]).filter(function(x){ return x.topico===topico && /^data:image\/(jpe?g|png)/i.test(x.src||""); }).forEach(function(x){
+        const xs=FIGL["img:"+x.id]||x.src;
         let iw=cw, ih=iw*0.6, ar=0.6;
-        try{ const p=pdf.getImageProperties(x.src); if(p&&p.width&&p.height){ ar=p.height/p.width; ih=iw*ar; if(ih>FIG_MAXH){ih=FIG_MAXH; iw=ih/ar;} } }catch(e){}
+        try{ const p=pdf.getImageProperties(xs); if(p&&p.width&&p.height){ ar=p.height/p.width; ih=iw*ar; if(ih>FIG_MAXH && !x.mapa){ih=FIG_MAXH; iw=ih/ar;} } }catch(e){}
+        if(x.mapa){ const d=figDim(xs); iw=d.w; ih=d.h; }   // mapa inserido: margem a margem, como os automáticos
         const leg=String(x.leg||"").trim(), fonte=String(x.fonte||"").trim();
         const capH=(leg?4.4*Math.max(1,pdf.splitTextToSize(leg,cw-8).length):0)+(fonte?6.5:2);
         if(yc>topY+5) yc-=3;
         const sobra=botY-yc-capH;
         if(ih>sobra){
-          if(sobra>=FIG_MINH && yc>topY+0.5){ ih=sobra; iw=ih/ar; if(iw>cw){ iw=cw; ih=iw*ar; } }
+          if(!x.mapa && sobra>=FIG_MINH && yc>topY+0.5){ ih=sobra; iw=ih/ar; if(iw>cw){ iw=cw; ih=iw*ar; } }
           else { rod(); nova(); }
         }
-        const fmt=/^data:image\/png/i.test(x.src)?"PNG":"JPEG";
-        try{ pdf.addImage(x.src,fmt,mL+(cw-iw)/2,yc,iw,ih); }catch(e){}
+        const fmt=/^data:image\/png/i.test(xs)?"PNG":"JPEG";
+        try{ pdf.addImage(xs,fmt,mL+(cw-iw)/2,yc,iw,ih); }catch(e){}
         yc+=ih+3.5;
         if(leg){ pdf.setFont(FONT,"bolditalic"); pdf.setFontSize(9.5); pdf.setTextColor(0,0,0); pdf.splitTextToSize(leg,cw-8).forEach(function(l){ pdf.text(l,CX,yc,{align:"center"}); yc+=4.4; }); }
         if(fonte){ pdf.setFont(FONT,"italic"); pdf.setFontSize(8.5); pdf.setTextColor(90,100,115); pdf.text("Fonte: "+fonte,CX,yc,{align:"center"}); yc+=6.5; pdf.setTextColor(0,0,0); }
@@ -62590,12 +62642,14 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     }
     _LISTA_TOPICOS.forEach(function(tp){
       if(QUEBRA_ANTES.has(tp.id) && DOCPDF.quebraCapitulo(yc, topY, botY)){ rod(); nova(); }   // 23/11/2026: restinho na página não gera folha quase vazia
-      // item com mapa: título + texto + mapa (no mínimo FIG_MINH) ficam juntos — se não
-      // couberem no resto da página, o item inteiro começa na próxima (mapa colado ao texto)
+      // item com mapa: título + texto + mapa ficam juntos; se não couberem no resto da página, o item inteiro começa na
+      // próxima — salvo se isso deixar mais de 40% da página em branco: aí o título e o texto ficam e só o mapa passa
       if(D2_figsDoTopico(tp).some(function(f){ return figs[f]; }) && yc>topY+0.5){
         let txt=textoImpresso(tp);
-        const need=18+alturaTexto(txt)+FIG_MINH+FIG_CAP;
-        if(need<=botY-topY && yc+need>botY){ rod(); nova(); }
+        const f1=D2_figsDoTopico(tp).filter(function(f){ return figs[f]; })[0], resto=botY-yc, soTexto=18+alturaTexto(txt);
+        const need=soTexto+figDim(FIGL[f1]||figs[f1]).h+FIG_CAP;
+        const cabeTexto=soTexto<=resto && resto>0.4*(botY-topY);
+        if(need>resto && !cabeTexto && soTexto<=botY-topY){ rod(); nova(); }
       }
       const label=(tp.num?(tp.num+" "):"")+tp.head;
       if(tp.semTitulo){ /* bloco de texto/mapa do modelo 02 que continua o tópico anterior */ }
@@ -62623,9 +62677,8 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
         var ats=(window.D2_getAtividades?window.D2_getAtividades():[]).filter(function(a){ return (a.nome||"").trim()||(a.area||"").trim(); });
         ats.forEach(function(a){ bulletRich("Área de "+(a.nome||"—")+" atingida: "+(a.area||"—")+" ha"); });
       }
-      // 6.1 ANEXO 1 - RELATÓRIO FOTOGRÁFICO — 6 fotos por página (2 col x 3 lin). A descrição vai
-      // INTEIRA logo abaixo da foto e a linha (fotos + descrições) nunca é partida entre páginas.
-      // Tamanho único para todas as páginas, calculado para caberem 3 linhas já na 1ª (abaixo do "6.1").
+      // 6.1 ANEXO 1 - RELATÓRIO FOTOGRÁFICO — 2 fotos por página (23/12/2026, RCQ; eram 6), na proporção
+      // original e com a descrição INTEIRA logo abaixo: DOCPDF.fotos (js/097).
       if(tp.id==="anexo_2_relat_rio_fotogr_fic"){
         var D2fts=__orgD2 ? __orgD2.itens : (window.D2_fotosRelatorio?window.D2_fotosRelatorio().fotos:[]).filter(function(f){ return f && (f.src || f.legenda); });
         if(!D2fts.length){ parRich("[Sem fotos inseridas.]"); }
@@ -62638,47 +62691,10 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
             if(window.CAMPO_OBS_MAPA){ pdf.setFontSize(7.5); pdf.text(window.CAMPO_OBS_MAPA, mL+cw/2, yc+6.2, {align:"center"}); yc+=3.6; }   // 17/11/2026: alfinete = posição do observador
             pdf.setFont(FONT,"normal"); pdf.setTextColor(0,0,0); yc+=7;
           }
-          var gap=8, CAP_FS=8.5, CAP_LH=3.6, CAP_MAX=4, fwMax=(cw-gap)/2;
-          pdf.setFont(FONT,"normal"); pdf.setFontSize(CAP_FS);
           var capTxt=function(fi){ return "Foto "+(fi+1<10?"0":"")+(fi+1)+(D2fts[fi].legenda?(" – "+String(D2fts[fi].legenda).trim()):""); };
-          // linhas da descrição na largura máxima (define a reserva de altura; nunca corta: > 4 linhas reduz o corpo)
-          var capLinhas=function(fi,w,fs){ pdf.setFontSize(fs); return pdf.splitTextToSize(capTxt(fi), w); };
-          var nCap=1; for(var ci=0; ci<D2fts.length; ci++) nCap=Math.max(nCap, Math.min(CAP_MAX, capLinhas(ci,fwMax,CAP_FS).length));
-          var capH=2.2+nCap*CAP_LH, rowGap=5;
-          var alturaLinha=function(fh){ return fh+capH+rowGap; };
-          // 3 linhas no espaço que sobra nesta página; se ficar pequeno demais, usa a página cheia
-          var disp=botY-yc, fh=Math.min(fwMax*0.72, disp/3-capH-rowGap);
-          if(fh<44) fh=Math.min(fwMax*0.72, (botY-topY)/3-capH-rowGap);
-          var fw=Math.min(fwMax, fh/0.72), rowH=alturaLinha(fh), x0=mL+(cw-(fw*2+gap))/2, linhasPag=0;
-          // 20/10/2026: grupos por tópico do Campo (título + linhas de 2 fotos); sem tópicos = um grupo só, como antes
-          var temTop=!!(__orgD2 && __orgD2.temTopicos), grpD2=[];
-          D2fts.forEach(function(ff, ii){ var tt=temTop?(ff.topico||"Demais fotografias"):""; var gg=grpD2[grpD2.length-1]; if(!gg||gg.t!==tt){ gg={t:tt, idx:[]}; grpD2.push(gg); } gg.idx.push(ii); });
-          for(var gi=0; gi<grpD2.length; gi++){
-          var gr=grpD2[gi];
-          if(gr.t){
-            if(linhasPag===3 || yc+8+rowH-rowGap>botY+0.01){ rod(); nova(); linhasPag=0; }   // título nunca fica sozinho no fim da página
-            pdf.setFont(FONT,"bold"); pdf.setFontSize(11); pdf.setTextColor(27,58,92); pdf.text(gr.t, mL, yc+4);
-            pdf.setDrawColor(190,200,212); pdf.setLineWidth(0.2); pdf.line(mL, yc+5.4, mL+cw, yc+5.4);
-            pdf.setFont(FONT,"normal"); pdf.setTextColor(0,0,0); yc+=8;
-          }
-          for(var gp=0; gp<gr.idx.length; gp+=2){
-            var fi=gr.idx[gp];
-            if(linhasPag===3 || yc+rowH-rowGap>botY+0.01){ rod(); nova(); linhasPag=0; }   // 6 por página, linha inteira
-            for(var k=0; k<2 && gp+k<gr.idx.length; k++){
-              var fiK=gr.idx[gp+k];
-              var f=D2fts[fiK], fx=x0+k*(fw+gap), fy=yc;
-              if(f.src){ try{ pdf.addImage(f.src, /^data:image\/png/i.test(f.src)?"PNG":"JPEG", fx, fy, fw, fh); }catch(e){} }
-              pdf.setDrawColor(150,150,150); pdf.setLineWidth(0.2); pdf.rect(fx,fy,fw,fh);
-              var fs=CAP_FS, lg=capLinhas(fiK,fw,fs);
-              while(lg.length>nCap && fs>6.5){ fs-=0.5; lg=capLinhas(fiK,fw,fs); }
-              if(lg.length>nCap){ lg=lg.slice(0,nCap); lg[nCap-1]=lg[nCap-1].replace(/.{0,2}$/,"…"); }
-              pdf.setFont(FONT,"normal"); pdf.setFontSize(fs); pdf.setTextColor(70,70,70);
-              lg.forEach(function(l,li){ pdf.text(l, fx+fw/2, fy+fh+2.2+CAP_LH*0.8+li*CAP_LH*(fs/CAP_FS), {align:"center"}); });
-              pdf.setTextColor(0,0,0);
-            }
-            yc+=rowH; linhasPag++;
-          }
-          }
+          var temTop=!!(__orgD2 && __orgD2.temTopicos);   // 20/10/2026: título do tópico do Campo quando muda o grupo
+          yc=DOCPDF.fotos(pdf, { fonte:FONT, x:mL, w:cw, y:yc, topY:topY, botY:botY, nova:function(){ rod(); nova(); },
+            itens:D2fts.map(function(f,i){ return { src:f.src, cap:capTxt(i), topico:temTop?(f.topico||"Demais fotografias"):"" }; }) });
         }
       }
       // assinatura do responsável após a CONCLUSÃO
@@ -62801,10 +62817,11 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       });
     }
     function marcador(t){ K.push(new Paragraph(Object.assign({children:runs(t), numbering:{reference:"d2-marcador", level:0}},PAR,{spacing:{after:60,line:288}}))); }
+    const FIGL=await figsLargas();   // mapas sem a borda branca lateral
     async function figura(fid){
       if(!figs[fid] || figOculta(fid)) return;
       const meta=figMeta(fid);
-      const im=await imgAjustada(figs[fid],160,160);   // mesmos limites do PDF
+      const im=await imgAjustada(FIGL[fid]||figs[fid],160,195);   // margem a margem, como no PDF
       if(!im) return;
       K.push(new Paragraph({alignment:AlignmentType.CENTER, keepNext:true, spacing:{before:60,after:60}, children:[im]}));
       K.push(new Paragraph({alignment:AlignmentType.CENTER, keepNext:true, spacing:{after:0}, children:[R(meta[0],{bold:true,italics:true,size:19})]}));
@@ -62813,7 +62830,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     // imagens avulsas do tópico (modo Conteúdo): mesmo formato das figuras, legenda livre
     async function imgsTopicoW(topico){
       for(const x of (D2DOC.imgs||[]).filter(function(z){ return z.topico===topico && /^data:image\/(jpe?g|png)/i.test(z.src||""); })){
-        const im=await imgAjustada(x.src,160,160); if(!im) continue;
+        const im=await imgAjustada(FIGL["img:"+x.id]||x.src,160,x.mapa?195:160); if(!im) continue;
         const leg=String(x.leg||"").trim(), fonte=String(x.fonte||"").trim();
         K.push(new Paragraph({alignment:AlignmentType.CENTER, keepNext:!!(leg||fonte), spacing:{before:60,after:60}, children:[im]}));
         if(leg) K.push(new Paragraph({alignment:AlignmentType.CENTER, keepNext:!!fonte, spacing:{after:0}, children:[R(leg,{bold:true,italics:true,size:19})]}));
@@ -62884,20 +62901,11 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
         const fts=(window.D2_fotosRelatorio?window.D2_fotosRelatorio().fotos:[]).filter(function(f){ return f && (f.src || f.legenda); });
         if(!fts.length){ par("[Sem fotos inseridas.]"); }
         else {
-          const linhas=[];
-          for(let i=0;i<fts.length;i+=2){
-            const cels=[];
-            for(let j=i;j<i+2;j++){
-              const f=fts[j]; const kids=[];
-              if(f){ const im=f.src?imgRun(f.src,76,55):null;
-                if(im) kids.push(new Paragraph({alignment:AlignmentType.CENTER, spacing:{after:40}, children:[im]}));
-                kids.push(new Paragraph({alignment:AlignmentType.CENTER, spacing:{after:160}, children:[R("Foto "+(j+1<10?"0":"")+(j+1)+(f.legenda?(" – "+f.legenda):""),{size:17,color:"464646"})]})); }
-              else kids.push(new Paragraph({children:[R("")]}));
-              cels.push(new TableCell({borders:noB, width:{size:50,type:WidthType.PERCENTAGE}, children:kids}));
-            }
-            linhas.push(new TableRow({cantSplit:true, children:cels}));
+          // 23/12/2026 (RCQ): 2 fotos por página, uma embaixo da outra, na proporção original (como no PDF)
+          for(let i=0;i<fts.length;i++){ const f=fts[i], im=f.src?await imgAjustada(f.src,107,80):null, quebra=i>0&&i%2===0;
+            if(im) K.push(new Paragraph({alignment:AlignmentType.CENTER, pageBreakBefore:quebra, keepNext:true, spacing:{before:60,after:40}, children:[im]}));
+            K.push(new Paragraph({alignment:AlignmentType.CENTER, pageBreakBefore:quebra&&!im, spacing:{after:160}, children:[R("Foto "+(i+1<10?"0":"")+(i+1)+(f.legenda?(" – "+f.legenda):""),{size:17,italics:true,color:"464646"})]}));
           }
-          K.push(new Table({width:{size:CW,type:WidthType.DXA}, layout:FIX, columnWidths:[Math.round(CW/2),CW-Math.round(CW/2)], borders:noB, rows:linhas}));
         }
       }
       if(tp.id==="conclus_o"){
@@ -83752,7 +83760,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.23-3';
+window.APP_VERSAO = '2026.12.23-4';
 window.APP_MINIMO = '2026.12.23-1';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.22-1';
