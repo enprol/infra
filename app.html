@@ -8402,13 +8402,6 @@ RGV - Relatório Genérico de Valores - FIOL - Lote-5F - 4ª Revisão (SEI/MT n�
 </div>
   </section>
 <section class="tab-panel rel-pad" id="panel-avaliacao-ftn">
-<!-- 15/12/2026: o que este cadastro avalia (js/224). Comanda a capa, o corpo do memorial e os anexos do material técnico. -->
-<div id="av_abr_box" data-sem-doc>
-  <h2 id="av_abr_tit">Avaliação abrangida</h2>
-  <select id="av_abrangencia" aria-labelledby="av_abr_tit"><option value="" selected></option><option value="tnb">Terra nua e benfeitorias</option><option value="tn">Só terra nua</option><option value="bf">Só benfeitorias</option><option value="nada">Nada será avaliado</option></select>
-  <div id="av_abr_ops" role="radiogroup" aria-labelledby="av_abr_tit"></div>
-  <p id="av_abr_aviso" hidden></p>
-</div>
 <div class="vwrap">
   <div class="doc-head">
     <h1>Avaliação da terra nua (FTN)</h1>
@@ -8871,6 +8864,7 @@ A Nota Agronômica (N.A.) varia de 0,00 a 1,00, sendo que valores mais próximos
     <div class="import-amostra">
       <button type="button" class="vbtn vbtn-primary" onclick="document.getElementById('av_amostra_file').click()">↧ Importar dados da amostra</button>
       <button type="button" class="vbtn vbtn-ghost" id="av_amostra_prev" onclick="AV_previaAmostra()" disabled title="Mostra o arquivo importado e os valores lidos dele">👁 Pré-visualizar</button>
+      <button type="button" class="vbtn vbtn-ghost" id="av_amostra_rem" onclick="AV_removerAmostra()" hidden title="Tira a amostra deste cadastro: sem ela, a terra nua não entra no memorial nem no material técnico">✕ Remover amostra</button>
       <input type="file" id="av_amostra_file" accept=".rtf,.docx,.txt,.csv" style="display:none" onchange="AV_importarAmostra(this)">
       <span class="import-hint" id="av_amostra_status">Selecione o arquivo do relatório da amostra (.rtf, .docx, .txt) — Nível de Confiança 80%.</span>
     </div>
@@ -20774,12 +20768,12 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
 
   /* 23/10/2026: nome do memorial conforme o que o cadastro tem: os dois = "… de Terra Nua e Benfeitorias"; só um = só a parte pertinente.
      Capa, cabeçalho das páginas e lista do "Baixar material técnico" usam o mesmo. */
-  // 15/12/2026: o que o cadastro avalia (js/224, campo av_abrangencia); sem escolha = as duas partes, como antes
+  // 23/12/2026: o que o cadastro avalia sai dos dados (js/224): amostra do SisDEA = terra nua; linhas dos itens 12/13 = benfeitorias
   function abrang(){ return typeof window.AVFTN_abrangencia === "function" ? window.AVFTN_abrangencia() : { v:"", tn:true, b:true }; }
   function memorialTitulo(){
     let c = { tn:false, br:false, bnr:false }; try{ c = anxCasos(); }catch(e){}
     const ab = abrang(); if(ab.v === "nada") return "Memorial de Cálculo";
-    if(ab.v) c = { tn:ab.tn, br:ab.b, bnr:ab.b };                                     // 15/12/2026: a escolha da aba manda no nome
+    if(ab.v) c = { tn:ab.tn, br:ab.b, bnr:ab.b };                                     // 23/12/2026: a mesma identificação manda no nome
     const b = c.br || c.bnr;
     return "Memorial de Cálculo" + (c.tn && b ? " de Terra Nua e Benfeitorias" : c.tn ? " de Terra Nua" : b ? " de Benfeitorias" : "");
   }
@@ -22687,7 +22681,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
   // opts: { sel:{rot,pla,orc,met,est,amo} (o que entra/numera), memorial:false (sem o memorial), so:"rot"|... (só aquele anexo; "nenhum" = só o memorial) }
   window.AVFTN_buildBytes = async function(opts){
     opts = opts || {};
-    if(opts.memorial !== false && abrang().v === "nada") throw new Error("este cadastro está marcado como \"Nada será avaliado\" (DESP 3 › Avaliação FTN), então não há Memorial de Cálculo.");
+    if(opts.memorial !== false && abrang().v === "nada") throw new Error("este cadastro ainda não tem o que avaliar: importe a amostra do SisDEA (DESP 3 › Terra Nua) ou lance as benfeitorias (DESP 1 › Técnica). Sem isso não há Memorial de Cálculo.");
     return window.AV_comModo("ftn", async function(){
       ANX_SEL = opts.sel || null; ANX_AVULSO = !!opts.avulso;
       try{
@@ -23309,11 +23303,29 @@ function AV_gerarDescSituacao(){
     // guardar para o PDF
     window.__AV_AMOSTRA__ = d;
     const bp = el("av_amostra_prev"); if(bp) bp.disabled = !d;
+    const br = el("av_amostra_rem"); if(br) br.hidden = !d;
     const sa = el("av_amostra_status");
     if(sa && d && d.arquivo && d.arquivo.nome && !/Lendo|importado/.test(sa.textContent)){ sa.textContent = "Amostra: \""+d.arquivo.nome+"\" (importada em "+d.arquivo.data+")."; sa.style.color = "#159a3c"; }
     if(typeof window.REL_atualizarTela==="function") window.REL_atualizarTela();
     // RGV-2: a tabela volta aos valores calculados pelo sistema (a amostra importada fica só como conferência)
     if(typeof window.AVRGV_ativo === "function" && window.AVRGV_ativo() && typeof window.AVRGV_depois === "function") window.AVRGV_depois();
+  };
+
+  /* 23/12/2026: a amostra é o que diz que a terra nua é avaliada (js/224); importada por engano, tem que dar para tirar.
+     Só muda o cadastro quando ele for salvo. */
+  window.AV_removerAmostra = function(){
+    const a = window.__AV_AMOSTRA__; if(!a) return;
+    if(!confirm("Remover a amostra" + (a.arquivo && a.arquivo.nome ? ' "' + a.arquivo.nome + '"' : "") + " deste cadastro?\n\nSem amostra, a terra nua deixa de entrar no Memorial de Cálculo e no material técnico. O cadastro só muda quando você salvar.")) return;
+    window.__AV_AMOSTRA__ = null;
+    ["ia_ic_min","ia_ic_med","ia_ic_max","ia_amplitude","ia_ca_min","ia_ca_med","ia_ca_max","ia_vtn_min","ia_vtn_med","ia_vtn_max"].forEach(id => txt(id, "—"));
+    const f = el("av_amostra_file"); if(f) f.value = "";
+    const bp = el("av_amostra_prev"); if(bp) bp.disabled = true;
+    const br = el("av_amostra_rem"); if(br) br.hidden = true;
+    const sa = el("av_amostra_status"); if(sa){ sa.textContent = "Amostra removida. Salve o cadastro para gravar."; sa.style.color = ""; }
+    if(typeof window.AV_recalcular === "function") window.AV_recalcular();               // RGV-2: volta aos valores calculados pelo sistema
+    window.AV_atualizarDesapropriacao();
+    if(typeof window.REL_atualizarTela === "function") window.REL_atualizarTela();
+    if(window.CAD_marcarSujo) window.CAD_marcarSujo(true);
   };
 
   /* 25/11/2026 (Fernando): pré-visualização da amostra importada — o arquivo (texto lido dele) e os valores que entraram */
@@ -46954,7 +46966,7 @@ function AV_gerarDescSituacao(){
   window.WORD_ficha = function(){ gerarWord("panel-vistoria", "Ficha_de_Vistoria.docx"); };
   window.WORD_gerarPainel = gerarWord;
   window.WORD_avaliacao = async function(){ await window.AV_comModo("obs", async function(){ await gerarWord("panel-avaliacao", "Laudo_de_Avaliacao.docx"); }); };
-  window.WORD_avaliacaoFtn = async function(){ if(window.AVFTN_abrangencia && !window.AVFTN_abrangencia().tn){ alert("Este cadastro não avalia terra nua (Avaliação abrangida). O Word desta aba traz só a avaliação da terra nua."); return; } await window.AV_comModo("ftn", async function(){ await gerarWord("panel-avaliacao-ftn", "Avaliacao_da_Terra_Nua.docx"); }); };
+  window.WORD_avaliacaoFtn = async function(){ if(window.AVFTN_abrangencia && !window.AVFTN_abrangencia().tn){ alert("Este cadastro não tem amostra do SisDEA importada (DESP 3 › Terra Nua), então não avalia terra nua. O Word desta aba traz só a avaliação da terra nua."); return; } await window.AV_comModo("ftn", async function(){ await gerarWord("panel-avaliacao-ftn", "Avaliacao_da_Terra_Nua.docx"); }); };
 })();
 </script>
 <script>
@@ -74468,7 +74480,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     var previaOrig = window.__PDF_PREVIA; window.__PDF_PREVIA = true;
     try{
       await pdfjs();
-      /* 15/12/2026: DRL recebida é arquivo fechado (a assinada costuma ser digitalização, sem texto); "Nada será avaliado" não tem memorial de cálculo */
+      /* 15/12/2026: DRL recebida é arquivo fechado (a assinada costuma ser digitalização, sem texto); cadastro sem amostra e sem benfeitorias (js/224) não tem memorial de cálculo */
       var lista = GERADORES.filter(function(x){ return !(x[0] === "drl" && window.DRL_recebida && window.DRL_recebida()) && !(x[0] === "calc" && window.AVFTN_abrangencia && window.AVFTN_abrangencia().v === "nada"); });
       for(var i = 0; i < lista.length; i++){
         var g = lista[i], antes = alertas.length;
@@ -75240,7 +75252,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ content:attr(data-ctx-n)
   });
   // gancho que os módulos já chamam (mesa, benfeitorias, DESP 2, fotos...): só conta logo depois de um gesto do usuário
   // dentro do formulário, para o que o sistema recalcula sozinho ao abrir uma aba não aparecer como alteração.
-  if(!window.CAD_marcarSujo) window.CAD_marcarSujo = function(){ if(Date.now() - gesto < 5000) marcarSujo(); };
+  if(!window.CAD_marcarSujo) window.CAD_marcarSujo = function(certo){ if(certo === true || Date.now() - gesto < 5000) marcarSujo(); };   // certo = o usuário acabou de confirmar numa pergunta (que pode passar de 5 s)
   // 03/12/2026 (versões entregues, js/173): registrar uma entrega só com o cadastro salvo e sem alteração pendente
   window.CAD_temAlteracao = function(){ estadoSalvo(); return !!sujo; };
   document.addEventListener("click", function(ev){
@@ -82396,15 +82408,13 @@ html.apr-ativa #appver-selo{ display:none !important; }
   var MEM = { k:"memorial", get t(){ return window.AVFTN_tituloMemorial ? window.AVFTN_tituloMemorial() : "Memorial de Cálculo"; } };   // 23/10/2026: Terra Nua e/ou Benfeitorias conforme o cadastro
   var MOTIVO = { fot:"nenhuma foto ligada às benfeitorias avaliadas (Técnica › Benfeitorias › 📷 Fotos)", drl:"ainda não recebida: confirme ou anexe a assinada em DESP 1 › DRL", pla:"sem KML da área em Técnica › Áreas de Locação", orc:"sem benfeitorias com tabela do RGV", met:"sem valores de terra nua ou benfeitorias", est:"sem amostra de terra nua (SisDEA)", amo:"sem amostra de terra nua (SisDEA)" };
   var ROMANO = ["I","II","III","IV","V","VI","VII","VIII","IX","X"];
-  /* 15/12/2026: "Avaliação abrangida" (DESP 3 › Avaliação FTN, js/224) desliga o que não se aplica */
+  /* 23/12/2026: o que o cadastro avalia é identificado pelos dados (js/224) e desliga o que não se aplica */
   function abr(){ return typeof window.AVFTN_abrangencia === "function" ? window.AVFTN_abrangencia() : { v:"", rot:"", tn:true, b:true }; }
   function motivo(k){
     var a = abr();
-    if(a.v === "nada" && /^(met|est|amo|orc|memorial)$/.test(k)) return "nada será avaliado neste cadastro";
-    if(!a.tn && /^(est|amo)$/.test(k)) return "a avaliação é só de benfeitorias";
-    if(a.v === "nada" && k === "fot") return "nada será avaliado neste cadastro";
+    if(a.v === "nada" && /^(met|memorial|fot)$/.test(k)) return "sem amostra de terra nua (SisDEA) e sem benfeitorias na Técnica";
     if(k === "fot" && window.AVFTN_fotSoTerraNua && window.AVFTN_fotSoTerraNua()) return "sem benfeitorias: nenhuma foto no tópico Área abrangida pelo projeto (aba Campo)";   // 18/12/2026
-    if(!a.b && /^(orc|fot)$/.test(k)) return "a avaliação é só da terra nua";
+    if(!a.b && k === "orc") return "sem benfeitorias na Técnica";
     return MOTIVO[k] || "sem dados";
   }
   function semMemorial(it){ return it === MEM && disp.memorial === false; }
@@ -82432,7 +82442,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
     P1.forEach(function(it){ h += linha(it, naoContratado(it) ? { off:txtNaoContratado(it) } : (typeof window[it.fn] !== "function" ? { off:"gerador indisponível" } : (semDocs(it) ? { off:"nenhum documento anexado ao check list" } : null))); });
     h += '</section><section class="mtec-parte" data-num="II"><header><span class="rot">Parte II</span><h3>DESP 2 e DESP 3</h3><button type="button" class="todos" data-todos="2">Marcar todos</button></header>';
     var ab = abr();
-    h += '<p class="mtec-abr' + (ab.v ? "" : " falta") + '">Avaliação abrangida: <b>' + esc(ab.rot || "não escolhida") + '</b> (DESP 3 › Avaliação FTN)</p>';
+    h += '<p class="mtec-abr' + (ab.v === "nada" ? " falta" : "") + '">O que é avaliado: <b>' + esc(ab.rot) + '</b>' + (ab.det ? ' (' + esc(ab.det) + ')' : '') + '</p>';
     h += linha(D2M2, naoContratado(D2M2) ? { off:txtNaoContratado(D2M2) } : (typeof window[D2M2.fn] === "function" ? null : { off:"gerador indisponível" }));
     h += linha(MEM, naoContratado(MEM) ? { off:txtNaoContratado(MEM) } : semMemorial(MEM) ? { off:"não se aplica — " + motivo("memorial") } : null);
     ANX.forEach(function(a){ h += linha(a, { anx:true, sub:true, off: naoContratado(a) ? txtNaoContratado(a) : (disp[a.k] ? "" : ((a.k === "drl" ? "" : "não se aplica — ") + motivo(a.k))) }); });
@@ -83738,7 +83748,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.23-1';
+window.APP_VERSAO = '2026.12.23-2';
 window.APP_MINIMO = '2026.12.23-1';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.22-1';
@@ -86605,96 +86615,31 @@ body.mf-aberta{overflow:hidden}
   window.AREAS_006_quadro = function(){ var q = quadro006(window.AREAS_006()); if(q) q.fmt = br4; return q; };
   window.RS006_areas = { paragrafos:paragrafos006, analise:analise006, analiseAntiga:analiseAntiga, analiseSemParcela:analiseSemParcela, semVazias:semVazias };
 })();
-</script><style>/* DESP 3 › Avaliação FTN — seletor "Avaliação abrangida" (15/12/2026), antes das abas; js/224 */
-#av_abr_box{max-width:1080px; margin:0 auto 14px; padding:14px 18px 16px; background:#fff; border:1px solid #dce1e8; border-radius:12px;}
-#av_abr_box.falta{border-color:#e0a526; background:#fffbf0;}
-#av_abr_box h2{margin:0 0 10px; padding:0; border:0; background:none; font-size:15px; font-weight:700; color:#0f2236;}
-#av_abr_box select{display:none;}
-#av_abr_ops{display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px;}
-#av_abr_ops button{display:flex; flex-direction:column; gap:4px; padding:11px 13px; text-align:left; font:inherit; color:#26384a; background:#fff;
-  border:1px solid #cdd8e4; border-radius:10px; cursor:pointer;}
-#av_abr_ops button:hover:not(:disabled){border-color:#1F6FC0;}
-#av_abr_ops button:focus-visible{outline:2px solid #1F6FC0; outline-offset:2px;}
-#av_abr_ops button:disabled{cursor:not-allowed; opacity:.65;}
-#av_abr_ops b{font-size:13.5px;}
-#av_abr_ops small{font-size:12px; line-height:1.35; color:#5d6b7a;}
-#av_abr_ops button[aria-checked="true"]{background:#eaf3fc; border-color:#1F6FC0; box-shadow:inset 0 0 0 1px #1F6FC0;}
-#av_abr_ops button[aria-checked="true"] b{color:#0e3a66;}
-#av_abr_aviso{margin:10px 0 0; font-size:12.5px; color:#7a4a00;}
-#av_abr_aviso[hidden]{display:none;}
-@media (max-width:900px){ #av_abr_ops{grid-template-columns:repeat(2, minmax(0, 1fr));} }
-@media (max-width:520px){ #av_abr_ops{grid-template-columns:1fr;} }
-/* aba da parte que não é avaliada: apagada, mas continua abrindo */
-#panel-avaliacao-ftn:is([data-abr="bf"],[data-abr="nada"]) .ftn-aba[data-g="g2"]:not(.ativa),
-#panel-avaliacao-ftn:is([data-abr="tn"],[data-abr="nada"]) .ftn-aba:is([data-g="g3"],[data-g="g4"]):not(.ativa){opacity:.5;}
-/* modal Baixar material técnico */
+</script><style>/* modal Baixar material técnico: o que o cadastro avalia, identificado pelos dados (js/224) */
 .mtec-abr{margin:0 0 6px; font-size:12.5px; color:#3d5062;}
 .mtec-abr.falta{color:#7a4a00;}
-</style><script>/* DESP 3 › Avaliação FTN — "Avaliação abrangida" (15/12/2026, Fernando): o que este cadastro avalia, escolhido antes de tudo.
-     tnb = terra nua e benfeitorias · tn = só terra nua · bf = só benfeitorias · nada = nada é avaliado · "" = ainda não escolhida.
-   Grava no <select id="av_abrangencia"> (campo do cadastro como os outros). Quem lê: js/098 (título da capa, corpo do memorial e
-   anexos) e js/173 (Baixar material técnico). Sem escolha, tudo sai como saía antes. Não apaga nem recalcula valor nenhum. */
+</style><script>/* DESP 3 › Avaliação FTN — o que este cadastro avalia, identificado pelos dados (23/12/2026, Fernando; de 15 a 23/12/2026 era
+   escolhido em botões, que davam marcação errada).
+     benfeitorias = há linha preenchida nos itens 12/13 (Técnica; as mesmas tabelas da DESP 3)
+     terra nua    = há amostra do SisDEA importada (DESP 3 › Terra Nua); o valor calculado pelo sistema, sozinho, não conta
+   tnb = as duas · tn = só terra nua · bf = só benfeitorias · nada = nenhuma.
+   Quem lê: js/098 (título da capa, corpo do memorial e anexos), js/173 (Baixar material técnico), js/116 (Word) e js/191 (auditoria).
+   O campo antigo av_abrangencia, gravado nos cadastros, não é mais lido (o valor velho continua guardado no arquivo). */
 (function(){
   "use strict";
-  var OPC = [
-    { v:"tnb",  t:"Terra nua e benfeitorias", d:"Memorial completo, com os anexos das duas partes" },
-    { v:"tn",   t:"Só terra nua",             d:"Sem orçamentos de benfeitorias" },
-    { v:"bf",   t:"Só benfeitorias",          d:"Metodologia no Anexo I; sem nota agronômica, mapa, estatística e amostra" },
-    { v:"nada", t:"Nada será avaliado",       d:"Sem Memorial de Cálculo no material técnico" }
-  ];
-  function G(id){ return document.getElementById(id); }
+  var ROT = { tnb:"Terra nua e benfeitorias", tn:"Só terra nua", bf:"Só benfeitorias", nada:"Nada a avaliar" };
   function num(s){ var n = parseFloat(String(s == null ? "" : s).replace(/[^\d,.\-]/g, "").replace(/\./g, "").replace(",", ".")); return isFinite(n) ? n : 0; }
-  function opcao(v){ return OPC.filter(function(o){ return o.v === v; })[0] || null; }
+  function temAmostra(a){ return !!a && (num(a.vt_med) > 0 || num(a.vu_med) > 0); }
+  function cheia(l){ return !!l && [l.disc, l.vu, l.qtd, l.tabela].some(function(v){ return String(v == null ? "" : v).trim() !== ""; }); }
+  function contar(linhas){ var n = 0; Object.keys(linhas || {}).forEach(function(g){ n += (linhas[g] || []).filter(cheia).length; }); return n; }
 
-  /* { v, rot, tn, b }: tn/b = a parte entra no memorial. Sem escolha, as duas entram (comportamento de antes). */
-  function ler(v){
-    if(v == null){ var e = G("av_abrangencia"); v = e ? e.value : ""; }
-    var o = opcao(v);
-    return { v:o ? v : "", rot:o ? o.t : "", tn:!o || v === "tnb" || v === "tn", b:!o || v === "tnb" || v === "bf" };
+  /* { v, rot, tn, b, nb, det }: tn/b = a parte entra no memorial; nb = quantas benfeitorias; det = de onde saiu, para mostrar */
+  function identificar(amostra, linhas){
+    var tn = temAmostra(amostra), nb = contar(linhas), b = nb > 0, v = tn && b ? "tnb" : tn ? "tn" : b ? "bf" : "nada";
+    return { v:v, rot:ROT[v], tn:tn, b:b, nb:nb,
+      det:(tn ? "amostra do SisDEA importada" : "sem amostra do SisDEA") + " · " + (nb ? nb + (nb === 1 ? " benfeitoria" : " benfeitorias") + " na Técnica" : "sem benfeitorias na Técnica") };
   }
-  window.AVFTN_abrangencia = ler;
-
-  /* valor calculado numa parte que a escolha deixou de fora: avisa, porque os totais do Painel continuam somando */
-  function sobra(a){
-    if(!a.v) return "";
-    var am = window.__AV_AMOSTRA__ || {}, bt = window.__AV_BENF__ || {}, l = [];
-    if(!a.tn && num(am.vt_med) > 0) l.push("valor de terra nua");
-    if(!a.b && num(bt.tot12) + num(bt.tot13) > 0) l.push("valor de benfeitorias");
-    return l.length ? "Este cadastro tem " + l.join(" e ") + " calculado, que fica fora do memorial mas continua no total do Painel Geral. Confira a escolha." : "";
-  }
-
-  var ultimo = null;
-  function desenhar(){
-    var box = G("av_abr_box"), sel = G("av_abrangencia"), P = G("panel-avaliacao-ftn"); if(!box || !sel || !P) return;
-    var a = ler(), s = sobra(a), k = a.v + "|" + s + "|" + sel.disabled; if(k === ultimo) return; ultimo = k;
-    P.setAttribute("data-abr", a.v);
-    box.classList.toggle("falta", !a.v);
-    Array.prototype.forEach.call(box.querySelectorAll("[data-abr-op]"), function(b, i){
-      var on = b.getAttribute("data-abr-op") === a.v;
-      b.setAttribute("aria-checked", String(on)); b.tabIndex = on || (!a.v && i === 0) ? 0 : -1; b.disabled = sel.disabled;
-    });
-    var av = G("av_abr_aviso"); av.hidden = !!a.v && !s; av.textContent = s || (a.v ? "" : "Escolha o que será avaliado neste cadastro. Enquanto não escolher, o memorial sai completo, como antes.");
-  }
-  function escolher(v){
-    var sel = G("av_abrangencia"); if(!sel || sel.disabled || sel.value === v) return;
-    sel.value = v;
-    sel.dispatchEvent(new Event("input", { bubbles:true })); sel.dispatchEvent(new Event("change", { bubbles:true }));
-    desenhar();
-  }
-  function iniciar(){
-    var h = G("av_abr_ops"); if(!h) return;
-    h.innerHTML = OPC.map(function(o){ return '<button type="button" role="radio" aria-checked="false" data-abr-op="' + o.v + '"><b>' + o.t + '</b><small>' + o.d + '</small></button>'; }).join("");
-    h.addEventListener("click", function(ev){ var b = ev.target.closest("[data-abr-op]"); if(b) escolher(b.getAttribute("data-abr-op")); });
-    h.addEventListener("keydown", function(ev){
-      var d = /^Arrow(Right|Down)$/.test(ev.key) ? 1 : /^Arrow(Left|Up)$/.test(ev.key) ? -1 : 0, b = ev.target.closest("[data-abr-op]"); if(!d || !b) return;
-      var l = Array.prototype.slice.call(h.querySelectorAll("[data-abr-op]")), n = l[(l.indexOf(b) + d + l.length) % l.length];
-      ev.preventDefault(); escolher(n.getAttribute("data-abr-op")); n.focus();
-    });
-    G("av_abrangencia").addEventListener("change", desenhar);
-    desenhar();
-    setInterval(function(){ var P = G("panel-avaliacao-ftn"); if(P && P.classList.contains("ativa")) desenhar(); }, 1000);   // abrir outro cadastro repõe o select
-  }
-  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else iniciar();
+  window.AVFTN_abrangencia = function(){ return identificar(window.__AV_AMOSTRA__, window.BNF_getLinhas ? window.BNF_getLinhas() : null); };
 })();
 </script><style>/* DESP 1 › DRL — recebimento (15/12/2026); js/225 */
 #panel-desp1-drl #drl_campos{display:flex; flex-direction:column; gap:14px;}
