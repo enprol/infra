@@ -23613,12 +23613,12 @@ function AV_gerarDescSituacao(){
         const s2 = Object.assign({}, s);
         if(s2.compart && !SG_RE_SUFIXO.test(s2.nome || "")) s2.nome = sgAbreviar(s2.nome, SG_LIMITES.nome - SG_SUFIXO_DIVISA.length) + SG_SUFIXO_DIVISA;   // cabe nos 50 com o sufixo
         idx[chave] = out.length;
-        out.push({ s:s2, linha:{ qtd: isFinite(q) ? q : 0, vu:l.vu, total:t }, partes:[l.qtd] });
+        out.push({ s:s2, linha:{ qtd: isFinite(q) ? q : 0, vu:l.vu, total:t }, partes:[l.qtd], orig:it.orig });
       } else {
         const g = out[idx[chave]];
         g.linha.qtd += isFinite(q) ? q : 0;
         g.linha.total = isFinite(g.linha.total) && isFinite(t) ? g.linha.total + t : NaN;
-        g.partes.push(l.qtd);
+        g.partes.push(l.qtd); g.orig = (g.orig || []).concat(it.orig || []);
         if(String(g.s.nome || "").length > 50 && String(s.nome || "").length <= 50 && s.nome) g.s.nome = s.compart && !SG_RE_SUFIXO.test(s.nome) ? sgAbreviar(s.nome, SG_LIMITES.nome - SG_SUFIXO_DIVISA.length) + SG_SUFIXO_DIVISA : s.nome;
       }
     });
@@ -23722,6 +23722,8 @@ function AV_gerarDescSituacao(){
         depreciacao: m === "Outro" ? sgFmt(sgNum(s.depreciacao)) : "", resultante: r.dep && r.dep.resultante != null ? sgFmt(r.dep.resultante) : "",
         reedicao: sgFmt(r.reedicao), justificativa: sem ? (s.justificativa || "") : "" };
     };
+    // orig = linhas da Técnica que formam o custo (para o PDF anexado, js/236); não enumerável: não sai em JSON nem nos quadros
+    const de = function(o, it){ if(it.orig) Object.defineProperty(o, "orig", { value:it.orig }); return o; };
     sgAgrupar(itens).forEach(function(it){
       const partes = it.partes && it.partes.length > 1 ? it.partes.join(" + ") : "";
       const s = it.s, l = it.linha || {}, r = sgResumo(s, l, l.total);
@@ -23731,17 +23733,17 @@ function AV_gerarDescSituacao(){
         const area = sgAreaTotal(s), coef = sgNum(s.coeficiente);
         q.principais.push({ nome:s.nome, excluir:!!s.excluir, situacao:s.situacao, fonteArea: s.fonteArea === "Outro" ? "Outro - " + (s.outraFonteArea || "") : s.fonteArea,
           areaPrivativa:sgFmt(sgNum(s.areaPrivativa)), areaComum:sgFmt(sgNum(s.areaComum)), areaTotal:sgFmt(area) });
-        q.custoPrincipal.push({ nome:s.nome, padrao:s.padrao || "", areaTotal:sgFmt(area), coeficiente:sgFmt(coef),
+        q.custoPrincipal.push(de({ nome:s.nome, padrao:s.padrao || "", areaTotal:sgFmt(area), coeficiente:sgFmt(coef),
           areaEquiv: sgFmt(area * (isFinite(coef) ? coef : 1)), projeto: s.projeto === "Outro: Especificar" ? "Outro - " + (s.outroProjeto || "") : s.projeto,
-          fonte:sgFonteTxt(s), custoUnit:sgFmt(sgNum(l.vu)), bdi:sgFmt(sgNum(s.bdi) || 0), custo:sgFmt(r.custo) });
+          fonte:sgFonteTxt(s), custoUnit:sgFmt(sgNum(l.vu)), bdi:sgFmt(sgNum(s.bdi) || 0), custo:sgFmt(r.custo) }, it));
         q.vb1.push(reed(s, r)); q.tot.vb1 += soma;
       } else if(s.tipo === "acessoria"){
-        q.acessorias.push({ nome:s.nome, excluir:!!s.excluir, situacao:s.situacao, qtd:sgFmt(sgNum(l.qtd)), unidade:s.unidade, vu:sgFmt(sgVuSgpd(s, l)), partes:partes, compart:!!s.compart,
-          fonte:sgFonteTxt(s), codigo:s.codigo, bdi:sgFmt(sgNum(s.bdi) || 0), custo:sgFmt(r.custo) });
+        q.acessorias.push(de({ nome:s.nome, excluir:!!s.excluir, situacao:s.situacao, qtd:sgFmt(sgNum(l.qtd)), unidade:s.unidade, vu:sgFmt(sgVuSgpd(s, l)), partes:partes, compart:!!s.compart,
+          fonte:sgFonteTxt(s), codigo:s.codigo, bdi:sgFmt(sgNum(s.bdi) || 0), custo:sgFmt(r.custo) }, it));
         q.vb2.push(reed(s, r)); q.tot.vb2 += soma;
       } else {
-        const lin = { nome:s.nome, excluir:!!s.excluir, situacao:s.situacao, qtd:sgFmt(sgNum(l.qtd)), unidade:s.unidade, vu:sgFmt(sgNum(s.vuSgpd)), partes:partes, conv:s.conv || "",
-          fonte:sgFonteTxt(s), codigo:s.codigo, valor:sgFmt(r.valorSgpd) };
+        const lin = de({ nome:s.nome, excluir:!!s.excluir, situacao:s.situacao, qtd:sgFmt(sgNum(l.qtd)), unidade:s.unidade, vu:sgFmt(sgNum(s.vuSgpd)), partes:partes, conv:s.conv || "",
+          fonte:sgFonteTxt(s), codigo:s.codigo, valor:sgFmt(r.valorSgpd) }, it);
         if(s.secao === "VB3"){ q.vb3.push(lin); q.tot.vb3 += soma; } else { q.vb4.push(lin); q.tot.vb4 += soma; }
       }
     });
@@ -23868,7 +23870,7 @@ function AV_gerarDescSituacao(){
   function itensSgpd(grupos){
     const out = [];
     grupos.forEach(function(g){
-      document.querySelectorAll('.bnf-tab[data-grupo="'+g+'"] tbody tr.bnf-lin').forEach(function(tr){ out.push({ s:sgFinal(tr, g), linha:linhaApp(tr) }); });
+      document.querySelectorAll('.bnf-tab[data-grupo="'+g+'"] tbody tr.bnf-lin').forEach(function(tr){ out.push({ s:sgFinal(tr, g), linha:linhaApp(tr), orig:[{ tr:tr, orcs:tr._orcs || [], rgv:!!(tr.dataset.tabela || tr.dataset.img) }] }); });
     });
     return out;
   }
@@ -23901,32 +23903,97 @@ function AV_gerarDescSituacao(){
     if(!n) return "";
     const ok = memDisponivel();
     return '<div class="sgq-mem"><div><b>Tabela de Custos/Memória de Cálculo</b> (anexo .pdf de cada custo no SGPD): ' +
-      (ok ? '<code>' + esc(memNome()) + '</code> — tabelas do RGV das benfeitorias lançadas. O mesmo arquivo serve todas as linhas. Elas vão só aqui: o material técnico sai sem Orçamentos.'
+      (ok ? '<code>' + esc(memNome()) + '</code> — tabelas do RGV das benfeitorias lançadas. O mesmo arquivo serve todas as linhas, menos as que têm orçamento próprio no cartão (o PDF delas está na coluna). Elas vão só aqui: o material técnico sai sem Orçamentos.'
           : '<span class="sgq-dif">sem benfeitorias com tabela do RGV: não há orçamento para gerar (anexe a memória à mão).</span>') +
       (temOutro ? '<br><span class="sgq-dif">Método Outro: o SGPD pede também o Arquivo de Cálculo (.pdf) com a conta da depreciação.</span>' : '') + '</div>' +
       (ok ? '<div class="sgq-mem-bt"><button type="button" class="vbtn vbtn-ghost vbtn-sm" data-memcalc="ver">👁 Ver</button>' +
             '<button type="button" class="vbtn vbtn-sm" data-memcalc="baixar">⬇ Baixar PDF</button></div>' : '') + '</div>';
   }
+  /* 23/12/2026 (Fernando): o mesmo anexo à vista no painel do SGPD de cada cartão (DESP 3), com o botão e a janela de pré-visualização das outras abas. */
+  const ICO_MAIS = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>';
+  const ICO_OLHO = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  /* 23/12/2026 (Fernando): orçamento próprio anexado no cartão (tr._orcs, js/236). No SGPD cada custo leva 1 PDF: sem anexo próprio, as tabelas
+     do RGV de sempre; com ele, tabelas do RGV (se a benfeitoria tem tabela) + o anexo. Linhas somadas num custo só levam os anexos de todas. */
+  function linhasQ(q){ return q.custoPrincipal.concat(q.acessorias, q.vb3, q.vb4); }
+  function memLinha(l, temRgv){
+    const orig = l.orig || [], orcs = [].concat.apply([], orig.map(function(o){ return o.orcs; }));
+    if(!orcs.length) return { orcs:orcs, rgv:temRgv, nome: temRgv ? memNome() : "" };
+    const suf = String(l.nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    return { orcs:orcs, rgv: temRgv && orig.some(function(o){ return o.rgv; }), nome: memNome().replace(/\.pdf$/, "") + "_" + (suf || "benfeitoria") + ".pdf" };
+  }
+  function memDaTr(tr){
+    const q = sgQuadros(itensSgpd(tipoDe(grupoDe(tr)) === "reprodutiva" ? ["121","122","123","124"] : ["131","132"]));
+    const l = linhasQ(q).find(function(x){ return (x.orig || []).some(function(o){ return o.tr === tr; }); });
+    return memLinha(l || {}, memDisponivel());
+  }
+  async function memBytes(m){
+    if(!m.orcs.length) return window.AVFTN_orcamentoSgpd();
+    return window.BORC.juntar(m.rgv ? await window.AVFTN_orcamentoSgpd() : null, m.orcs);
+  }
+  // PDF de uma linha de BNF_sgpdDados() (rotina do SGPD, ferramentas/sgpd/gerar-lote.js): { nome, bytes } ou null
+  window.BNF_sgpdPdf = async function(linha){ const m = memLinha(linha, memDisponivel()); return m.nome ? { nome:m.nome, bytes:await memBytes(m) } : null; };
+  function memPainel(it, erro){
+    const cx = it.querySelector(".bnf-orc"); if(!cx) return;
+    if(erro !== undefined) it._orcErro = erro; else erro = it._orcErro;     // o aviso fica até a próxima ação do usuário
+    const tr = it._tr, m = memDaTr(tr), meus = tr._orcs || [], ok = !!m.nome, outros = m.orcs.length - meus.length;
+    const trava = !!(tr.querySelector(".bnf-disc") || {}).disabled;        // trava por setor (js/201)
+    const h = '<div class="bnf-orc-t"><b>Orçamento anexado no SGPD</b><small>' +
+      (m.orcs.length ? esc(m.nome) + (m.rgv ? ' — tabelas do RGV + orçamento anexado, num PDF só para este custo.' : ' — só o orçamento anexado, para este custo.') +
+          (outros ? ' Inclui ' + outros + ' de linha igual, somada no mesmo custo.' : '')
+        : ok ? esc(m.nome) + ' — tabelas do RGV das benfeitorias lançadas; o mesmo arquivo vai em cada custo.'
+          : 'Sem benfeitoria com tabela do RGV: anexe o orçamento deste custo.') + '</small></div>' +
+      '<div class="bnf-orc-bt"><button type="button" class="doc-btn" data-orc="add"' + (trava ? ' disabled' : '') + ' title="Anexa um orçamento próprio (PDF, JPG ou PNG) ao custo desta benfeitoria">' + ICO_MAIS + 'Anexar orçamento</button>' +
+      '<button type="button" class="doc-btn" data-memcalc="ver" title="Mostra o PDF que vai anexado em Tabela de Custos/Memória de Cálculo, sem salvar nada"' + (ok ? '' : ' disabled') + '>' + ICO_OLHO + 'Pré-visualizar orçamento</button></div>' +
+      '<input type="file" accept=".pdf,application/pdf,image/jpeg,image/png" multiple hidden>' +
+      (meus.length ? '<ul class="bnf-orc-l">' + meus.map(function(o, i){ return '<li><span>' + esc(o.nome) + '</span><small>' + (o.pag || "?") + ' pág.</small><button type="button" data-orc="rm" data-i="' + i + '"' + (trava ? ' disabled' : '') + ' aria-label="Remover ' + esc(o.nome) + '">Remover</button></li>'; }).join("") + '</ul>' : '') +
+      (erro ? '<p class="bnf-orc-erro" role="alert">' + esc(erro) + '</p>' : '');
+    if(cx._h !== h && !cx.querySelector(".ocupado")){ cx._h = h; cx.innerHTML = h; }   // só refaz se mudou (não perde o foco)
+  }
+  function orcMudou(it, erro){
+    memPainel(it, erro);
+    try{ if(window.CAD_marcarSujo && !window.__CAD_RESTAURANDO) window.CAD_marcarSujo(); }catch(e){}
+    BNF_sgpdQuadros();
+  }
+  document.addEventListener("click", function(ev){
+    const b = ev.target && ev.target.closest && ev.target.closest(".bnf-orc [data-orc]"), it = b && b.closest(".bnf-esp-it"); if(!it) return;
+    if(b.dataset.orc === "add"){ b.closest(".bnf-orc").querySelector("input[type=file]").click(); return; }
+    const l = it._tr._orcs || [], o = l[+b.dataset.i];
+    if(!o || !confirm("Remover o orçamento \"" + o.nome + "\" desta benfeitoria?")) return;
+    it._tr._orcs = l.filter(function(x){ return x !== o; });
+    orcMudou(it, "");
+  });
+  document.addEventListener("change", async function(ev){
+    const inp = ev.target; if(!inp || !inp.matches || !inp.matches(".bnf-orc input[type=file]")) return;
+    const it = inp.closest(".bnf-esp-it"), tr = it._tr, fs = [...inp.files], erros = [], novos = []; inp.value = "";
+    if(!fs.length) return;
+    const bt = it.querySelector('[data-orc="add"]'); bt.disabled = true; bt.textContent = "Lendo…";
+    for(const f of fs){ try{ novos.push(await window.BORC.ler(f)); }catch(e){ console.warn("orçamento da benfeitoria:", e); erros.push(e && e.message || String(e)); } }
+    const cx = it.querySelector(".bnf-orc"); if(cx) cx._h = "";           // devolve o botão mesmo sem mudança
+    if(novos.length){ tr._orcs = (tr._orcs || []).concat(novos); orcMudou(it, erros.join(" ")); } else memPainel(it, erros.join(" "));
+  });
   let memGerando = false;
-  async function memGerar(ver, bt){
+  // tr = linha do cartão (o PDF daquele custo); sem ela, o arquivo geral das tabelas do RGV
+  async function memGerar(ver, bt, tr){
     if(memGerando) return;
     if(!window.AVFTN_orcamentoSgpd || !window.jspdf){ alert("O gerador do material técnico não está disponível nesta página."); return; }
     memGerando = true;
-    const nome = memNome(), pv = ver && window.DOCS_previaJanela ? window.DOCS_previaJanela("Memória de cálculo (SGPD)", bt, function(){ return memGerar(false, bt); }) : null;
-    const rot = bt ? bt.textContent : ""; if(bt){ bt.disabled = true; bt.textContent = "Gerando…"; }
+    const m = tr ? memDaTr(tr) : { orcs:[], rgv:true, nome:memNome() }, nome = m.nome;
+    const pv = ver && window.DOCS_previaJanela ? window.DOCS_previaJanela("Orçamento (anexo do SGPD)", bt, function(){ return memGerar(false, bt, tr); },
+      "Só para conferir, nada foi salvo. É o anexo " + (m.orcs.length ? "deste" : "de cada") + " custo no SGPD: " + nome) : null;
+    const rot = bt ? bt.innerHTML : ""; if(bt){ bt.disabled = true; bt.classList.add("ocupado"); bt.textContent = "Gerando…"; }
     try{
-      const blob = new Blob([await window.AVFTN_orcamentoSgpd()], { type:"application/pdf" });
+      const blob = new Blob([await memBytes(m)], { type:"application/pdf" });
       if(ver){ if(pv) pv.mostrar(blob); else window.open(URL.createObjectURL(blob), "_blank"); return; }
       if(window.FS_salvar) await window.FS_salvar(blob, nome);
       else { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 5000); }
     }catch(e){
       console.error("memória de cálculo (SGPD):", e);
-      if(pv) pv.falhar("Não foi possível gerar a memória de cálculo: " + (e && e.message || e)); else alert("Não foi possível gerar a memória de cálculo: " + (e && e.message || e));
-    }finally{ memGerando = false; if(bt){ bt.disabled = false; bt.textContent = rot; } }
+      if(pv) pv.falhar("Não foi possível gerar o orçamento: " + (e && e.message || e)); else alert("Não foi possível gerar o orçamento: " + (e && e.message || e));
+    }finally{ memGerando = false; if(bt){ bt.disabled = false; bt.classList.remove("ocupado"); bt.innerHTML = rot; } }
   }
   document.addEventListener("click", function(ev){
-    const b = ev.target && ev.target.closest && ev.target.closest("[data-memcalc]");
-    if(b && b.closest("#av_sg")) memGerar(b.getAttribute("data-memcalc") === "ver", b);
+    const b = ev.target && ev.target.closest && ev.target.closest("[data-memcalc]"), it = b && b.closest(".bnf-esp-it");
+    if(b && b.closest("#av_sg")) memGerar(b.getAttribute("data-memcalc") === "ver", b, it && it._tr);
   });
   let sgqTimer = 0;
   // 02/12/2026: resumo para a Auditoria do cadastro (js/191): erros dos painéis, nomes repetidos, recálculo não salvo, grau não confirmado
@@ -23942,8 +24009,9 @@ function AV_gerarDescSituacao(){
   };
   // 01/12/2026: os mesmos quadros como dado (lançar/conferir no SGPD linha a linha)
   window.BNF_sgpdDados = function(){
-    return { naoReprodutivas: sgQuadros(itensSgpd(["131","132"])), reprodutivas: sgQuadros(itensSgpd(["121","122","123","124"])),
-      memoria: memDisponivel() ? memNome() : "" };
+    const nr = sgQuadros(itensSgpd(["131","132"])), rp = sgQuadros(itensSgpd(["121","122","123","124"])), ok = memDisponivel();
+    linhasQ(nr).concat(linhasQ(rp)).forEach(function(l){ const m = memLinha(l, ok); l.mem = m.nome; l.orcProprio = m.orcs.length; });   // PDF de cada custo (BNF_sgpdPdf)
+    return { naoReprodutivas: nr, reprodutivas: rp, memoria: ok ? memNome() : "" };
   };
   window.BNF_sgpdQuadros = function(){
     clearTimeout(sgqTimer);
@@ -23951,8 +24019,8 @@ function AV_gerarDescSituacao(){
       const nr = document.getElementById("av_sg_bnr_quadros"), rp = document.getElementById("av_sg_br_quadros");
       if(!nr && !rp) return;
       const qn = sgQuadros(itensSgpd(["131","132"])), qr = sgQuadros(itensSgpd(["121","122","123","124"]));
-      const mem = memDisponivel() ? memNome() : "";                // o mesmo PDF vai em todas as linhas (Tabela de Custos/Memória de Cálculo)
-      [qn.custoPrincipal, qn.acessorias, qr.vb3, qr.vb4].forEach(function(lista){ lista.forEach(function(l){ l.mem = mem || "—"; }); });
+      const temRgv = memDisponivel();                              // o PDF das tabelas vai em todas as linhas; com orçamento próprio, um PDF da linha
+      linhasQ(qn).concat(linhasQ(qr)).forEach(function(l){ l.mem = memLinha(l, temRgv).nome || "—"; });
       if(nr){
         let h = avisoGrau() + sgqCaixa(!qn.principais.length, "Não há benfeitorias principais a serem indenizadas") +
           sgqCaixa(!qn.acessorias.length, "Não há benfeitorias acessórias, máquinas e equipamentos a serem indenizados") +
@@ -24094,6 +24162,7 @@ function AV_gerarDescSituacao(){
         const tg = it.querySelector(".bnf-sg-tg"); tg.classList.toggle("com-alerta", alerta);
         if(it._sg.hidden){ const tt = s.tipo === "reprodutiva" ? "▸ Ajustar no SGPD" : "▸ Depreciar no SGPD"; if(tg.textContent !== tt) tg.textContent = tt; }
         it.querySelector(".bnf-card-v").textContent = tr.querySelector(".bnf-vtotal")?.textContent || "";
+        if(!it._sg.hidden) memPainel(it);
       });
       const kp = function(k){ return host.querySelector('[data-k="' + k + '"]'); };
       const tot = document.getElementById("bnf_tot_" + e[3])?.textContent || "—", prontas = linhas.length - nPend;
@@ -24121,13 +24190,13 @@ function AV_gerarDescSituacao(){
       '<h4 class="bnf-card-nome"></h4><div class="bnf-fluxo"></div>' +
       '<div class="bnf-com" hidden><div class="bnf-com-h"><span aria-hidden="true">💬</span><b>Comentário da Técnica</b><button type="button" class="bnf-ciente" hidden>✓ Ciente</button></div><ul class="bnf-com-l"></ul></div>' +
       '<div class="bnf-card-foot"><div class="bnf-card-vv"><small>Valor no laudo</small><b class="bnf-card-v"></b></div><button type="button" class="bnf-sg-tg bnf-sg-big">▸ Depreciar no SGPD</button></div>' +
-      '<div class="bnf-esp-sg" hidden><div class="bnf-sg"></div></div>';
+      '<div class="bnf-esp-sg" hidden><div class="bnf-sg"></div><div class="bnf-orc"></div></div>';
     it._tr = tr; it._sg = it.querySelector(".bnf-esp-sg");
     tr._sgEsp = it._sg; tr._sgEspTg = it.querySelector(".bnf-sg-tg");
     tr._sgEspTg.addEventListener("click", function(){
       if(tr._sgEsp !== it._sg){ tr._sgEsp = it._sg; tr._sgEspTg = this; }
       it._sg.hidden = !it._sg.hidden; it.classList.toggle("aberto", !it._sg.hidden);
-      if(!it._sg.hidden) montarSg(tr, grupoDe(tr), it._sg.querySelector(".bnf-sg")); else marcaPendente(tr, sgFinal(tr, grupoDe(tr)));
+      if(!it._sg.hidden){ montarSg(tr, grupoDe(tr), it._sg.querySelector(".bnf-sg")); memPainel(it); } else marcaPendente(tr, sgFinal(tr, grupoDe(tr)));
     });
     it.querySelector(".bnf-ciente").addEventListener("click", function(){
       const u = sgLer(tr); u.ciente = it._chave || "";
@@ -24462,6 +24531,7 @@ function AV_gerarDescSituacao(){
       set(".bnf-unid",dados.unid); set(".bnf-qtd",dados.qtd); set(".bnf-vu",dados.vu);
       set(".bnf-obs",obsDivisa(dados.obs)); obsSync();
       if(Array.isArray(dados.fotos)) set(".bnf-fotos", dados.fotos.join("|"));   // 12/12/2026: fotos da benfeitoria (js/220)
+      if(Array.isArray(dados.orcs)) tr._orcs = dados.orcs.filter(function(o){ return o && o.src; });   // 23/12/2026: orçamento próprio (js/236)
       if(dados.tabela){ tr.dataset.tabela = dados.tabela; }
       if(dados.img){ tr.dataset.img = dados.img; }
       if(dados.sg && typeof dados.sg === "object"){ 
@@ -24680,6 +24750,7 @@ function AV_gerarDescSituacao(){
       img: tr.dataset.img||"",
       obs: (tr.querySelector(".bnf-obs")?.value||"").trim() || undefined,
       fotos: (function(v){ v = String(v || "").split("|").filter(Boolean); return v.length ? v : undefined; })(tr.querySelector(".bnf-fotos")?.value),
+      orcs: tr._orcs && tr._orcs.length ? tr._orcs : undefined,
       sg: Object.keys(sg).length ? sg : undefined
     };
   }
@@ -79348,6 +79419,20 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
 #panel-avaliacao-ftn .bnf-esp-it .bnf-sg-tg.bnf-sg-big:focus-visible, #panel-avaliacao-ftn .bnf-filtros button:focus-visible, #panel-avaliacao-ftn .bnf-ciente:focus-visible{outline:3px solid #7fb4ee; outline-offset:2px;}
 #panel-avaliacao-ftn .bnf-esp-sg{margin:2px -4px -2px; padding:10px 12px 12px; background:#f7fafd; border-top:1px solid #e1e8f0; border-radius:10px;}
 #panel-avaliacao-ftn .bnf-esp-sg[hidden]{display:none;}
+/* 23/12/2026: orçamento (anexo do SGPD) no pé do painel do cartão; o botão é o .doc-btn das outras abas (css/164) */
+#panel-avaliacao-ftn .bnf-orc{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 14px; margin-top:12px; padding-top:11px; border-top:1px solid #e1e8f0;}
+#panel-avaliacao-ftn .bnf-orc-bt{display:flex; flex-wrap:wrap; gap:8px;}
+#panel-avaliacao-ftn .bnf-orc-l{flex:1 1 100%; list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:5px;}
+#panel-avaliacao-ftn .bnf-orc-l li{display:flex; align-items:center; gap:10px; padding:6px 10px; border:1px solid #dfe6ee; border-radius:8px; background:#fff; font-size:12.5px; color:#10304f;}
+#panel-avaliacao-ftn .bnf-orc-l li span{flex:1; min-width:0; overflow-wrap:anywhere;}
+#panel-avaliacao-ftn .bnf-orc-l li small{color:#5b6b7c; white-space:nowrap;}
+#panel-avaliacao-ftn .bnf-orc-l button{border:0; background:none; color:#b3372a; font-size:12px; font-weight:700; cursor:pointer; padding:3px 6px; border-radius:6px;}
+#panel-avaliacao-ftn .bnf-orc-l button:hover{background:#fdeeec;} #panel-avaliacao-ftn .bnf-orc-l button:focus-visible{outline:3px solid #7fb4ee; outline-offset:1px;}
+#panel-avaliacao-ftn .bnf-orc-l button:disabled{opacity:.5; cursor:not-allowed;}
+#panel-avaliacao-ftn .bnf-orc-erro{flex:1 1 100%; margin:0; font-size:12.5px; font-weight:600; color:#b3372a;}
+#panel-avaliacao-ftn .bnf-orc-t{flex:1 1 220px; min-width:0;}
+#panel-avaliacao-ftn .bnf-orc-t b{display:block; font-size:12.5px; font-weight:800; color:#10304f;}
+#panel-avaliacao-ftn .bnf-orc-t small{display:block; margin-top:2px; font-size:11.5px; line-height:1.4; color:#5b6b7c; overflow-wrap:anywhere;}
 #panel-avaliacao-ftn .bnf-quadros-det{margin:16px 0 8px; border:1px solid #dce3ec; border-radius:12px; background:#fff; overflow:hidden;}
 #panel-avaliacao-ftn .bnf-quadros-det > summary{display:flex; align-items:baseline; justify-content:space-between; gap:10px; padding:11px 15px; cursor:pointer; font-size:13px; font-weight:800; color:#10304f; background:#f4f7fa; list-style:none;}
 #panel-avaliacao-ftn .bnf-quadros-det > summary::-webkit-details-marker{display:none;}
@@ -83653,8 +83738,8 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.22-3';
-window.APP_MINIMO = '2026.10.07-0';
+window.APP_VERSAO = '2026.12.23-1';
+window.APP_MINIMO = '2026.12.23-1';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.22-1';
 window.SERVIDOR_NOCIVAS = [];
@@ -89517,6 +89602,41 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
   function comecar(){ setTimeout(iniciar, 50); }
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", comecar); else comecar();
   window.FVABAS_ativar = function(id){ ativar(id, true); };
+})();
+</script><script>/* ===== Orçamento próprio de uma benfeitoria (DESP 3 › Avaliação FTN › Benfeitorias, painel do SGPD do cartão) — 23/12/2026 (Fernando) =====
+   Quando as tabelas do RGV não bastam (ou não existem) para o custo lançado no SGPD, o usuário anexa o orçamento no cartão.
+   Guardado na linha da benfeitoria: avBenf[grupo][i].orcs = [{ nome, src:"data:image/pdf;base64,…", pag, em }], no mesmo formato dos outros
+   PDFs do cadastro (js/225): o servidor troca o src por arquivo. Aqui só leitura e união de arquivos; a tela está no js/105. */
+(function(){
+  "use strict";
+  var LIMITE = 20 * 1048576;
+  function paraSrc(u){ var s = "", P = 0x8000; for(var i = 0; i < u.length; i += P) s += String.fromCharCode.apply(null, u.subarray(i, i + P)); return "data:image/pdf;base64," + btoa(s); }
+  function bytes(src){ var s = String(src), b = atob(s.slice(s.indexOf(",") + 1)), u = new Uint8Array(b.length); for(var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+  async function imagemEmPdf(u, png){                                     // foto/digitalização vira uma página A4
+    var d = await PDFLib.PDFDocument.create(), im = png ? await d.embedPng(u) : await d.embedJpg(u), p = d.addPage([595.28, 841.89]);
+    var k = Math.min(555 / im.width, 802 / im.height), w = im.width * k, h = im.height * k;
+    p.drawImage(im, { x:(595.28 - w) / 2, y:(841.89 - h) / 2, width:w, height:h });
+    return d.save();
+  }
+  // arquivo escolhido → { nome, src, pag, em }; erro com texto pronto para a tela
+  async function ler(f){
+    if(f.size > LIMITE) throw new Error("O arquivo \"" + f.name + "\" tem mais de 20 MB.");
+    var u = new Uint8Array(await f.arrayBuffer()), pdf = u[0] === 0x25 && u[1] === 0x50, png = u[0] === 0x89 && u[1] === 0x50, jpg = u[0] === 0xFF && u[1] === 0xD8, d;
+    if(png || jpg) u = await imagemEmPdf(u, png);
+    else if(!pdf) throw new Error("\"" + f.name + "\": use um arquivo PDF, JPG ou PNG.");
+    try{ d = await PDFLib.PDFDocument.load(u); }catch(e){ throw new Error("Não consegui abrir \"" + f.name + "\". O PDF pode estar danificado ou protegido por senha."); }
+    return { nome:f.name.replace(/\.[A-Za-z0-9]{1,5}$/, "") + ".pdf", src:paraSrc(u), pag:d.getPageCount(), em:new Date().toISOString() };
+  }
+  // o SGPD aceita 1 PDF por custo: tabelas do RGV (se houver) + orçamentos anexados, nessa ordem
+  async function juntar(rgv, orcs){
+    var out = await PDFLib.PDFDocument.create(), partes = (rgv ? [rgv] : []).concat(orcs.map(function(o){ return bytes(o.src); }));
+    for(var i = 0; i < partes.length; i++){
+      var d = await PDFLib.PDFDocument.load(partes[i]);
+      (await out.copyPages(d, d.getPageIndices())).forEach(function(p){ out.addPage(p); });
+    }
+    return out.save();
+  }
+  window.BORC = { ler:ler, juntar:juntar };
 })();
 </script>
 <!--APPVER:FIM-->
