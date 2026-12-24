@@ -21705,6 +21705,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     (function(){
       const itens = abrang().tn ? ["Memorial de Cálculo"] : [];
       if(abrang().tn && window.__AV_VILA_IMG__ && window.__AV_MODO__ !== "obs") itens.push(rgvAtivo() ? "Mapa da Influência da Sede" : "Mapa da Influência Vila");
+      if(window.COER && window.COER.rlTexto()) itens.push("Reserva Legal na área abrangida pelo projeto");
       benfIndice().forEach(function(t){ itens.push(t); });
       { const pl = anxPlano(); anxOrdem().forEach(function(x){ if(pl[x.k]) itens.push("Anexo " + pl[x.k] + " — " + x.t); }); }
       n1("SUMÁRIO");
@@ -21715,6 +21716,9 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
         ctx.y += mm(6.2);
       });
     })();
+
+    // 24/12/2026 (Fernando): a Reserva Legal que a planta mostra dentro da área também é citada aqui (js/239)
+    { const rl = window.COER ? window.COER.rlTexto() : ""; if(rl){ n1("RESERVA LEGAL NA ÁREA ABRANGIDA PELO PROJETO"); corpo(rl); } }
 
     if(!abrang().tn) return;                                                        // só benfeitorias: sem nota agronômica, variáveis e mapa; seguem os anexos (Orçamentos primeiro)
     n1("MEMORIAL DE CÁLCULO");
@@ -22718,6 +22722,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
       ANX_SEL = opts.sel || null; ANX_AVULSO = !!opts.avulso;
       try{
         window.AV_recalcular();
+        if(opts.memorial !== false && window.COER) await window.COER.carregarRL();
         try{ if(window.BENF_carregarImgs) await window.BENF_carregarImgs(); }catch(err){}
         const out = await PDFLib.PDFDocument.create(), procRef = val("fv_processo");
         if(opts.memorial !== false){
@@ -27784,7 +27789,7 @@ function AV_gerarDescSituacao(){
           onEachFeature: function(f, layer){
             var p = f.properties || {};
             var rows = [];
-            if(p.nome_area) rows.push('<b>' + escH(p.nome_area) + '</b>');
+            if(p.nome_area) rows.push('<b>' + escH(window.COER ? window.COER.sigNome(p.nome_area) : p.nome_area) + '</b>');
             if(p.status) rows.push('Status: ' + escH(p.status));
             if(p.registro_matricula) rows.push('Matrícula: ' + escH(p.registro_matricula));
             if(p.parcela_codigo) rows.push('Parcela: ' + escH(p.parcela_codigo));
@@ -39275,7 +39280,7 @@ function AV_gerarDescSituacao(){
   function uniaoHa(rings){
     var CL = window.ClipperLib; if(!rings.length) return 0;
     if(!CL){ return rings.reduce(function(sm, r){ return sm + Math.abs(areaAnel(r)); }, 0)/10000; }
-    var o = rings[0][0], S = 100, toP = function(a){ return a.map(function(p){ return { X:Math.round((p[0] - o[0])*S), Y:Math.round((p[1] - o[1])*S) }; }); };
+    var o = rings[0][0], S = 1000, toP = function(a){ return a.map(function(p){ return { X:Math.round((p[0] - o[0])*S), Y:Math.round((p[1] - o[1])*S) }; }); };
     var cl = new CL.Clipper(); cl.AddPaths(rings.map(toP), CL.PolyType.ptSubject, true);
     var U = new CL.Paths(); cl.Execute(CL.ClipType.ctUnion, U, CL.PolyFillType.pftNonZero, CL.PolyFillType.pftNonZero);
     var a = 0; U.forEach(function(p){ a += CL.Clipper.Area(p); });
@@ -39303,6 +39308,23 @@ function AV_gerarDescSituacao(){
     return res;
   }
   window.MDP_areasAmbDesap = function(){ return areasAmbDesap(null); };
+  /* 24/12/2026: Reserva Legal na área abrangida (a do quadro ÁREAS da prancha, inclusive o valor digitado no carimbo) e os registros do CAR
+     que a declaram — a DESP-2 e o Memorial de Cálculo citam (js/239) */
+  window.MDP_reservaDesap = async function(){
+    if(!G) analisar(); if(!G) return null;
+    var lo = [], la = []; ANEIS.forEach(function(a){ a.pts.forEach(function(p){ lo.push(p[0]); la.push(p[1]); }); });
+    var r = await fetch("/api/mapa/car-rl?bbox=" + [Math.min.apply(null, lo), Math.min.apply(null, la), Math.max.apply(null, lo), Math.max.apply(null, la)].map(function(v){ return v.toFixed(6); }).join(","), { cache:"no-cache" });
+    if(!r.ok) throw new Error("CAR indisponível (" + r.status + ")");
+    var fs = (await r.json()).features || [], rec = aneisUtm().map(function(a){ return a.v.map(function(q){ return [q.E, q.N]; }); }), todos = [], cars = {};
+    fs.forEach(function(f){
+      geoJsonAneis({ features:[f] }).forEach(function(an){
+        var u = an.map(function(p){ var w = utm(p[0], p[1], G.fuso); return [w.E, w.N]; }), c = (f.properties || {}).cod_imovel || "";
+        todos.push(u); interVarios(u, rec).forEach(function(x){ (cars[c] = cars[c] || []).push(x); });
+      });
+    });
+    var amb = areasAmbDesap({ ambientais:{ rl:todos, app:[], est:[] } }), dig = parseFloat(String(extras().reserva || "").replace(/\./g, "").replace(",", "."));
+    return { rl:isFinite(dig) ? dig : (amb ? amb.rl : 0), cars:Object.keys(cars).map(function(c){ return { cod:c, ha:uniaoHa(cars[c]) }; }).filter(function(c){ return c.ha >= .00005; }) };
+  };
   function camadaInter(P, T, lista, tipo, camada, rotulo, REC, desenhar, gapFechar){
     var mm = function(an){ return an.map(function(q){ return [T.x(q[0]), T.y(q[1])]; }); };
     desenhar = desenhar || function(P2, po, claro, origem){ preencher(P2, [po], tipo, null, claro, origem); };
@@ -69565,6 +69587,13 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     };
     return window.CAD_automatico ? window.CAD_automatico(f) : f();
   }
+  // 24/12/2026 (Fernando, 006C): a Reserva Legal que a planta mostra na área também sai na descrição sumária do laudo (js/239)
+  async function reservaNaDescricao(){
+    if(!window.COER || !gv("av_sg_descricao")) return;
+    var a = window.__CAD_ATUAL; await window.COER.carregarRL(); if(window.__CAD_ATUAL !== a) return;   // trocou de cadastro durante a consulta
+    var f = function(){ var ds = gv("av_sg_descricao"), n = window.COER.comRL(ds, LIMITES.av_sg_descricao); if(ds && n !== ds.trim() && por("av_sg_descricao", n)) sujo(); };
+    return window.CAD_automatico ? window.CAD_automatico(f) : f();
+  }
   window.AVSG_ajustarSps04 = padroesSps04;   // chamado também na abertura do cadastro (js/117)
   window.AVSG_abrirFicha = function(){
     var g = document.querySelector('.sb-grp-btn[data-grupo="desp1"]'), s = document.querySelector('.sb-setor[data-setor="social"]');
@@ -69643,6 +69672,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
       if(seg && seg.n / s.total >= .2) t += ", com ocorrência de " + nomeSolo(seg.a.l);
       t += ", conforme a classificação de solos IBGE/EMBRAPA (1:250.000) na área abrangida pelo projeto.";
     }
+    if(window.COER){ await window.COER.carregarRL(); t = window.COER.comRL(t, LIMITES.av_sg_descricao); }
     return { texto:t, aviso:aviso };
   }
   var ultimoAuto = null, gerando = false;
@@ -69801,7 +69831,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   }, 700);
 
   /* ---------- ao abrir a aba ---------- */
-  function aoAbrir(){ try{ desenharTodosEdit(); padroesSps07(); padroesSps04(); contarTodos(); posicaoOutra(); metodologias(); infraDoCampo(); vistoria(); window.AVSG_gerarDescricao(false); if(!gv("av_sg_lado")) window.AVSG_calcularLado(true); }catch(e){ console.warn("AVSG:", e); } }
+  function aoAbrir(){ try{ desenharTodosEdit(); padroesSps07(); padroesSps04(); contarTodos(); posicaoOutra(); metodologias(); infraDoCampo(); vistoria(); window.AVSG_gerarDescricao(false); reservaNaDescricao().catch(function(e){ console.warn("reserva legal na descrição:", e); }); if(!gv("av_sg_lado")) window.AVSG_calcularLado(true); }catch(e){ console.warn("AVSG:", e); } }
   function ligar(){
     subtipo(); posicaoOutra(); metodologias();
     var p = G("panel-avaliacao-ftn"); if(!p) return;
@@ -70033,7 +70063,8 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     var ref = !ns.length ? "[gere a planta de situação]" : ns.length === 1 ? "na imagem " + ns[0] : "nas imagens " + ns.slice(0, -1).join(", ") + " e " + ns[ns.length - 1];
     return "A área abrangida pelo projeto" + (a ? ", de **" + a + " ha**" : "") + (km ? ", correspondente ao trecho " + km : "") + ", está representada " + ref + ", planta de situação elaborada sobre imagem de satélite, que apresenta o perímetro da área, o eixo ferroviário com o estaqueamento e a faixa de domínio." + (rd ? " " + rd.planta : "");
   }
-  function txtCar(){
+  function txtCar(){ var t = txtCar0(), r = window.COER ? window.COER.rlTexto() : ""; return r ? t + "\n" + r : t; }   // 24/12/2026: Reserva Legal dentro da área abrangida, a mesma da planta
+  function txtCar0(){
     var im = carDado("imovel"), ap = carDado("app"), rl = carDado("rl"), c = valCar();
     var cad = im ? true : !!(c && c.cad), haApp = ap ? ap.ha : (c ? c.haApp : null), haRl = rl ? rl.ha : (c ? c.haRl : null);
     // 24/12/2026: com o demonstrativo do CAR na Técnica (js/238), valem os registros e as áreas do PDF oficial
@@ -70077,10 +70108,17 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   /* ---------- lista de tópicos para o motor do PDF (D2_gerarPDF({modelo2:true})) ---------- */
   /* 16/12/2026 (Fernando): campo vazio não imprime "[preencher na aba da DESP 2]": a linha não sai, e quem avisa é a tela
      (sumário, js/137, e a mensagem ao gerar o PDF). */
+  // 24/12/2026 (Fernando): roteiro em branco = o da Técnica, o mesmo do memorial descritivo
+  function rotTxt(){ return v("d2m2_rot") || (window.COER ? window.COER.roteiro() : ""); }
+  function rotHtml(ex){
+    var t = v("d2m2_rot"), tec = window.COER ? window.COER.roteiro() : "";
+    if(!t && tec) return auto("automático · roteiro da Técnica, o mesmo do memorial", tec) + '<div class="m2-acts">' + btn("roted", "✎ Editar o texto", "Copia o roteiro da Técnica para edição — depois disso ele não acompanha mais o memorial") + '</div>';
+    return editor("d2m2_rot", ex) + (t && tec && !window.COER.mesmoRot(t, tec) ? '<p class="dd-nota">Este roteiro é diferente do que sai no memorial descritivo (Técnica). ' + btn("rotauto", "↺ Usar o da Técnica", "Descarta este texto e segue o roteiro da Técnica") + '</p>' : "");
+  }
   function rotulado(rot, id){ return v(id).trim() ? rot + ": " + v(id) : ""; }
   window.D2M2_textosVazios = function(){
     return [["d2m2_fund", "situação fundiária", "m2_carac"], ["d2m2_expl", "exploração agrícola", "m2_carac"], ["d2m2_rot", "roteiro de acesso", "m2_carac"], ["d2m2_estudo", "análise do imóvel (Estudo)", "m2_estudo"]]
-      .filter(function(c){ return !v(c[0]).trim() && !ocultoEf(c[2]); }).map(function(c){ return c[1]; });
+      .filter(function(c){ return !(c[0] === "d2m2_rot" ? rotTxt() : v(c[0])).trim() && !ocultoEf(c[2]); }).map(function(c){ return c[1]; });
   };
   window.D2M2_topicos = function(){
     incluirAnalise();
@@ -70099,7 +70137,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     L.push(X({ id:"m2_carac", semTitulo:true, txt:[
       rotulado("Situação fundiária da gleba desapropriada", "d2m2_fund"),
       rotulado("Tipo de exploração agrícola e maquinário utilizados", "d2m2_expl"),
-      rotulado("Roteiro de acesso", "d2m2_rot"),
+      rotTxt() ? "Roteiro de acesso: " + rotTxt() : "",
       v("d2m2_hidro")
     ].filter(Boolean).join("\n"), figs:["m2_2"] }));
     L.push(X({ id:"m2_carac2", semTitulo:true, txt:txtDe("m2_carac2"), figs:["m2_3"] }));
@@ -70500,7 +70538,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     P["m2_carac"] = secao("m2_carac", 3, NUMS["m2_carac"] || "", "Caracterização do imóvel",
       h4("Situação fundiária da gleba desapropriada") + editor("d2m2_fund", "A área em questão encontra-se livre de conflito de divisas entre vizinhos, além de não possuir demandas junto aos órgãos fundiários e ambientais, tampouco há informação de hipoteca ou algo que restrinja ou impeça a venda do imóvel, conforme o documento protocolado pelo SEI 4763644, entre as páginas 13 e 21.")
       + h4("Tipo de exploração agrícola e maquinário utilizados") + editor("d2m2_expl", "O tipo de exploração predominante é a pecuária, com criação de bovinos. Possui áreas consolidadas cobertas por pastagens artificiais destinadas ao pastejo do rebanho. O proprietário não possui maquinário agrícola próprio; quando necessário, os implementos são contratados no município.")
-      + h4("Roteiro de acesso") + editor("d2m2_rot", "A propriedade está localizada a cerca de 7 km da cidade de Sertânia/PE; o acesso é realizado pela BR-232 e por estrada vicinal de boa trafegabilidade durante todo o ano.")
+      + h4("Roteiro de acesso") + rotHtml("A propriedade está localizada a cerca de 7 km da cidade de Sertânia/PE; o acesso é realizado pela BR-232 e por estrada vicinal de boa trafegabilidade durante todo o ano.")
       + h4("Recursos hídricos") + editor("d2m2_hidro", "O imóvel interceptado pela EF-232 possui córrego nas limitações e interceptando a faixa de domínio, e algumas represas, o que facilita a dessedentação dos animais.")
       + fig("m2_2")
       + autoBloco("m2_carac2", "automático")
@@ -70598,7 +70636,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     function g(cs){ for(var i = 0; i < cs.length; i++){ var x = a[cs[i]]; if(x != null && String(x).trim() !== "") return String(x).trim(); } return ""; }
     var data = g(["data_aprov", "data_aprovacao", "data_aprovac", "dt_aprov", "aprovacao"]), m = /^(\d{4})-?(\d{2})-?(\d{2})(?!\d)/.exec(data);   // 2017-12-04, 2017-12-04T00:00:00 ou 20171204 (o .dbf do SIGEF)
     if(m) data = m[3] + "/" + m[2] + "/" + m[1];
-    return { nome:g(["nome_area", "nome", "name", "denominaca", "denominacao"]), codigo:g(["parcela_co", "parcela_codigo", "codigo_parcela", "cod_parcela"]), imovel:g(["codigo_imo", "codigo_imovel", "cod_imovel"]), status:g(["status", "situacao_i", "situacao"]), art:g(["art", "numero_art", "n_art"]), data:data };
+    return { nome:window.COER.sigNome(g(["nome_area", "nome", "name", "denominaca", "denominacao"])), codigo:g(["parcela_co", "parcela_codigo", "codigo_parcela", "cod_parcela"]), imovel:g(["codigo_imo", "codigo_imovel", "cod_imovel"]), status:g(["status", "situacao_i", "situacao"]), art:g(["art", "numero_art", "n_art"]), data:data };
   }
   /* 04/11/2026: leitura de feições (shapefile em .zip, .kml, .kmz, .gpkg) separada de importarVet — usada também pelas
      camadas adicionais do modal do mapa (js/131, window.D2M2_lerVetor). */
@@ -70852,10 +70890,12 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   /* 28/10/2026: o roteiro de acesso dos CTD 006A–006Z parte da paróquia São José (distrito de Cruzeiro do Nordeste), não do "centro do município".
      Troca só o começo da frase (DESP-2 e Modelo 02), na abertura do cadastro e do Modelo 02; conta como automático para o Salvar. */
   function ajustarRoteiroCtd(){
+    if(window.COER && window.COER.ajustarKm()) sujo();   // 24/12/2026: o KM da DESP-2 é o da Técnica (capa, planta e memorial)
     if(!ctdLetra006()) return;
     function troca(id, re, novo){ var e = $(id); if(!e || !re.test(e.value || "")) return; e.value = e.value.replace(re, novo); try{ e.dispatchEvent(new Event("input", { bubbles:true })); }catch(x){} sujo(); }
     troca("d2_tx_roteiro_de_acesso", /PARTINDO DO CENTRO DO MUNIC[IÍ]PIO DE CRUZEIRO DO NORDESTE/i, "PARTINDO DA PARÓQUIA SÃO JOSÉ, NO DISTRITO DE CRUZEIRO DO NORDESTE");
     troca("d2m2_rot", /Partindo do CENTRO do munic[ií]pio de CRUZEIRO DO NORDESTE/i, "Partindo da paróquia São José, do distrito de Cruzeiro do Nordeste");
+    if(window.COER && window.COER.roteiro() && window.COER.rotPadrao(v("d2m2_rot"))){ setv("d2m2_rot", ""); sujo(); }   // 24/12/2026: o padrão único dos lotes não era o roteiro do memorial
   }
   /* 14/12/2026 (RCQ MED 22): estudo, conclusão e contexto por lote (js/222), com a sede no lado certo, a travessia que atende cada lote, a
      distância e o acesso. Troca só os textos-padrão antigos; devolve false quando faltam os dados (sem km, cai nos padrões de antes). */
@@ -70879,7 +70919,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     ajustarRoteiroCtd();
     var L = ctdLetra006(), dren = "AHTW".indexOf(L) >= 0, mudou = false;
     function se(id, txt){ if(!v(id) && $(id)){ setv(id, txt); mudou = true; } }
-    if(L){ se("d2m2_fund", PAD_FUND); se("d2m2_rot", PAD_ROT); }
+    if(L){ se("d2m2_fund", PAD_FUND); if(!rotTxt()) se("d2m2_rot", PAD_ROT); }
     var porLote = L && textosPorLote(L); if(porLote === "mudou") mudou = true;
     if(L && !porLote){ var e0 = v("d2m2_estudo"), eV1 = dren ? PAD_DREN_V1 + PAD_PN_V1 : PAD_PN_V1;
       if((!e0 || e0 === eV1) && $("d2m2_estudo")){ setv("d2m2_estudo", dren ? PAD_DREN + PAD_PN : PAD_PN); mudou = true; }
@@ -70918,6 +70958,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
   }
   window.D2M2_remVelha = remVelha;
   function D2M2_abrir0(){
+    if(window.COER) window.COER.carregarRL().then(function(r){ if(r && r.rl >= .00005) D2M2_render(); });
     desacoplar(); ajustarTextos(); ajustarIncra(); padroesCtd();
     if(trazerCtx(false)) padroesCtd();   // contexto vindo da DESP-2 agora: passa pela mesma revisão
     incluirAnalise(); ajustarAnalise();
@@ -70970,6 +71011,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     if(temArea && remdesMudou() && MAPAS.some(function(m){ return window.D2_m2Fig(m[0]); })) await refazRemdes();
     if(temArea && MAPAS.some(function(m){ return precisa(m[0]) && !window.D2_m2Fig(m[0]); })) await D2M2_gerarTodos(false);
     try{ padroesCtd(); }catch(e){ console.warn("textos por lote:", e); }   // 14/12/2026: PDF pedido sem abrir a aba também sai com os textos por lote
+    if(window.COER) await window.COER.carregarRL();
     st("Montando o PDF…");
     try{ return await window.D2_gerarPDF(Object.assign({}, opts, { modelo2:true })); }
     finally { var pq = window.D2M2Q ? window.D2M2Q.pendencias().length : 0, tv = window.D2M2_textosVazios(), av = tv.length ? " Sem texto (não saiu no PDF): " + tv.join(", ") + "." : ""; st((pq || av) && !opts.retornar ? "PDF gerado." + av + (!pq ? "" : " Lembrete do RCQ: " + pq + (pq > 1 ? " itens" : " item") + " por responder (Uso do imóvel, Benfeitorias, Travessias).") : ""); }
@@ -71124,6 +71166,8 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     else if(a === "mapafora"){ var iff = b.getAttribute("data-m2id"); if(!confirm("Tirar “" + semNum(legenda(iff)[0]) + "” do relatório? Ele deixa de sair no PDF e as imagens seguintes são renumeradas.")) return; var cf = mapasCfg(); cf.fora[iff] = 1; salvarMapasCfg(cf); D2M2_render(); }
     else if(a === "mapavolta"){ var iv = b.getAttribute("data-m2id"), cv = mapasCfg(); delete cv.fora[iv]; salvarMapasCfg(cv); if(window.D2_m2Fig && window.D2_m2Fig(iv)) D2M2_render(); else gerarMapa(iv).then(function(){ previas(); }); }
     else if(a === "ovred"){ var k1 = b.getAttribute("data-m2k"); setOvr(k1, AUTO_TXT[k1]()); D2M2_render(); var e1 = document.querySelector('#d2m2doc_main [data-m2o="' + k1 + '"]'); if(e1) e1.focus(); }
+    else if(a === "roted"){ setv("d2m2_rot", rotTxt()); sujo(); D2M2_render(); var er = document.querySelector('#d2m2doc_main [data-m2f="d2m2_rot"]'); if(er) er.focus(); }
+    else if(a === "rotauto"){ if(!confirm("Descartar este texto e usar o roteiro da Técnica?")) return; setv("d2m2_rot", ""); sujo(); D2M2_render(); }
     else if(a === "ovrauto"){ if(!confirm("Descartar a edição e voltar ao texto automático?")) return; setOvr(b.getAttribute("data-m2k"), null); D2M2_render(); }
     else if(a === "addimg"){ var sc = b.closest(".dd-top"); if(sc) novaImg(sc.getAttribute("data-id")); }
     else if(a === "ctxdesp2"){ D2M2_trazerCtx(); }
@@ -71193,7 +71237,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     "006Z":[["PA RIACHO SECO - LOTE 42 - Lote 42","f96659b5-cf51-43a1-9ad1-4b2eaac458ea","9510134597047","CERTIFICADA","106544032013-PE","14/12/2017"]]
   };
   function parcelasSigef(){
-    var o = []; vetDado("sigef").arquivos.forEach(function(a){ (a.parcelas || []).forEach(function(p){ o.push(p); }); });
+    var o = []; vetDado("sigef").arquivos.forEach(function(a){ (a.parcelas || []).forEach(function(p){ o.push(Object.assign({}, p, { nome:window.COER.sigNome(p.nome) })); }); });   // "?" do SIGEF = travessão
     if(o.some(function(p){ return p.codigo; }) || sps() !== "04") return o;   // arquivo sem o código da parcela (006W): vale a tabela
     var m = /\b(006[A-Z])\b/i.exec(campo("cadastro") || ""), t = m && SIGEF_006[m[1].toUpperCase()];
     if(!t || !vetDado("sigef").arquivos.length) return o;   // sem o arquivo SIGEF no cadastro não lista (o mapa também não tem as parcelas)
@@ -83812,7 +83856,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.24-3';
+window.APP_VERSAO = '2026.12.24-4';
 window.APP_MINIMO = '2026.12.24-3';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.24-3';
@@ -89229,6 +89273,85 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
     render();
   }
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", ligar); else ligar();
+})();
+</script><script>/* 24/12/2026 (Fernando, CTD 006C): o mesmo dado sai igual na planta, no memorial, na DESP-2 e no laudo.
+   - Reserva Legal: a parte dentro da área abrangida pelo projeto (planta, js/110) é citada na DESP-2 (js/181) e no Memorial de Cálculo (js/098),
+     com o registro do CAR que a declara (a do 006C é de outro registro, na divisa com o Lote 04, e não do assentamento);
+   - roteiro de acesso: a DESP-2 segue o da Técnica, o mesmo do memorial descritivo (MDP_cad().acesso);
+   - KM: a DESP-2 segue o da Técnica (capa, planta e memorial), quando o cadastro tem uma área só;
+   - nome da parcela: o SIGEF grava "?" no lugar do travessão. */
+(function(){
+  "use strict";
+  /* ---------------- coerência (pura) ---------------- */
+  function sigNome(s){ return String(s == null ? "" : s).replace(/\s+[?\uFFFD]\s+/g, " – "); }
+  function codCar(s){ return String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+  function haBr(n){ return Number(n).toFixed(4).replace(".", ",") + " ha"; }
+  // d = { rl:ha, cars:[{ cod, ha }] }; doImovel = texto com o(s) registro(s) do CAR do imóvel
+  function textoRL(d, doImovel){
+    if(!d || !(d.rl >= 0.00005)) return "";
+    var t = "A área abrangida pelo projeto alcança " + haBr(d.rl) + " de Reserva Legal declarada no SICAR", cs = (d.cars || []).filter(function(c){ return c.cod; });
+    if(!cs.length) return t + ".";
+    var meu = codCar(doImovel), meus = cs.filter(function(c){ return meu.indexOf(codCar(c.cod)) >= 0; }), nomes = cs.map(function(c){ return c.cod; });
+    var lista = nomes.length > 1 ? nomes.slice(0, -1).join(", ") + " e " + nomes[nomes.length - 1] : nomes[0], um = nomes.length === 1;
+    t += um ? ", no registro " + lista : ", nos registros " + lista;
+    if(!meu || (meus.length && meus.length < cs.length)) return t + ".";
+    return t + (meus.length ? ", do próprio imóvel." : um ? ", diferente do registro informado para este imóvel." : ", diferentes do registro informado para este imóvel.");
+  }
+  // descrição sumária do laudo (DESP-3, até 500 caracteres no SGPD): frase curta; sem espaço, enxuga só a fonte dos solos; se nem assim couber, não mexe
+  function comRL(ds, ha, lim){
+    ds = String(ds || "").trim(); if(!ds) return ds;
+    var re = / ?Reserva Legal \(SICAR\) na área: [\d.,]+ ha\./, base = ds.replace(re, "").trim();
+    if(!(ha >= 0.00005)) return re.test(ds) ? base : ds;
+    if(/reserva legal/i.test(base)) return ds;
+    var f = " Reserva Legal (SICAR) na área: " + haBr(ha) + ".", t = base + f;
+    if(t.length > lim) t = base.replace("conforme a classificação de solos IBGE/EMBRAPA (1:250.000) na área abrangida pelo projeto", "conforme IBGE/EMBRAPA (1:250.000)") + f;
+    return t.length > lim ? ds : t;
+  }
+  function kmLimpo(s){ var m = /(\d{1,3})\s*[+]\s*(\d{3})(?:[.,](\d{1,2}))?/.exec(String(s || "")); return m ? m[1] + "+" + m[2] + "," + ((m[3] || "") + "00").slice(0, 2) : ""; }
+  // areas = Áreas de Locação da Técnica: só com UMA área preenchida (com mais de uma, o trecho da DESP-2 é escolha de quem preenche)
+  function kmTecnica(areas){
+    var l = (areas || []).filter(function(a){ return a && typeof a === "object" && (String(a.ini || "").trim() || String(a.fim || "").trim()); });
+    if(l.length !== 1) return null;
+    var i = kmLimpo(l[0].ini), f = kmLimpo(l[0].fim); return i && f ? [i, f] : null;
+  }
+  function kmPar(s){ var r = String(s || "").match(/\d{1,3}\s*\+\s*\d{3}(?:[.,]\d{1,2})?/g); return r && r.length === 2 ? [kmLimpo(r[0]), kmLimpo(r[1])] : null; }
+  // troca, no texto, o KM antigo pelo da Técnica
+  function trocarKm(t, de, para){
+    t = String(t || ""); if(!de || !para) return t;
+    return t.replace(/\d{1,3}\+\d{3},\d{2}(?!\d)/g, function(x){ return x === de[0] ? para[0] : x === de[1] ? para[1] : x; });
+  }
+  // o roteiro-padrão único dos 006A–Z (e o do 006B, o mesmo digitado): sai, e vale o da Técnica
+  function rotPadrao(t){ return /^Partindo da paróquia São José.*por 40m\..*por 210m.*percorra 350m, até o ASSENTAMENTO RIACHO SECO\.\s*$/i.test(String(t || "").replace(/\s+/g, " ").trim()); }
+  function mesmoRot(a, b){ var f = function(t){ return String(t || "").toUpperCase().normalize("NFD").replace(/[^A-Z0-9]/g, ""); }; return f(a) === f(b); }
+  /* ---------------- fim da coerência ---------------- */
+
+  function G(id){ return document.getElementById(id); }
+  function val(id){ var e = G(id); return e ? String(e.value || "").trim() : ""; }
+  var RL = null;
+  function carDoImovel(){
+    var im = ""; try{ im = JSON.parse(val("d2m2_car_imovel") || "{}").recibo || ""; }catch(e){}
+    var l = window.CARD_get ? window.CARD_get().map(function(x){ return x.d.cod; }) : [];
+    return [val("fb_car"), im].concat(l).join(" | ");
+  }
+  window.COER = {
+    sigNome:sigNome, rotPadrao:rotPadrao, mesmoRot:mesmoRot,
+    roteiro:function(){ try{ return window.MDP_cad ? String(window.MDP_cad().acesso || "").trim() : ""; }catch(e){ return ""; } },
+    // consulta a Reserva Legal do CAR na área abrangida (a conta é a do quadro da planta); chamar antes de rlTexto
+    carregarRL:async function(){ try{ RL = window.MDP_reservaDesap ? await window.MDP_reservaDesap() : null; }catch(e){ RL = null; console.warn("reserva legal:", e); } return RL; },
+    rlTexto:function(){ return textoRL(RL, carDoImovel()); },
+    comRL:function(ds, lim){ return RL ? comRL(ds, RL.rl, lim) : ds; },   // sem resposta da consulta (RL nulo): não mexe
+    ajustarKm:function(){
+      var e = G("d2_km"), novo = kmTecnica(window.REL_getAreas ? window.REL_getAreas() : []); if(!e || !novo || !String(e.value || "").trim()) return false;
+      var de = kmPar(e.value), alvo = "Km inicial " + novo[0] + " ao Km final " + novo[1]; if(e.value === alvo) return false;
+      e.value = alvo; if(!de || (de[0] === novo[0] && de[1] === novo[1])) return true;
+      Array.prototype.forEach.call(document.querySelectorAll('textarea[id^="d2_tx_"], #d2m2_estudo, #d2m2_fatos, #d2m2_ovr'), function(c){
+        var t = trocarKm(c.value, de, novo); if(t !== c.value) c.value = t;
+      });
+      var d = window.D2_getDoc ? window.D2_getDoc() : null;
+      if(d && d.ovr) Object.keys(d.ovr).forEach(function(k){ if(typeof d.ovr[k] === "string") d.ovr[k] = trocarKm(d.ovr[k], de, novo); });
+      return true;
+    }
+  };
 })();
 </script>
 <!--APPVER:FIM-->
