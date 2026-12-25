@@ -9523,15 +9523,22 @@ A Nota Agronômica (N.A.) varia de 0,00 a 1,00, sendo que valores mais próximos
 <!-- 19/11/2026 (Fernando): "Arquivos KML do imóvel" e "Vetores próprios e camadas do CAR" num tópico só, retrátil.
      Os ids tec_kmls_card / tec_vet_card / tec_vet_slot continuam (js/139, js/181, css/196). -->
 <h2 class="vsec acc fechado tec-arq-cab" id="tec_arq_cab" onclick="FV_toggleSec(this)"><span>Arquivos do imóvel</span><span class="tec-arq-res" id="tec_arq_res" aria-live="polite"></span><span class="acc-chevron">▾</span></h2>
-<div class="vcard oculto" id="tec_kmls_card"><div class="tec-kml-cab tec-arq-barra"><span class="tec-arq-barra-t">KML e GeoPackage<details class="tec-q"><summary aria-label="Como funciona" title="Como funciona">?</summary><p>O arquivo da área abrangida alimenta a planta, o memorial e o Mapa Geral. Os demais entram nos mapas da DESP 2.</p></details></span><button type="button" class="tec-cam-btn" onclick="IMVB_camAbrir()" title="Quadro de camadas: estilo dos mapas automáticos da DESP 2 e da planta de situação"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>Estilo das camadas</button></div>
+<div class="vcard oculto" id="tec_kmls_card"><div class="tm-cab"><p><b id="tm_n">0 de 15</b> arquivos enviados. Solte novos em qualquer lugar desta página.</p><button type="button" class="tec-cam-btn" onclick="IMVB_camAbrir()" title="Quadro de camadas: estilo dos mapas automáticos da DESP 2 e da planta de situação"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>Estilo das camadas</button><button type="button" id="tm_enviar">Enviar arquivos</button></div>
   <!-- Mesa, etapa 5 (14/10/2026): porta única de arquivos — solta tudo de uma vez, o sistema sugere o destino de cada um -->
   <div class="mz-porta" data-mzporta tabindex="0" role="button" aria-label="Enviar arquivos do imóvel: KML, GeoPackage ou DXF — vários de uma vez">
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/><path d="M12 15V4"/><path d="m7 9 5-5 5 5"/></svg>
     <div class="mz-porta-t"><b>Solte aqui os arquivos do imóvel</b><span>KML, GeoPackage ou DXF, vários de uma vez</span></div>
     <span class="vbtn vbtn-ghost vbtn-sm mz-porta-b" aria-hidden="true">Escolher arquivos…</span>
-    <input type="file" data-mzporta-file multiple accept=".kml,.kmz,.gpkg,.dxf,.dwg" hidden>
+    <input type="file" data-mzporta-file multiple accept=".kml,.kmz,.gpkg,.zip,.dxf,.dwg" hidden>
   </div>
   <div class="mz-triagem" data-mztriagem hidden></div>
+  <!-- 25/12/2026: mapa com legenda (js/139). Os campos que leem e gravam cada arquivo estão em #tec_base, sem mudança -->
+  <div id="tec_mapa"><div class="tm-cx">
+    <div class="tm-mapa nada"><svg role="img" aria-label="Mapa com os arquivos enviados"></svg><p class="tm-nada">O mapa aparece quando o primeiro arquivo for enviado.</p>
+      <div id="tm_vis" role="group" aria-label="Enquadrar" hidden><button type="button" data-v="imovel">Imóvel</button><button type="button" data-v="car">CAR</button></div><div id="tm_esc" aria-hidden="true"></div><div id="tm_rot"></div></div>
+    <div class="tm-leg"></div>
+  </div></div>
+  <div id="tec_base" data-ver="">
   <div class="imv-kml-grade">
     <div class="vfield grow">
     <label for="rel_kml_btn">Área abrangida pelo projeto</label>
@@ -9634,6 +9641,7 @@ A Nota Agronômica (N.A.) varia de 0,00 a 1,00, sendo que valores mais próximos
 </div>
 <!-- 25/12/2026: camadas enviadas para a planta (GeoPackage/KML); o bloco #mdp_cam_bloco mora aqui e volta ao painel da planta nas Invasões (js/243) -->
 <div class="tec-vet-bloco" id="tec_cam_slot"></div>
+</div>
 </div>
 </div>
 <div data-tec-aba="a2">
@@ -39788,6 +39796,7 @@ function AV_gerarDescSituacao(){
   };
   window.MDP_camTipo = function(i, j, v){ camadasLer(); CAM.arquivos[i].camadas[j].tipo = v; camadasGravar(); agendarPreview(200); };
   window.MDP_camRemover = function(i){ camadasLer(); CAM.arquivos.splice(i, 1); camadasGravar(); renderCamadas(); agendarPreview(200); };
+  window.MDP_fuso = function(){ return G ? G.fuso : null; };   // o mapa dos arquivos (js/139) volta as camadas para lon/lat
   window.MDP_camLista = function(){ renderCamadas(); };   // a lista também aparece na Técnica (js/243)
   function renderCamadas(){
     var box = $("mdp_cam_lista"); if(!box) return;
@@ -64720,106 +64729,363 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
 })();
 </script>
 <style id="tec-css">
-/* ===== Técnica v2: trilha, soltar KMLs, miniaturas ===== */
+/* ===== DESP 1 › Técnica › Arquivos do imóvel: mapa com legenda (25/12/2026; js/139) ===== */
 .tec-flash{ animation:tecflash 1.4s ease; }
 @keyframes tecflash{ 0%,100%{ background:transparent; } 25%,70%{ background:#fff0b8; } }
-.tec-mini{ display:inline-flex; align-items:center; gap:8px; vertical-align:middle; margin-left:6px; }
-.tec-mini svg{ width:96px; height:56px; border:1px solid #d3dbe4; border-radius:8px; background:#fff; }
-.tec-mini small{ font:600 11.5px/1.3 "Segoe UI",Arial,sans-serif; color:#0a4d7c; }
+
+#tec_kmls_card{ position:relative; }
+#tec_kmls_card .tm-cab{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin:0 0 14px; }
+#tec_kmls_card .tm-cab > p{ flex:1 1 220px; margin:0; font-size:13.5px; color:#55616F; }
+#tec_kmls_card .tm-cab b{ font:600 17px Bahnschrift,"Segoe UI",sans-serif; color:#0e3a66; }
+#tec_kmls_card #tm_enviar{ min-height:36px; padding:0 16px; border:0; border-radius:8px; background:#0e3a66; color:#fff; font:600 13px "Segoe UI",sans-serif; cursor:pointer; transition:background .15s; }
+#tec_kmls_card #tm_enviar:hover{ background:#175a9f; }
+#tec_kmls_card > .mz-porta{ display:none; }
+#tec_kmls_card.tm-solta::after{ content:"Solte aqui: o sistema sugere o lugar de cada arquivo"; position:absolute; inset:6px; z-index:30; display:grid; place-items:center; border:2px dashed #1F6FC0; border-radius:12px; background:rgba(238,246,255,.94); color:#0e3a66; font:600 17px "Segoe UI",sans-serif; pointer-events:none; }
+
+#tec_mapa{ container-type:inline-size; }
+#tec_mapa .tm-cx{ display:grid; grid-template-columns:minmax(0,1fr) 372px; border:1px solid #c9d6e3; border-radius:12px; }
+#tec_mapa .tm-mapa{ position:relative; min-height:560px; background:#f7f5ef; border-radius:11px 0 0 11px; overflow:hidden; }
+#tec_mapa .tm-mapa > svg{ position:absolute; inset:0; width:100%; height:100%; }
+#tec_mapa .tm-mapa path{ vector-effect:non-scaling-stroke; stroke-linejoin:round; stroke-linecap:round; }
+#tec_mapa .gr{ fill:none; stroke:#dcd8cb; stroke-width:1; }
+#tec_mapa .cam{ cursor:pointer; transition:opacity .18s; }
+#tec_mapa .foco .cam:not(.alvo){ opacity:.16; }
+#tec_mapa .tm-nada{ display:none; position:absolute; inset:0; place-content:center; padding:24px; text-align:center; font-size:14px; color:#55616F; }
+#tec_mapa .nada .tm-nada{ display:grid; }
+#tec_mapa .nada :is(#tm_esc, #tm_rot){ display:none; }
+#tec_mapa #tm_vis{ position:absolute; left:12px; top:12px; display:flex; padding:3px; border-radius:9px; background:#fff; box-shadow:0 1px 5px rgba(14,42,71,.22); }
+#tec_mapa #tm_vis[hidden]{ display:none; }
+#tec_mapa #tm_vis button{ min-height:30px; padding:0 13px; border:0; border-radius:7px; background:none; color:#55616F; font:400 13px "Segoe UI",sans-serif; cursor:pointer; }
+#tec_mapa #tm_vis button.on{ background:#0e3a66; color:#fff; font-weight:600; }
+#tec_mapa #tm_esc{ position:absolute; left:14px; bottom:12px; font:600 12px Bahnschrift,"Segoe UI",sans-serif; color:#0e3a66; pointer-events:none; }
+#tec_mapa #tm_esc i{ display:block; height:6px; margin-top:2px; border:1.5px solid #0e3a66; border-top:0; }
+#tec_mapa #tm_rot{ position:absolute; right:12px; bottom:12px; padding:4px 10px; border-radius:7px; background:#fff; font:600 13px "Segoe UI",sans-serif; color:#12293f; box-shadow:0 1px 5px rgba(14,42,71,.22); pointer-events:none; }
+#tec_mapa #tm_rot:empty{ display:none; }
+
+#tec_mapa .tm-leg{ min-width:0; padding:4px 0 8px; border-left:1px solid #c9d6e3; }
+#tec_mapa .tm-leg h3{ margin:0; padding:11px 14px 3px; border:0; background:none; font:600 12px/1.4 "Segoe UI",sans-serif; color:#5a6978; text-transform:none; letter-spacing:0; }
+#tec_mapa .tm-li{ display:grid; grid-template-columns:26px minmax(0,1fr) auto; gap:10px; align-items:center; width:100%; min-height:32px; margin:0; padding:0 14px; border:0; border-radius:0; background:none; box-shadow:none; text-align:left; font:400 13.5px "Segoe UI",sans-serif; color:#12293f; cursor:pointer; }
+#tec_mapa .tm-li:hover{ background:#f0f6fc; }
+#tec_mapa .tm-li.on{ background:#e5f0fb; font-weight:600; }
+#tec_mapa .tm-li .n{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#tec_mapa .tm-li .m{ font:600 14.5px Bahnschrift,"Segoe UI",sans-serif; color:#0e3a66; white-space:nowrap; }
+#tec_mapa .tm-det{ padding:0 6px 6px 50px; background:#e5f0fb; }
+#tec_mapa .tm-arq{ display:flex; align-items:center; font-size:12.5px; color:#4d5d6c; }
+#tec_mapa .tm-arq > span{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#tec_mapa .tm-lk{ flex:none; min-height:30px; padding:0 8px; border:0; border-radius:7px; background:none; font:600 13px "Segoe UI",sans-serif; color:#1b64ae; cursor:pointer; }
+#tec_mapa .tm-lk:hover{ background:#d9e9fa; }
+#tec_mapa .tm-lk.rm{ font-weight:400; color:#55616F; }
+#tec_mapa .tm-lk.rm[data-ac="rem"]:hover{ background:#fbeceb; color:#a5291f; }
+#tec_mapa .tm-rec, #tec_mapa .tm-av{ margin:0; padding:2px 8px 6px 0; font-size:12.5px; line-height:1.4; color:#4d5d6c; }
+#tec_mapa .tm-av{ color:#a5291f; }
+#tec_mapa .tm-leg > :is(.tm-av, .tm-rec){ padding:2px 14px 6px 50px; }
+#tec_mapa .tm-fal{ margin-top:9px; border-top:1px solid #c9d6e3; }
+#tec_mapa .tm-vz{ display:flex; flex-wrap:wrap; align-items:center; min-height:32px; padding:1px 6px 1px 50px; }
+#tec_mapa .tm-vz .n{ flex:1 1 0; min-width:0; font-size:13.5px; line-height:1.3; color:#4d5d6c; }
+#tec_mapa .tm-vz small{ display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:#66747f; }
+#tec_mapa .tm-vz > p{ flex:1 0 100%; }
+#tec_mapa .tec-q > p{ left:auto; right:-90px; width:300px; }
+#tec_kmls_card :is(#tec_mapa button, #tm_enviar):focus-visible{ outline:2px solid #1F6FC0; outline-offset:-2px; }
+#tec_kmls_card #tm_enviar:focus-visible{ outline-offset:2px; }
+
+/* os campos de sempre: só aparecem as benfeitorias e as camadas da planta, quando escolhidas na legenda */
+#panel-desp1-tecnica #tec_kmls_card #tec_base{ display:none; margin-top:14px; }
+#panel-desp1-tecnica #tec_kmls_card #tec_base:is([data-ver="nr"], [data-ver="r"], [data-ver="cam"]){ display:block; }
+#panel-desp1-tecnica #tec_kmls_card #tec_base > *{ display:none !important; }
+#panel-desp1-tecnica #tec_kmls_card #tec_base[data-ver="nr"] > .imv-kml-grade, #panel-desp1-tecnica #tec_kmls_card #tec_base[data-ver="r"] > .imv-kml-grade{ display:block !important; margin:0; }
+#panel-desp1-tecnica #tec_kmls_card #tec_base .imv-kml-grade > .vfield:not(.imv-benf), #panel-desp1-tecnica #tec_kmls_card #tec_base .imv-benf > label{ display:none !important; }
+#panel-desp1-tecnica #tec_kmls_card #tec_base[data-ver="nr"] .imv-benf-grupo[data-g="r"], #panel-desp1-tecnica #tec_kmls_card #tec_base[data-ver="r"] .imv-benf-grupo[data-g="nr"]{ display:none !important; }
+#panel-desp1-tecnica #tec_kmls_card #tec_base[data-ver="cam"] > #tec_cam_slot{ display:block !important; }
+#tec_kmls_card #tec_cam_slot .mdp-mini{ min-height:30px; padding:0 9px; border:0; border-radius:7px; background:none; font:400 13px "Segoe UI",sans-serif; color:#55616F; cursor:pointer; }
+#tec_kmls_card #tec_cam_slot .mdp-mini:hover{ background:#fbeceb; color:#a5291f; }
+
+@container (max-width:760px){
+  #tec_mapa .tm-cx{ grid-template-columns:minmax(0,1fr); }
+  #tec_mapa .tm-mapa{ min-height:300px; border-radius:11px 11px 0 0; }
+  #tec_mapa .tm-leg{ border-left:0; border-top:1px solid #c9d6e3; }
+}
+@media (prefers-reduced-motion:reduce){ #tec_mapa .cam{ transition:none; } }
 </style>
 <script id="tec-js">
-/* ===== Técnica: miniatura e medidas de cada KML =====
-   25/12/2026 (Fernando): saíram a trilha de etapas e a segunda área de soltar KMLs (a porta única, js/162, recebe tudo). ===== */
+/* ===== DESP 1 › Técnica › Arquivos do imóvel: mapa com legenda (25/12/2026, Fernando) =====
+   À esquerda, tudo o que foi enviado desenhado junto; à direita, a legenda, que é também a lista e os comandos.
+   Aqui só se desenha: quem lê, grava e remove cada arquivo continua sendo o campo de sempre, que está em #tec_base
+   (js/044 e js/046: KMLs; js/162: benfeitorias; js/181: sede, SIGEF, curso hídrico e CAR; js/110: camadas da planta). */
 (function(){
   "use strict";
   var $ = function(id){ return document.getElementById(id); };
-  var H = function(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]; }); };
-  var SLOTS = [["desap", "rel_kml_dados"], ["remdesap", "imv_kml_remdesap_dados"], ["area", "imv_kml_area_dados"], ["vias", "imv_kml_vias_dados"], ["app", "imv_kml_app_dados"], ["hidro", "imv_kml_hidro_dados"]]
-    .map(function(x){ return { k:x[0], dados:x[1] }; });
+  var H = function(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]; }); };
+  var LONGE = 3000;                                            // metros: arquivo inteiro além disso do imóvel ganha aviso
 
-  /* ---------- análise de KML ---------- */
-  function analisa(txt){
-    var r = { poli:[], linhas:[], pontos:0, ok:false };
-    try{
-      var d = new DOMParser().parseFromString(txt, "text/xml");
-      if(d.getElementsByTagName("parsererror").length) return r;
-      function coords(el){
-        var c = el.getElementsByTagName("coordinates")[0]; if(!c) return [];
-        return c.textContent.trim().split(/\s+/).map(function(t){ var p = t.split(","); return [parseFloat(p[0]), parseFloat(p[1])]; }).filter(function(p){ return isFinite(p[0]) && isFinite(p[1]); });
-      }
-      Array.prototype.forEach.call(d.getElementsByTagName("Polygon"), function(pg){
-        var ob = pg.getElementsByTagName("outerBoundaryIs")[0]; var c = coords(ob || pg); if(c.length > 2) r.poli.push(c);
-      });
-      Array.prototype.forEach.call(d.getElementsByTagName("LineString"), function(ls){ var c = coords(ls); if(c.length > 1) r.linhas.push(c); });
-      r.pontos = d.getElementsByTagName("Point").length;
-      r.ok = r.poli.length + r.linhas.length + r.pontos > 0;
-    }catch(e){}
+  /* t: kml (um arquivo), vet (vários, js/181), car, benf (vários, js/162), cam (camadas da planta) */
+  var ITENS = {
+    abr:{ n:"Área abrangida pelo projeto", t:"kml", k:"desap", dados:"rel_kml_dados", nome:"rel_kml_nome", cor:"#1f6fc0", op:.3, gr:2.6, nota:"Alimenta a planta, o memorial e o Mapa Geral." },
+    rem:{ n:"Área remanescente a desapropriar", t:"kml", k:"remdesap", cor:"#8a2be2", op:.22, gr:2.4, vazio:"se houver",
+      q:"Entra sozinha nas Áreas de Locação e soma na área a desapropriar. Se ela já está no arquivo da área abrangida, não insira aqui: marque a área como “Área Remanescente” em Áreas de Locação." },
+    tot:{ n:"Área total do imóvel", t:"kml", k:"area", cor:"#0e3a66", op:0, gr:2.6 },
+    app:{ n:"APP estimada", t:"kml", k:"app", cor:"#2f8a6a", op:.16 },
+    hid:{ n:"Hidrografia identificada", t:"kml", k:"hidro", cor:"#1a8fc0", op:.2 },
+    cur:{ n:"Curso hídrico identificado", t:"vet", k:"hidro", cor:"#1557a8", op:.2, vazio:"vale a hidrografia" },
+    vias:{ n:"Vias de acesso", t:"kml", k:"vias", cor:"#b5472f", op:0 },
+    sede:{ n:"Sede do imóvel", t:"vet", k:"sede", cor:"#a5291f", op:.3, vazio:"vale a benfeitoria com “sede” no nome" },
+    sig:{ n:"Parcelas SIGEF", t:"vet", k:"sigef", cor:"#7a4fa3", op:0, trac:1, vazio:"vale a consulta ao INCRA" },
+    ci:{ n:"CAR: área do imóvel", c:"Área do imóvel", t:"car", k:"imovel", cor:"#a06a12", op:0, gr:2.2 },
+    ca:{ n:"CAR: preservação permanente", c:"Preservação permanente", t:"car", k:"app", cor:"#2f8a6a", op:.16 },
+    cr:{ n:"CAR: reserva legal", c:"Reserva legal", t:"car", k:"rl", cor:"#6d8f2a", op:.16 },
+    nr:{ n:"Benfeitorias não reprodutivas", t:"benf", k:"nr", cor:"#4a3a2c", op:.35 },
+    r:{ n:"Benfeitorias reprodutivas", t:"benf", k:"r", cor:"#8a7a12", op:.25 },
+    cam:{ n:"Camadas da planta", t:"cam", cor:"#5a6978", op:.08, trac:1, vazio:"cercas, divisas, córregos",
+      q:"Cercas, divisas, APP, reserva legal, benfeitorias, acessos e córregos em GeoPackage ou KML. Cada camada é reconhecida pelo nome; confira o tipo na lista. Só fica o que cai perto da área." }
+  };
+  var GRUPOS = [["Perímetro", ["abr", "rem", "tot"]], ["Água e vegetação", ["app", "hid", "cur"]], ["Acesso e referência", ["vias", "sede", "sig"]],
+    ["CAR", ["ci", "ca", "cr"]], ["Benfeitorias e planta", ["nr", "r", "cam"]]];
+  var PINTA = ["ci", "cr", "ca", "app", "sig", "cam", "tot", "r", "vias", "hid", "cur", "nr", "rem", "abr", "sede"];   // de baixo para cima
+  var CHAVES = Object.keys(ITENS);
+  CHAVES.forEach(function(c){ var i = ITENS[c]; if(i.t === "kml" && !i.dados){ i.dados = "imv_kml_" + i.k + "_dados"; i.nome = "imv_kml_" + i.k + "_nome"; } });
+
+  /* ---------- leitura: tudo vira { polys, lines, pts } em longitude/latitude ---------- */
+  function val(id){ var e = $(id); return e ? String(e.value || "") : ""; }
+  function json(id){ try{ return JSON.parse(val(id) || "null"); }catch(e){ return null; } }
+  function deKml(txt, g){
+    var d = new DOMParser().parseFromString(txt, "text/xml"); if(d.getElementsByTagName("parsererror").length) return;
+    function co(el){ var c = el && el.getElementsByTagNameNS("*", "coordinates")[0]; return c ? c.textContent.trim().split(/\s+/).map(function(t){ var p = t.split(","); return [parseFloat(p[0]), parseFloat(p[1])]; }).filter(function(p){ return isFinite(p[0]) && isFinite(p[1]); }) : []; }
+    function cada(tag, f){ Array.prototype.forEach.call(d.getElementsByTagNameNS("*", tag), f); }
+    cada("Polygon", function(pg){ var c = co(pg.getElementsByTagNameNS("*", "outerBoundaryIs")[0] || pg); if(c.length > 2) g.polys.push(c); });
+    cada("LineString", function(l){ var c = co(l); if(c.length > 1) g.lines.push(c); });
+    cada("Point", function(p){ var c = co(p); if(c[0]) g.pts.push(c[0]); });
+  }
+  function deCamadas(o, g){                                      // guardadas em UTM, no fuso da planta (js/110)
+    var a = (LIDO.abr || LIDO.tot || {}).geo, p = a && (a.polys[0] || a.lines[0] || a.pts)[0]; if(!p || !window.D2_geo) return;
+    var fuso = (window.MDP_fuso && window.MDP_fuso()) || Math.floor((p[0] + 180)/6) + 1, sul = p[1] < 0;
+    var ll = function(q){ return window.D2_geo.utmInv(q[0], q[1], fuso, sul); };
+    o.arquivos.forEach(function(x){ (x.camadas || []).forEach(function(c){ (c.f || []).forEach(function(f){
+      if(f.k === "pl") f.c.forEach(function(an){ if(an[0]) g.polys.push(an[0].map(ll)); });
+      else if(f.k === "ln") f.c.forEach(function(r){ g.lines.push(r.map(ll)); });
+      else if(f.k === "pt") f.c.forEach(function(q){ g.pts.push(ll(q)); });
+    }); }); });
+  }
+  function assina(s){ return s.length + ":" + s.slice(0, 60) + s.slice(-60) + s.slice(s.length >> 1, (s.length >> 1) + 60); }
+  /* o que há em cada lugar: { arqs:[nomes], ha, geo } ou nulo; só refaz o que mudou */
+  var LIDO = {}, SIG = {};
+  function bruto(c){
+    var i = ITENS[c];
+    if(i.t === "kml") return val(i.dados).trim() ? val(i.nome) + "|" + assina(val(i.dados)) : "";
+    if(i.t === "vet") return assina(val("d2m2_vet_" + i.k));
+    if(i.t === "car") return assina(val("d2m2_car_" + i.k));
+    if(i.t === "benf") return assina(val("imv_benf_lista"));
+    return assina(val("mdp_camadas")) + "|" + SIG.abr + "|" + SIG.tot;
+  }
+  function ler(c){
+    var i = ITENS[c], g = { polys:[], lines:[], pts:[] }, r = null, o;
+    if(i.t === "kml"){ if(val(i.dados).trim()){ r = { arqs:[val(i.nome)] }; deKml(val(i.dados), g); } }
+    else if(i.t === "vet"){
+      o = json("d2m2_vet_" + i.k); var L = o && Array.isArray(o.arquivos) ? o.arquivos : [];
+      if(L.length) r = { arqs:L.map(function(a){ return a.nome; }) };
+      L.forEach(function(a){ g.polys = g.polys.concat(a.polys || []); g.lines = g.lines.concat(a.lines || []); g.pts = g.pts.concat(a.pts || []); });
+    }
+    else if(i.t === "car"){ o = json("d2m2_car_" + i.k); if(o){ r = { arqs:[o.arquivo || ""], ha:o.ha }; g.polys = o.aneis || []; } }
+    else if(i.t === "benf"){ var B = window.IMVB_lista ? window.IMVB_lista()[i.k] : []; if(B.length){ r = { arqs:B.map(function(x){ return x.ident || x.nome; }) }; B.forEach(function(x){ deKml(x.kml || "", g); }); } }
+    else { o = json("mdp_camadas"); if(o && o.arquivos && o.arquivos.length){ r = { arqs:o.arquivos.map(function(a){ return a.nome; }) }; deCamadas(o, g); } }
+    if(r){ r.geo = g; medir(r, i); }
     return r;
   }
-  function proj(c, lon0, lat0){ var kx = Math.cos(lat0*Math.PI/180)*111320, ky = 110574; return c.map(function(p){ return [(p[0] - lon0)*kx, (p[1] - lat0)*ky]; }); }
-  function medidas(a){
-    var todos = [].concat.apply([], a.poli).concat([].concat.apply([], a.linhas));
-    if(!todos.length) return { txt:a.pontos ? a.pontos + " ponto(s)" : "—", tipo:"ponto" };
-    var lon0 = todos.reduce(function(s, p){ return s + p[0]; }, 0)/todos.length, lat0 = todos.reduce(function(s, p){ return s + p[1]; }, 0)/todos.length;
-    var area = 0, comp = 0, nv = 0;
-    a.poli.forEach(function(c){ var q = proj(c, lon0, lat0), s = 0; for(var i = 0; i < q.length; i++){ var j = (i + 1)%q.length; s += q[i][0]*q[j][1] - q[j][0]*q[i][1]; } area += Math.abs(s/2); nv += c.length; });
-    a.linhas.forEach(function(c){ var q = proj(c, lon0, lat0); for(var i = 1; i < q.length; i++) comp += Math.hypot(q[i][0] - q[i-1][0], q[i][1] - q[i-1][1]); nv += c.length; });
-    var partes = [];
-    if(a.poli.length) partes.push(((area/10000).toLocaleString("pt-BR", { minimumFractionDigits:2, maximumFractionDigits:2 })) + " ha" + (a.poli.length > 1 ? " (" + a.poli.length + " polígonos)" : ""));
-    if(a.linhas.length) partes.push((comp >= 1000 ? (comp/1000).toLocaleString("pt-BR", { maximumFractionDigits:2 }) + " km" : Math.round(comp) + " m") + (a.linhas.length > 1 ? " (" + a.linhas.length + " linhas)" : ""));
-    if(a.pontos) partes.push(a.pontos + " ponto(s)");
-    partes.push(nv + " vértices");
-    return { txt:partes.join(" · "), tipo:a.poli.length && a.linhas.length ? "misto" : (a.poli.length ? "poligono" : (a.linhas.length ? "linha" : "ponto")) };
-  }
-  function svgMini(a, w, h){
-    var todos = [].concat.apply([], a.poli).concat([].concat.apply([], a.linhas)); if(!todos.length) return '<svg viewBox="0 0 ' + w + ' ' + h + '"></svg>';
-    // 14/12/2026: limites num laço; Math.min.apply com KML de muitos vértices estourava a pilha e a miniatura não saía
-    var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+
+  /* ---------- medidas ---------- */
+  function nf(n, d){ return n.toLocaleString("pt-BR", { minimumFractionDigits:d, maximumFractionDigits:d }); }
+  function qt(n, um, varios){ return nf(n, 0) + " " + (n === 1 ? um : varios); }
+  function plano(lon0, lat0){ var kx = Math.cos(lat0*Math.PI/180)*111320; return function(p){ return [(p[0] - lon0)*kx, (lat0 - p[1])*110574]; }; }
+  function medir(r, i){
+    var g = r.geo, todos = [].concat.apply([], g.polys.concat(g.lines)).concat(g.pts), md = function(k){ return todos.length ? todos.reduce(function(s, p){ return s + p[k]; }, 0)/todos.length : 0; }, P = plano(md(0), md(1)), area = 0, comp = 0, nv = 0;
+    g.polys.forEach(function(c){ var q = c.map(P), s = 0; for(var k = 0; k < q.length; k++){ var j = (k + 1)%q.length; s += q[k][0]*q[j][1] - q[j][0]*q[k][1]; } area += Math.abs(s/2); nv += c.length; });
+    g.lines.forEach(function(c){ var q = c.map(P); for(var k = 1; k < q.length; k++) comp += Math.hypot(q[k][0] - q[k-1][0], q[k][1] - q[k-1][1]); nv += c.length; });
+    var km = comp >= 1000 ? nf(comp/1000, 2) + " km" : nf(comp, 0) + " m";
+    if(i.t === "benf" || i.t === "cam") r.med = qt(r.arqs.length, "arquivo", "arquivos");
+    else if(i.k === "sigef") r.med = qt(g.polys.length, "polígono", "polígonos");
+    else if(i.t === "car") r.med = typeof r.ha === "number" ? nf(r.ha, 2) + " ha" : nf(area/10000, 2) + " ha";
+    else r.med = g.polys.length ? nf(area/10000, 2) + " ha" : (g.lines.length ? km : (g.pts.length ? qt(g.pts.length, "ponto", "pontos") : "sem desenho"));
+    r.det = i.t === "car" ? qt(g.polys.length, "polígono", "polígonos") : [g.polys.length > 1 ? qt(g.polys.length, "polígono", "polígonos") : "", g.lines.length ? qt(g.lines.length, "linha", "linhas") + (g.polys.length ? " (" + km + ")" : "") : "", nv ? qt(nv, "vértice", "vértices") : ""].filter(Boolean).join(", ");
+    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     todos.forEach(function(p){ if(p[0] < x0) x0 = p[0]; if(p[0] > x1) x1 = p[0]; if(p[1] < y0) y0 = p[1]; if(p[1] > y1) y1 = p[1]; });
-    var kx = Math.cos(((y0 + y1)/2)*Math.PI/180), dx = (x1 - x0)*kx || 1e-9, dy = (y1 - y0) || 1e-9, m = 5, esc = Math.min((w - 2*m)/dx, (h - 2*m)/dy);
-    var ox = (w - dx*esc)/2, oy = (h - dy*esc)/2;
-    function pt(p){ return (ox + (p[0] - x0)*kx*esc).toFixed(1) + "," + (h - oy - (p[1] - y0)*esc).toFixed(1); }
-    // vértices seguidos que caem no mesmo décimo de pixel não mudam o desenho
-    function pts(c){ var r = [], u = ""; c.forEach(function(p){ var q = pt(p); if(q !== u){ r.push(q); u = q; } }); if(r.length === 1) r.push(r[0]); return r.join(" "); }
-    var s = '<svg viewBox="0 0 ' + w + ' ' + h + '" xmlns="http://www.w3.org/2000/svg">';
-    a.poli.forEach(function(c){ s += '<polygon points="' + pts(c) + '" fill="rgba(31,111,192,.18)" stroke="#1F6FC0" stroke-width="1.4" stroke-linejoin="round"/>'; });
-    a.linhas.forEach(function(c){ s += '<polyline points="' + pts(c) + '" fill="none" stroke="#c0392b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>'; });
-    return s + '</svg>';
+    r.bb = todos.length ? [x0, y0, x1, y1] : null;
   }
 
-  /* ---------- miniaturas nos slots ---------- */
-  var SIG = {};
-  function statusEl(slot){
-    if(slot.k === "desap") return $("rel_kml_status");
-    return document.querySelector('[data-imvst="' + slot.k + '"]');
+  /* ---------- mapa ---------- */
+  var raiz, mapa, svg, leg, sel = "", vista = "imovel", CX = null, BOX = {}, VB = null, anim = 0;
+  function unir(ks){ var u = null; ks.forEach(function(k){ var b = BOX[k]; if(!b) return; u = u ? [Math.min(u[0], b[0]), Math.min(u[1], b[1]), Math.max(u[2], b[2]), Math.max(u[3], b[3])] : b.slice(); }); return u; }
+  function caminho(c, P){
+    var g = LIDO[c].geo, s = "";
+    function anel(r, f){
+      var u = null, o = [], lim = r.length > 3000 ? 4 : .04;       // vértices colados não mudam o desenho
+      r.forEach(function(p, k){ var q = P(p); if(u && k < r.length - 1 && (q[0] - u[0])*(q[0] - u[0]) + (q[1] - u[1])*(q[1] - u[1]) < lim) return; u = q; o.push(q[0].toFixed(1) + " " + q[1].toFixed(1)); });
+      return "M" + o.join("L") + (f ? "Z" : "");
+    }
+    g.polys.forEach(function(r){ s += anel(r, true); }); g.lines.forEach(function(r){ s += anel(r, false); });
+    return { d:s, p:g.pts.map(function(p){ var q = P(p); return "M" + q[0].toFixed(1) + " " + q[1].toFixed(1) + "h.01"; }).join("") };
   }
-  function refrescarMinis(){
-    SLOTS.forEach(function(sl){
-      var ta = $(sl.dados), st = statusEl(sl); if(!ta || !st) return;
-      var v = ta.value || "", sig = v.length + ":" + v.slice(0, 40);
-      var mini = st.parentNode.querySelector(".tec-mini");
-      if(SIG[sl.k] === sig && (mini || !v)) return;
-      SIG[sl.k] = sig;
-      if(mini) mini.remove();
-      if(!v) return;
-      var a = analisa(v), m = medidas(a);
-      var el = document.createElement("span"); el.className = "tec-mini";
-      el.innerHTML = svgMini(a, 96, 56) + '<small>' + H(m.txt) + '</small>';
-      st.parentNode.insertBefore(el, st.nextSibling);
+  function desenhar(){
+    var ref = LIDO.abr || LIDO.tot || LIDO.ci, com = CHAVES.filter(function(c){ return LIDO[c] && LIDO[c].bb; });
+    if(!ref || !ref.bb) ref = com.length ? LIDO[com[0]] : null;
+    mapa.classList.toggle("nada", !com.length); BOX = {}; VB = null;
+    if(!ref){ svg.innerHTML = ""; $("tm_vis").hidden = true; return; }
+    CX = plano((ref.bb[0] + ref.bb[2])/2, (ref.bb[1] + ref.bb[3])/2);
+    com.forEach(function(c){ var b = LIDO[c].bb, a = CX([b[0], b[3]]), z = CX([b[2], b[1]]); BOX[c] = [a[0], a[1], z[0], z[1]]; });
+    var base = unir(["abr"]) || unir(["tot"]) || BOX[com[0]];
+    com.forEach(function(c){ var b = BOX[c]; LIDO[c].longe = Math.max(b[0] - base[2], base[0] - b[2], b[1] - base[3], base[1] - b[3], 0); });
+    svg.innerHTML = '<path class="gr"/>' + PINTA.filter(function(c){ return com.indexOf(c) >= 0; }).map(function(c){
+      var i = ITENS[c], k = caminho(c, CX), gr = i.gr || 1.7;
+      return '<g class="cam" data-k="' + c + '"><title>' + H(i.n) + '</title>' + (k.d ? '<path d="' + k.d + '" fill="' + (LIDO[c].geo.polys.length ? i.cor : "none") + '" fill-opacity="' + i.op + '" fill-rule="evenodd" stroke="' + i.cor + '" stroke-width="' + gr + '"' + (i.trac ? ' stroke-dasharray="6 5"' : "") + '/>' : "")
+        + (k.p ? '<path d="' + k.p + '" fill="none" stroke="' + i.cor + '" stroke-width="10"/>' : "") + '</g>';
+    }).join("");
+    $("tm_vis").hidden = !unir(["ci", "ca", "cr"]);
+    if($("tm_vis").hidden && vista === "car") vista = "imovel";
+    ir(vista, true);
+  }
+  function alvo(v){
+    var perto = function(ks){ return ks.filter(function(k){ return LIDO[k] && !(LIDO[k].longe > LONGE); }); }, b, min = .12;
+    if(v === "car") b = unir(["ci", "ca", "cr"]);
+    else if(BOX[v] && LIDO[v].longe > LONGE) b = unir([v].concat(perto(["abr", "tot"])));   // de outro lugar: mostra os dois
+    else if(BOX[v]){ b = BOX[v]; min = .5; }
+    b = b || unir(perto(["abr", "rem", "tot"])) || unir(Object.keys(BOX)); if(!b) return null;
+    var w = mapa.clientWidth || 500, h = mapa.clientHeight || 560, e = Math.max((b[2] - b[0])/(w - 70), (b[3] - b[1])/(h - 130), min);
+    return [(b[0] + b[2])/2 - w*e/2, (b[1] + b[3])/2 - h*e/2, w*e, h*e];
+  }
+  function por(q){
+    VB = q; svg.setAttribute("viewBox", q.join(" "));
+    var px = q[2]/(mapa.clientWidth || 500), base = Math.pow(10, Math.floor(Math.log10(70*px))), st = [1, 2, 5, 10].map(function(x){ return x*base; }).filter(function(x){ return x/px >= 70; })[0], d = "", x, y;
+    for(x = Math.ceil(q[0]/st)*st; x < q[0] + q[2]; x += st) d += "M" + x + " " + q[1] + "v" + q[3];
+    for(y = Math.ceil(q[1]/st)*st; y < q[1] + q[3]; y += st) d += "M" + q[0] + " " + y + "h" + q[2];
+    var gr = svg.querySelector(".gr"); if(gr) gr.setAttribute("d", d);
+    $("tm_esc").innerHTML = (st >= 1000 ? nf(st/1000, 0) + " km" : nf(st, 0) + " m") + '<i style="width:' + (st/px).toFixed(1) + 'px"></i>';
+  }
+  function ir(v, ja){
+    vista = v;
+    Array.prototype.forEach.call(document.querySelectorAll("#tm_vis button"), function(b){ var on = b.getAttribute("data-v") === (v === "car" ? "car" : "imovel"); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+    var z = alvo(v), a = VB, t0 = performance.now(), n = ++anim; if(!z) return;
+    if(ja || !a || document.hidden || matchMedia("(prefers-reduced-motion:reduce)").matches) return por(z);
+    (function passo(t){ if(n !== anim) return; var u = Math.min(1, Math.max(0, (t - t0)/380)); u = 1 - Math.pow(1 - u, 3); por(a.map(function(x, k){ return x + (z[k] - x)*u; })); if(u < 1) requestAnimationFrame(passo); })(t0);
+  }
+  function foco(k){
+    k = k || sel; if(!LIDO[k] || !BOX[k]) k = "";
+    mapa.classList.toggle("foco", !!k);
+    Array.prototype.forEach.call(svg.querySelectorAll(".cam"), function(p){ p.classList.toggle("alvo", p.getAttribute("data-k") === k); });
+    $("tm_rot").textContent = k ? ITENS[k].n : "";
+  }
+
+  /* ---------- legenda ---------- */
+  function simbolo(i, r){
+    var g = r.geo, x = g.polys.length ? '<rect x="2" y="2" width="22" height="12" rx="1" fill="' + i.cor + '" fill-opacity=".16" stroke="' + i.cor + '" stroke-width="2"' + (i.trac ? ' stroke-dasharray="4 2.5"' : "") + '/>'
+      : g.lines.length ? '<path d="M2 11 9 5l7 5 8-6" fill="none" stroke="' + i.cor + '" stroke-width="2.4"/>' : '<circle cx="13" cy="8" r="5" fill="' + i.cor + '"/>';
+    return '<svg width="26" height="16" aria-hidden="true">' + x + '</svg>';
+  }
+  function caixa(c){ var i = ITENS[c]; return i.t === "vet" ? document.querySelector('[data-m2vet="' + i.k + '"]') : (i.t === "car" ? document.querySelector('[data-m2car="' + i.k + '"]') : null); }
+  /* recado do próprio campo: arquivo recusado ou leitura em andamento */
+  function recado(c){
+    var i = ITENS[c], e, t;
+    if(i.t === "kml"){ e = i.k === "desap" ? $("rel_kml_status") : document.querySelector('[data-imvst="' + i.k + '"]'); t = e ? e.textContent.trim() : ""; return /^Não foi/.test(t) ? '<p class="tm-av">' + H(t) + '</p>' : ""; }
+    if(i.t === "cam"){ t = (($("mdp_cam_msg") || {}).textContent || "").trim(); return /Não consegui|nada dentro/.test(t) ? '<p class="tm-av">' + H(t) + '</p>' : ""; }
+    e = caixa(c); e = e && Array.prototype.filter.call(e.querySelectorAll(".m2-car-no"), function(x){ return /^Lendo/.test(x.textContent); })[0];
+    return e ? '<p class="tm-rec">' + H(e.textContent) + '</p>' : "";
+  }
+  function ajuda(i){ return i.q ? '<details class="tec-q"><summary aria-label="Como funciona" title="Como funciona">?</summary><p>' + H(i.q) + '</p></details>' : ""; }
+  function bt(a, c, txt, cls, extra){ return '<button type="button" class="tm-lk ' + (cls || "") + '" data-ac="' + a + '" data-c="' + c + '"' + (extra || "") + ' aria-label="' + txt + ": " + H(ITENS[c].n) + '">' + txt + '</button>'; }
+  function detalhe(c, r){
+    var i = ITENS[c], s = "", varios = i.t === "vet" || i.t === "benf" || i.t === "cam";
+    if(i.t === "vet") s = r.arqs.map(function(n, k){ return '<div class="tm-arq"><span title="' + H(n) + '">' + H(n) + '</span>' + bt("rem", c, "Remover", "rm", ' data-i="' + k + '"') + '</div>'; }).join("") + '<div class="tm-arq"><span>' + H(r.det) + '</span>' + bt("env", c, "Adicionar") + '</div>';
+    else if(varios) s = '<div class="tm-arq"><span>' + (i.t === "benf" ? "Nome, tipo e faixa abaixo do mapa" : "Tipo de cada camada abaixo do mapa") + '</span>' + bt("env", c, "Adicionar") + '</div>';
+    else { var t = [r.arqs[0], r.det].filter(Boolean).join(", "); s = '<div class="tm-arq"><span title="' + H(t) + '">' + H(t) + '</span>' + bt("env", c, "Trocar") + bt("rem", c, "Remover", "rm") + '</div>'; }
+    if(c === "rem"){ var so = $("imv_remdesap_soma"); if(so && !so.hidden && so.textContent) s += '<p class="tm-rec">' + H(so.textContent) + '</p>'; }
+    if(i.nota) s += '<p class="tm-rec">' + H(i.nota) + '</p>';
+    if(c === "cam") s += '<div class="tm-arq"><span></span>' + bt("modelo", c, "Modelo para o QGIS") + '</div>';
+    return s;
+  }
+  function semArquivo(c){
+    var i = ITENS[c], t = i.vazio || "";
+    if(i.t === "benf") t = "Ficha: " + (window.IMVB_textoFaixa ? window.IMVB_textoFaixa(i.k) : "ausentes");
+    return '<div class="tm-vz"><div class="n"><span>' + H(i.n) + ajuda(i) + '</span>' + (t ? '<small title="' + H(t) + '">' + H(t) + '</small>' : "") + '</div>' + (c === "cam" ? bt("modelo", c, "Modelo QGIS", "rm") : "") + bt("env", c, "Enviar") + recado(c) + '</div>';
+  }
+  var HTML = "";
+  function legenda(){
+    var vz = CHAVES.filter(function(c){ return !LIDO[c]; });
+    var s = GRUPOS.map(function(g){
+      var tem = g[1].filter(function(c){ return LIDO[c]; }); if(!tem.length) return "";
+      return '<h3>' + g[0] + '</h3>' + tem.map(function(c){
+        var r = LIDO[c], i = ITENS[c], on = c === sel;
+        return '<button type="button" class="tm-li' + (on ? " on" : "") + '" data-ac="sel" data-c="' + c + '" aria-expanded="' + on + '">' + simbolo(i, r) + '<span class="n">' + H(i.c || i.n) + '</span><span class="m">' + H(r.med) + '</span></button>'
+          + (r.longe > LONGE ? '<p class="tm-av">A ' + nf(r.longe/1000, 1) + ' km da área: confira se é deste imóvel.</p>' : "") + (on ? '<div class="tm-det">' + detalhe(c, r) + '</div>' : "") + recado(c);
+      }).join("");
+    }).join("") + (vz.length ? '<div class="tm-fal"><h3>Sem arquivo</h3>' + vz.map(semArquivo).join("") + '</div>' : "");
+    if(s === HTML) return;
+    HTML = s;
+    var a = document.activeElement, f = a && leg.contains(a) && a.getAttribute("data-c") ? '[data-c="' + a.getAttribute("data-c") + '"][data-ac="' + a.getAttribute("data-ac") + '"]' : "";
+    leg.innerHTML = s;
+    if(f){ var n = leg.querySelector(f) || leg.querySelector('[data-c="' + a.getAttribute("data-c") + '"]'); if(n) n.focus({ preventScroll:true }); }
+  }
+  function contar(){ return CHAVES.filter(function(c){ return LIDO[c]; }).length; }
+  window.TECMAPA_contar = function(){ return raiz ? contar() : null; };
+  function pintar(){
+    var mudou = false;
+    ["abr", "tot"].concat(CHAVES).forEach(function(c){ var s = bruto(c); if(SIG[c] === s) return; SIG[c] = s; try{ LIDO[c] = ler(c); }catch(e){ console.warn("mapa dos arquivos:", c, e); LIDO[c] = null; } mudou = true; });
+    if(sel && !LIDO[sel]) sel = "";
+    if(mudou){ if(BOX[vista] && !LIDO[vista]) vista = "imovel"; desenhar(); }
+    legenda(); if(mudou) foco();
+    var b = $("tec_base"), v = sel && /^(benf|cam)$/.test(ITENS[sel].t) ? sel : ""; if(b.getAttribute("data-ver") !== v) b.setAttribute("data-ver", v);
+    var n = $("tm_n"), t = contar() + " de " + CHAVES.length; if(n.textContent !== t) n.textContent = t;
+  }
+
+  /* ---------- comandos: apertam o botão do campo de sempre ---------- */
+  function enviar(c){
+    var i = ITENS[c], f = i.t === "kml" ? (i.k === "desap" ? $("rel_kml_file") : document.querySelector('[data-imvfile="' + i.k + '"]'))
+      : i.t === "vet" ? document.querySelector('[data-m2vetf="' + i.k + '"]') : i.t === "car" ? document.querySelector('[data-m2carf="' + i.k + '"]')
+      : i.t === "benf" ? $("imv_benf_file_" + i.k) : $("mdp_cam_file");
+    if(f) f.click();
+  }
+  function remover(c, k){
+    var i = ITENS[c], b;
+    if(i.t === "kml") return i.k === "desap" ? window.REL_kmlRemover() : window.IMV_remover(i.k);
+    b = i.t === "vet" ? document.querySelector('[data-m2vetx="' + i.k + '"][data-i="' + k + '"]') : document.querySelector('[data-m2carx="' + i.k + '"]');
+    if(b && confirm('Remover "' + (LIDO[c].arqs[k || 0] || i.n) + '" de "' + i.n + '"?')) b.click();
+  }
+  function escolher(c, rolar){
+    sel = sel === c ? "" : c;
+    pintar(); foco();
+    if(!sel) return ir("imovel");
+    // o que é pequeno perto do imóvel (ou está longe dele) ganha enquadramento próprio; o resto se vê no imóvel inteiro
+    var r = LIDO[sel], b = BOX[sel], z = alvo("imovel"), peq = b && z && Math.max((b[2] - b[0])/z[2], (b[3] - b[1])/z[3]) < .3;
+    ir(ITENS[sel].t === "car" ? "car" : (b && (peq || r.longe > LONGE) ? sel : "imovel"));
+    if(rolar){ var l = leg.querySelector(".tm-li.on"); if(l) l.scrollIntoView({ block:"nearest" }); }
+  }
+  function agendar(){ clearTimeout(agendar.t); agendar.t = setTimeout(function(){ if(ativo()) pintar(); }, 120); }
+  function ativo(){ var p = $("panel-desp1-tecnica"); return !!(p && p.classList.contains("ativa") && raiz.offsetWidth); }
+
+  function ligar(){
+    raiz = $("tec_mapa"); if(!raiz) return;
+    mapa = raiz.querySelector(".tm-mapa"); svg = mapa.querySelector("svg"); leg = raiz.querySelector(".tm-leg");
+    var card = $("tec_kmls_card"), porta = card.querySelector("[data-mzporta-file]");
+    $("tm_enviar").addEventListener("click", function(){ porta.click(); });
+    $("tm_vis").addEventListener("click", function(ev){ var b = ev.target.closest("[data-v]"); if(b) ir(b.getAttribute("data-v")); });
+    leg.addEventListener("click", function(ev){
+      var b = ev.target.closest("[data-ac]"); if(!b) return;
+      var a = b.getAttribute("data-ac"), c = b.getAttribute("data-c");
+      if(a === "sel") escolher(c); else if(a === "env") enviar(c); else if(a === "rem") remover(c, +b.getAttribute("data-i") || 0); else window.MDP_baixarModeloGpkg();
     });
+    leg.addEventListener("mouseover", function(ev){ var b = ev.target.closest(".tm-li"); foco(b && b.getAttribute("data-c")); });
+    leg.addEventListener("mouseleave", function(){ foco(); });
+    svg.addEventListener("click", function(ev){ var g = ev.target.closest(".cam"); if(g) escolher(g.getAttribute("data-k"), true); });
+    // soltar em qualquer lugar do cartão: a triagem (js/162) pergunta para onde vai cada um
+    var dentro = 0, temArq = function(ev){ return ev.dataTransfer && Array.prototype.indexOf.call(ev.dataTransfer.types || [], "Files") >= 0; };
+    card.addEventListener("dragenter", function(ev){ if(!temArq(ev)) return; ev.preventDefault(); dentro++; card.classList.add("tm-solta"); });
+    card.addEventListener("dragover", function(ev){ if(temArq(ev)) ev.preventDefault(); });
+    card.addEventListener("dragleave", function(ev){ if(temArq(ev) && --dentro <= 0){ dentro = 0; card.classList.remove("tm-solta"); } });
+    card.addEventListener("drop", function(ev){ if(!temArq(ev)) return; ev.preventDefault(); ev.stopPropagation(); dentro = 0; card.classList.remove("tm-solta"); window.MZ_portaReceber(ev.dataTransfer.files); });
+    // tudo o que muda nos campos de sempre aparece aqui
+    new MutationObserver(agendar).observe($("tec_base"), { childList:true, characterData:true, subtree:true });
+    card.addEventListener("input", agendar); card.addEventListener("change", agendar);
+    new ResizeObserver(function(){ if(ativo() && VB) ir(vista, true); }).observe(mapa);
+    new MutationObserver(agendar).observe($("panel-desp1-tecnica"), { attributes:true, attributeFilter:["class"] });
+    setInterval(function(){ if(ativo()) pintar(); }, 2000);
+    agendar();
   }
-
-  /* ---------- ligação ---------- */
-  function ativo(){ var p = $("panel-desp1-tecnica"); return !!(p && p.classList.contains("ativa")); }
-  function tick(){ if(ativo()) refrescarMinis(); }
-  function boot(){
-    var p = $("panel-desp1-tecnica"); if(!p) return;
-    new MutationObserver(function(){ if(ativo()){ setTimeout(tick, 120); } }).observe(p, { attributes:true, attributeFilter:["class"] });
-    document.addEventListener("change", function(ev){ if(ev.target.closest && ev.target.closest("#panel-desp1-tecnica")){ setTimeout(refrescarMinis, 700); } }, true);
-    setInterval(tick, 2000);
-    tick();
-  }
-  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", function(){ setTimeout(boot, 400); }); else setTimeout(boot, 400);
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", ligar); else ligar();
 })();
 </script>
 
@@ -67533,6 +67799,12 @@ window.MG_motion={abertura:abertura,cadastro:cadastro,fichas:fichas};
     ["benfnr", "Benfeitorias não reprodutivas", "kml", 0],
     ["benfr",  "Benfeitorias reprodutivas", "kml", 0],
     ["extras", "Camadas extras da planta (cercas, divisas, APP, RL…)", "kml gpkg", 0],
+    ["vet_sede",   "Sede do imóvel", "zip kml gpkg", 0],
+    ["vet_sigef",  "Parcelas SIGEF", "zip kml gpkg", 0],
+    ["vet_hidro",  "Curso hídrico identificado", "zip kml gpkg", 0],
+    ["car_imovel", "CAR: área do imóvel", "zip kml gpkg", 1],
+    ["car_app",    "CAR: preservação permanente", "zip kml gpkg", 1],
+    ["car_rl",     "CAR: reserva legal", "zip kml gpkg", 1],
     ["dxf",    "DXF complementar por cima da planta", "dxf", 1],
     ["",       "— não enviar —", "*", 0]
   ];
@@ -67545,7 +67817,15 @@ window.MG_motion={abertura:abertura,cadastro:cadastro,fichas:fichas};
     var ext = pExt(f.name), n = pSemAcento(f.name).replace(/\.[a-z0-9]+$/, "");
     if(ext === "dwg") return { d:"", aviso:"DWG não é lido aqui: no CAD, “Salvar como” DXF e solte o .dxf." };
     if(ext === "kmz") return { d:"", aviso:"KMZ é compactado: no Google Earth, salve como .kml." };
-    if(ext === "gpkg") return { d:"extras" };
+    if(ext === "zip" || ext === "gpkg"){                         // shapefile do SICAR/SIGEF, sede e curso hídrico (25/12/2026)
+      if(/sigef|parcela/.test(n)) return { d:"vet_sigef" };
+      if(/(^|[^a-z])sede([^a-z]|$)/.test(n)) return { d:"vet_sede" };
+      if(ext === "gpkg") return { d:"extras" };
+      if(/reserva.?legal|(^|[^a-z])rl([^a-z]|$)/.test(n)) return { d:"car_rl" };
+      if(/preserva|(^|[^a-z])apps?([^a-z]|$)/.test(n)) return { d:"car_app" };
+      if(/area.?do.?imovel|area.?imovel/.test(n)) return { d:"car_imovel" };
+      return { d:"", aviso:"Não reconheci pelo nome — escolha o destino." };
+    }
     if(ext === "dxf") return { d:"dxf" };
     if(ext !== "kml") return { d:"", aviso:"Tipo de arquivo não reconhecido." };
     if(/^enp[_-]/.test(n)) return { d:"extras" };
@@ -67563,6 +67843,7 @@ window.MG_motion={abertura:abertura,cadastro:cadastro,fichas:fichas};
   function portaAtual(d){                                      // arquivo que já ocupa um lugar de arquivo único
     if(d === "desap") return ($("rel_kml_nome") || {}).value || "";
     if(/^(area|remdesap|vias|app|hidro)$/.test(d)) return ($("imv_kml_" + d + "_nome") || {}).value || "";
+    if(/^car_/.test(d)){ try{ return (JSON.parse(($("d2m2_" + d) || {}).value || "null") || {}).arquivo || ""; }catch(e){ return ""; } }
     if(d === "dxf") return ($("mdp_dxf_nome") || {}).value || "";
     return "";
   }
@@ -67590,7 +67871,7 @@ window.MG_motion={abertura:abertura,cadastro:cadastro,fichas:fichas};
   function esperar(cond, ms){ return new Promise(function(res){ var t0 = Date.now(); (function ver(){ if(cond()) return res(true); if(Date.now() - t0 > (ms || 6000)) return res(false); setTimeout(ver, 80); })(); }); }
   async function portaEnviar(host){
     PORTA.enviando = true; portaRender(host);
-    var ordem = ["desap", "remdesap", "area", "vias", "app", "hidro", "benfnr", "benfr", "extras", "dxf"];   // o perímetro primeiro: a planta depende dele
+    var ordem = ["desap", "remdesap", "area", "vias", "app", "hidro", "benfnr", "benfr", "vet_sede", "vet_sigef", "vet_hidro", "car_imovel", "car_app", "car_rl", "extras", "dxf"];   // o perímetro primeiro: a planta depende dele
     for(var oi = 0; oi < ordem.length; oi++){
       var d = ordem[oi], its = PORTA.itens.filter(function(it){ return it.d === d && !it.feito; });
       if(!its.length) continue;
@@ -67598,6 +67879,11 @@ window.MG_motion={abertura:abertura,cadastro:cadastro,fichas:fichas};
         if(d === "benfnr" || d === "benfr"){
           var rb = await window.IMVB_receber(d === "benfr" ? "r" : "nr", its.map(function(it){ return it.f; }));
           its.forEach(function(it){ var falhou = rb.erros.some(function(e){ return String(e).indexOf(it.f.name) >= 0; }); it.feito = true; it.ok = !falhou; if(falhou) it.res = "Não foi possível ler este KML."; });
+          continue;
+        }
+        if(/^(vet|car)_/.test(d)){
+          var ev = await window.D2M2_receber(d, its.map(function(it){ return it.f; }));
+          its.forEach(function(it){ var er = ev.filter(function(e){ return e.indexOf(it.f.name + ": ") === 0; })[0]; it.feito = true; it.ok = !er; if(er) it.res = er.slice(it.f.name.length + 2); });
           continue;
         }
         if(d === "extras"){
@@ -71094,6 +71380,13 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
         + (d ? ' <button type="button" class="vbtn vbtn-ghost m2-car-b" data-m2carx="' + t + '">Remover</button>' : '');
     });
   }
+  // porta única de arquivos (js/162): "vet_sede", "vet_sigef", "vet_hidro", "car_imovel", "car_app" ou "car_rl"; devolve os erros
+  window.D2M2_receber = async function(dest, arqs){
+    var p = dest.split("_"), erros = [];
+    for(var i = 0; i < arqs.length; i++){ try{ await (p[0] === "car" ? importarCar : importarVet)(p[1], arqs[i]); }catch(e){ erros.push(arqs[i].name + ": " + (e && e.message || e)); } }
+    D2M2_render(); htmlCar(); if(p[0] === "vet") regerarVet(p[1]);
+    return erros;
+  };
   window.D2M2_htmlVetCar = function(){ try{ htmlCar(); }catch(e){ console.warn("vetores/CAR:", e); } };   // 12/11/2026: os quadros moram na aba Técnica
   /* ---------- modos (igual à DESP-2): Conteúdo do relatório · Formulário ---------- */
   function modoAtual(){ try{ return localStorage.getItem("d2m2_modo") === "form" ? "form" : "doc"; }catch(e){ return "doc"; } }
@@ -77493,6 +77786,7 @@ body.fbx-com-modal { overflow:hidden; }
     var n = 0;
     Array.prototype.forEach.call(card.querySelectorAll('textarea[id$="_dados"]'), function(t){ if(!t.closest("[hidden]") && String(t.value || "").trim()) n++; });   // [hidden] = cópias antigas das benfeitorias
     var lb = $("imv_benf_lista"); try{ var l = JSON.parse((lb && lb.value) || "[]"); if(Array.isArray(l) && l.length) n += l.length; }catch(e){}
+    var nm = window.TECMAPA_contar ? window.TECMAPA_contar() : null; if(nm != null) n = nm;   // o mesmo número da legenda (js/139)
     var proj = !!String((($("rel_kml_dados") || {}).value) || "").trim();
     var txt = n ? (n + (n === 1 ? " arquivo" : " arquivos") + " · área abrangida " + (proj ? "✓" : "—")) : "nenhum arquivo";
     if(r.textContent !== txt) r.textContent = txt;
@@ -84185,7 +84479,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.25-5';
+window.APP_VERSAO = '2026.12.25-6';
 window.APP_MINIMO = '2026.12.24-3';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.25-2';
@@ -90504,15 +90798,6 @@ window.MESA_NOVA = {
 #panel-desp1-tecnica .tec-lado > p:empty, #panel-desp1-tecnica .tec-lado > .av-sg-st:not(.erro){ display:none; }
 /* textos que só repetem o que a tela já mostra (os blocos vêm da DESP 2 e lá continuam inteiros) */
 #panel-desp1-tecnica :is(.tec-rot-lista .d2t-row > p.hint-auto, #tec_vet_slot .d2t-row > p.hint-auto, .m2-vet-dica){ display:none; }
-/* arquivos: nome à esquerda, arquivo à direita, uma linha para cada (as benfeitorias ficam como eram) */
-#panel-desp1-tecnica .imv-kml-grade{ gap:8px; }
-#panel-desp1-tecnica .imv-kml-grade > .vfield:not(.imv-benf){ display:grid; grid-template-columns:210px minmax(0,1fr); gap:4px 14px; align-items:center; padding:7px 12px; min-height:50px; box-sizing:border-box; }
-#panel-desp1-tecnica .imv-kml-grade > .vfield:not(.imv-benf) > label{ margin:0 !important; }
-#panel-desp1-tecnica .imv-kml-grade > .vfield:not(.imv-benf) > #imv_remdesap_soma{ grid-column:2; }
-#panel-desp1-tecnica .imv-kml-grade > .vfield:not(.imv-benf) .vbtn:not(.vbtn-sm){ padding:6px 12px; font-size:12px; min-height:0; }
-#panel-desp1-tecnica .imv-kml-grade > .vfield:not(.imv-benf) .tec-mini{ margin-left:0; }
-#panel-desp1-tecnica .imv-kml-grade > .vfield:not(.imv-benf) .tec-mini svg{ width:56px; height:34px; }
-@media (max-width:900px){ #panel-desp1-tecnica .imv-kml-grade > .vfield:not(.imv-benf){ grid-template-columns:minmax(0,1fr); } }
 /* o bloco traz o título; no painel das Invasões a seção já tem o dela */
 #mdp_cam_casa .tec-geo-sub{ display:none; }
 
