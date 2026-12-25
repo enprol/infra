@@ -39111,7 +39111,7 @@ function AV_gerarDescSituacao(){
       CAIXAS_ESTACA.push(caixaRot(p[0], p[1] + 1 - he/2 + .4, we, he, a));
     });
   }
-  var CAIXAS_ESTACA = [];   // zerada a cada folha (desenharFolha)
+  var CAIXAS_ESTACA = [], CAIXAS_DXF = [];   // zeradas a cada folha (desenharFolha)
   var EIXO_ESTACAS = true;  // 09/11/2026: o projeto do lote tem estacas? (a amostra do eixo na legenda só leva o estaqueamento se tiver)
   var NUMF = { off:0, total:1 };   // numeração GLOBAL das pranchas (geral + cada perímetro) — ver contagemFolhas()
   function desenharFixo(P, T, f){
@@ -39863,7 +39863,7 @@ function AV_gerarDescSituacao(){
     var m = 3, jan = [[MAPA.x + m, MAPA.y + m], [MAPA.x + MAPA.w - m, MAPA.y + m], [MAPA.x + MAPA.w - m, MAPA.y + MAPA.h - m], [MAPA.x + m, MAPA.y + MAPA.h - m]];
     return dxfRecortarArea(pol, jan);
   }
-  // 19/10/2026: reserva o lugar do "ÁREA N + ha" (mesma conta de desenharNomesAreas) para os rótulos de APP/RL desviarem dele
+  // 19/10/2026: reserva o lugar do "ÁREA N + ha" (lugarNomesAreas) para os rótulos de APP/RL desviarem dele
   /* 15/12/2026: nome da remanescente a desapropriar — tira estreita e comprida: vai logo acima do trecho dela que fica sob o nome,
      livre dos rótulos de vértice, e sobe até não bater no nome das outras áreas (postos) */
   function ybRem(pol, cx, w, h1, h2, hh, postos){
@@ -39879,13 +39879,16 @@ function AV_gerarDescSituacao(){
      as vizinhas continuam como contorno de contexto, sem o "ÁREA N + ha" (antes a prancha da remanescente mostrava as áreas 1 e 2).
      A planta geral segue com o nome de todas. */
   function aneisComNome(){ var L = aneisUtm(); return (geralAtivo() || L.length < 2) ? L : L.filter(function(a){ return a.i === ST.area; }); }
-  function reservarNomesAreas(P, T){
-    var ESC = geralAtivo() ? 2 : 1, tam = TAM.confMapa*.9*ESC*1.5, tam2 = TAM.dist*(ESC > 1 ? 1.8 : 1)*1.5;
-    if(ROT_P !== P){ ROT_P = P; ROT_OCUP = []; }
-    var tamBase = tam, postos = [];
-    aneisComNome().forEach(function(a){ tam = anelRem(a.i) ? tamBase*.7 : tamBase;   // "ÁREA 3 (REMANESCENTE)": nome comprido
-      var pol = a.v.map(function(q){ return [T.x(q.E), T.y(q.N)]; });
-      pol = polVisivel(pol); if(!pol) return;
+  /* 25/12/2026 (Fernando, CTD 023-CP): lugar do "ÁREA N + ha" numa conta só, usada por reservarNomesAreas e desenharNomesAreas.
+     (1) Posição ajustada à mão que cai FORA da folha é ignorada: a chave é o número interno da área (maior → menor), que muda de dono
+     quando o KML é trocado, e o nome sumia da prancha sem aviso. (2) Planta geral: os nomes não cobrem as áreas, os outros
+     nomes nem as indicações (afastarNomesGeral). Teste: app-html/test/mesa-nomes-areas.test.js */
+  function lugarNomesAreas(P, T){
+    var ESC = geralAtivo() ? 2 : 1;                                       // planta geral: identificação das áreas bem maior
+    var tamBase = TAM.confMapa*.9*ESC*1.5, tam2 = TAM.dist*(ESC > 1 ? 1.8 : 1)*1.5, postos = [], L = [];   // 19/10/2026: identificação da área 1,5x maior
+    aneisComNome().forEach(function(a){
+      var tam = anelRem(a.i) ? tamBase*.7 : tamBase;                      // "ÁREA 3 (REMANESCENTE)": nome comprido
+      var pol = polVisivel(a.v.map(function(q){ return [T.x(q.E), T.y(q.N)]; })); if(!pol) return;   // perímetro fora desta prancha
       var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
       pol.forEach(function(p){ x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
       var cx = (x0 + x1)/2, cy = (y0 + y1)/2;
@@ -39893,13 +39896,111 @@ function AV_gerarDescSituacao(){
       var h1 = tam*.3528*.78, h2 = tam2*.3528*.78, hh = h1 + 1 + h2;
       var w = Math.max(P.largura(t1, { tam:tam, bold:true }), P.largura(t2, { tam:tam2, bold:true })) + 1.6;
       var dentro = ptEmPoli(cx, cy, pol) && (x1 - x0) > w + 2 && (y1 - y0) > hh + 2;
-      var yb = dentro ? cy - hh/2 + h1 : y0 - 3 - h2 - 1, man = rotPosDe(chaveArea(a.i));
-      if(!dentro && yb - h1 < MAPA.y + 1) yb = y1 + 3 + h1;           // sem espaço acima (perímetro cortado pela janela): vai abaixo
+      var yb = dentro ? cy - hh/2 + h1 : y0 - 3 - h2 - 1;                 // dentro quando cabe; senão logo acima do perímetro
+      if(!dentro && yb - h1 < MAPA.y + 1) yb = y1 + 3 + h1;               // sem espaço acima (perímetro cortado pela janela): vai abaixo
+      var man = rotPosDe(chaveArea(a.i));                                 // movido à mão na composição (14/10/2026)
+      if(man && !noMapa([T.x(man.E), T.y(man.N)], -2)) man = null;
       if(anelRem(a.i)){ var yr = ybRem(pol, cx, w, h1, h2, hh, postos); if(yr != null) yb = yr; }
       if(man){ cx = T.x(man.E); yb = T.y(man.N) - hh/2 + h1; }
-      postos.push({ x:cx, y:yb - h1 + hh/2, w:w, h:hh });
-      ROT_OCUP.push({ x:cx, y:yb - h1 + hh/2, w:w, h:hh + .6 });
+      var o = { i:a.i, x:cx, y:yb - h1 + hh/2, w:w, h:hh, h1:h1, h2:h2, t1:t1, t2:t2, tam:tam, tam2:tam2, pol:pol, dentro:dentro, man:!!man };
+      postos.push(o); L.push(o);
     });
+    if(geralAtivo()) afastarNomesGeral(L, caixasIndicacoes(P, T), CAIXAS_ESTACA.concat(CAIXAS_DXF, ROT_P === P ? ROT_OCUP.filter(function(b){ return !b.nome; }).map(function(b){ return [b.x - b.w/2, b.y - b.h/2, b.x + b.w/2, b.y + b.h/2]; }) : []));
+    return L;
+  }
+  // o retângulo de centro (x,y) encosta no polígono, com folga m? 1 = no contorno; 2 = inteiro dentro; 0 = não
+  function retTocaPoli(x, y, w, h, pol, m){
+    var X0 = x - w/2 - m, X1 = x + w/2 + m, Y0 = y - h/2 - m, Y1 = y + h/2 + m;
+    for(var i = 0, j = pol.length - 1; i < pol.length; j = i++){
+      var a = pol[j], b = pol[i], dx = b[0] - a[0], dy = b[1] - a[1], t0 = 0, t1 = 1;
+      if(Math.max(a[0], b[0]) < X0 || Math.min(a[0], b[0]) > X1 || Math.max(a[1], b[1]) < Y0 || Math.min(a[1], b[1]) > Y1) continue;
+      var ok = [[-dx, a[0] - X0], [dx, X1 - a[0]], [-dy, a[1] - Y0], [dy, Y1 - a[1]]].every(function(q){
+        if(Math.abs(q[0]) < 1e-9) return q[1] >= 0;
+        var r = q[1]/q[0]; if(q[0] < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r);
+        return t0 <= t1;
+      });
+      if(ok) return 1;
+    }
+    return ptEmPoli(x, y, pol) ? 2 : 0;
+  }
+  // menor distância do retângulo de centro (x,y) aos vértices e meios dos lados do polígono
+  function distRetPoli(x, y, w, h, pts){
+    var d = Infinity;
+    for(var i = 0; i < pts.length; i++) d = Math.min(d, Math.hypot(Math.max(0, Math.abs(pts[i][0] - x) - w/2), Math.max(0, Math.abs(pts[i][1] - y) - h/2)));
+    return d;
+  }
+  // caixas das indicações que saem nesta folha (balão numerado ou texto na ponta da haste) — mesma conta de desenharLeaders
+  function caixasIndicacoes(P, T){
+    var L = leadersLer(), tam = TAM.leader, lh = tam*.3528*1.28, NUMS = L.some(function(c){ return c.obs; }) ? obsNumeros() : {}, R = [];
+    L.forEach(function(c){
+      if((c.obs && !NUMS[c.obs] && typeof window.BNF_lerLinhas === "function") || !isFinite(c.aE) || !isFinite(c.aN) || (!c.off && (!isFinite(c.bE) || !isFinite(c.bN)))) return;
+      var A = [T.x(c.aE), T.y(c.aN)], B = c.off ? [A[0] + c.off[0], A[1] + c.off[1]] : [T.x(c.bE), T.y(c.bN)];
+      if(c.obs ? !noMapa(A, -1) : (!noMapa(A, -1) && !noMapa(B, -1))) return;
+      if(Math.hypot(A[0] - B[0], A[1] - B[1]) < .8) return;
+      if(!c.circ){
+        var lado = (c.lado === 1 || c.lado === -1) ? c.lado : (A[0] <= B[0] ? 1 : -1), ls = String(c.txt || "").split("\n"), y0 = B[1] - (ls.length - 1)*lh/2 + tam*.3528*.34;
+        var lw = Math.max.apply(null, ls.map(function(t){ return t ? P.largura(t, { tam:tam, bold:true }) : 0; })) + 4.9, x0 = lado === 1 ? B[0] : B[0] - lw;
+        R.push([x0, y0 - tam*.3528*.85, x0 + lw, y0 + (ls.length - 1)*lh + tam*.3528*.3]);
+        return;
+      }
+      var lc = String((c.obs && NUMS[c.obs]) || c.txt || "").split("\n");
+      var wc = Math.max.apply(null, lc.map(function(t){ return t ? P.largura(t, { tam:8.5, bold:true }) : 0; })), rc = Math.max(3.4, Math.hypot(wc/2, lc.length*8.5*.3528*1.15/2) + 1);
+      if(c.off) B = [Math.max(MAPA.x + rc + 1, Math.min(MAPA.x + MAPA.w - rc - 1, B[0])), Math.max(MAPA.y + rc + 1, Math.min(MAPA.y + MAPA.h - rc - 1, B[1]))];
+      R.push([B[0] - rc, B[1] - rc, B[0] + rc, B[1] + rc]);
+    });
+    return R;
+  }
+  /* planta geral — quem anda e quanto:
+     · movido à mão: só se cobrir uma área ou uma indicação (balão ou texto), e só o mínimo para sair de cima (até 10 mm; sem lugar, fica onde está);
+     · automático que não cobre nada (ou cabe inteiro dentro da própria área): fica no lugar padrão;
+     · automático que cobre área, outro nome ou indicação: vai para o lugar livre mais perto da área DELE (de preferência mais perto dela do
+       que das vizinhas; até 60 mm); sem lugar, fica no padrão. Ao andar, evita se der (evitar)
+       os números das estacas, os rótulos de RL/APP e os textos do DXF importado (CTD 021-CP). */
+  function afastarNomesGeral(L, indic, evitar){
+    var naIndicacao = function(o, x, y){ return indic.some(function(b){ return caixasSeCruzam([x - o.w/2, y - o.h/2, x + o.w/2, y + o.h/2], b, .4); }); };
+    var pts = L.map(function(o){ var r = []; o.pol.forEach(function(a, k){ var b = o.pol[(k + 1) % o.pol.length], n = Math.max(1, Math.min(20, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])/2))); for(var q = 0; q < n; q++) r.push([a[0] + (b[0] - a[0])*q/n, a[1] + (b[1] - a[1])*q/n]); }); return r; });
+    // inteiro dentro da própria área pode; em cima de contorno ou dentro de outra, não
+    var cobre = function(o, x, y){ return L.some(function(q){ var r = retTocaPoli(x, y, o.w, o.h, q.pol, .8); return r === 1 || (r === 2 && q !== o); }); };
+    var postos = L.filter(function(o){ return o.man; });
+    postos.forEach(function(o){
+      if(!cobre(o, o.x, o.y) && !naIndicacao(o, o.x, o.y)) return;
+      var m = null, md = 10.01, m2 = null, md2 = cobre(o, o.x, o.y) ? 10.01 : 0;   // m2: sem lugar livre das indicações, ao menos descobre a área
+      for(var i = -20; i <= 20; i++) for(var j = -20; j <= 20; j++){
+        var d = Math.hypot(i, j)/2, x = o.x + i/2, y = o.y + j/2; if((d >= md && d >= md2) || !noMapa([x, y], -2) || cobre(o, x, y)) continue;
+        if(postos.some(function(b){ return b !== o && Math.abs(b.x - x) < (b.w + o.w)/2 + .4 && Math.abs(b.y - y) < (b.h + o.h)/2 + .4; })) continue;
+        if(d < md2){ md2 = d; m2 = [x, y]; }
+        if(d < md && !naIndicacao(o, x, y)){ md = d; m = [x, y]; }
+      }
+      if((m = m || m2)){ o.x = m[0]; o.y = m[1]; }
+    });
+    // cantos do norte (acima, à direita) e da escala gráfica (abaixo, à esquerda)
+    var cantos = [[MAPA.x + MAPA.w - 22, MAPA.y, MAPA.x + MAPA.w, MAPA.y + 30], [MAPA.x, MAPA.y + MAPA.h - 17, MAPA.x + 66, MAPA.y + MAPA.h]];
+    L.forEach(function(o, k){
+      if(o.man) return;
+      var livre = function(x, y){
+        return !cobre(o, x, y) && !naIndicacao(o, x, y) &&
+               !postos.some(function(b){ return Math.abs(b.x - x) < (b.w + o.w)/2 + .8 && Math.abs(b.y - y) < (b.h + o.h)/2 + .8; });
+      };
+      if(!livre(o.x, o.y)){                                               // "dentro" vem da caixa da área: faixa inclinada engana (CTD 021-CP)
+        var melhor = null, mc = Infinity, bx = o.x, by = o.y;
+        for(var i = -40; i <= 40; i++) for(var j = -40; j <= 40; j++){
+          var x = bx + i*1.5, y = by + j*1.5, cx = [x - o.w/2, y - o.h/2, x + o.w/2, y + o.h/2];
+          if(cx[0] < MAPA.x + 2 || cx[1] < MAPA.y + 2 || cx[2] > MAPA.x + MAPA.w - 2 || cx[3] > MAPA.y + MAPA.h - 2) continue;
+          var d = ptEmPoli(x, y, o.pol) ? 0 : distRetPoli(x, y, o.w, o.h, pts[k]), c = d + Math.hypot(i, j)*.15; if(c >= mc) continue;
+          if(cantos.some(function(b){ return caixasSeCruzam(cx, b, 0); })) continue;
+          pts.forEach(function(p, z){ if(z !== k && distRetPoli(x, y, o.w, o.h, p) < d + 1) c += 12; });
+          evitar.forEach(function(b){ if(caixasSeCruzam(cx, b, .3)) c += 8; });
+          if(c >= mc || !livre(x, y)) continue;
+          mc = c; melhor = [x, y];
+        }
+        if(melhor){ o.x = melhor[0]; o.y = melhor[1]; o.dentro = ptEmPoli(o.x, o.y, o.pol); }
+      }
+      postos.push(o);
+    });
+  }
+  function reservarNomesAreas(P, T){
+    if(ROT_P !== P){ ROT_P = P; ROT_OCUP = []; }
+    lugarNomesAreas(P, T).forEach(function(o){ ROT_OCUP.push({ x:o.x, y:o.y, w:o.w, h:o.h + .6, nome:1 }); });
   }
   /* 21/12/2026: planta dividida — o "ÁREA + ha" automático cai no meio do trecho visível, em cima do eixo, e podia cobrir o número da
      estaca. Vai para o lugar livre mais próximo (de 1 em 1 mm, até 24 mm) que ainda fica inteiro dentro da área e não bate nos rótulos de
@@ -39919,30 +40020,13 @@ function AV_gerarDescSituacao(){
     return melhor || [cx, cy];
   }
   function desenharNomesAreas(P, T, dividida){ CAMDXF(P, "ENP_AREA_TEXTO");
-    var ESC_GERAL_TXT = geralAtivo() ? 2 : 1;   // planta geral: identificação das áreas bem maior
-    var tam = TAM.confMapa*.9*ESC_GERAL_TXT*1.5, tam2 = TAM.dist*(ESC_GERAL_TXT > 1 ? 1.8 : 1)*1.5;   // 19/10/2026: identificação da área 1,5x maior
-    var tamBase = tam, postos = [];
-    aneisComNome().forEach(function(a){ tam = anelRem(a.i) ? tamBase*.7 : tamBase;   // "ÁREA 3 (REMANESCENTE)": nome comprido
-      var pol = a.v.map(function(q){ return [T.x(q.E), T.y(q.N)]; });
-      pol = polVisivel(pol); if(!pol) return;                      // perímetro fora desta prancha
-      var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-      pol.forEach(function(p){ x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
-      var cx = (x0 + x1)/2, cy = (y0 + y1)/2;
-      var t1 = aneisUtm().length > 1 ? rotArea(a.i) : "ÁREA", t2 = br(a.area_m2/10000, 4) + " ha";
-      var h1 = tam*.3528*.78, h2 = tam2*.3528*.78, hh = h1 + 1 + h2;
-      var w = Math.max(P.largura(t1, { tam:tam, bold:true }), P.largura(t2, { tam:tam2, bold:true })) + 1.6;
-      var dentro = ptEmPoli(cx, cy, pol) && (x1 - x0) > w + 2 && (y1 - y0) > hh + 2;
-      var yb = dentro ? cy - hh/2 + h1 : y0 - 3 - h2 - 1;          // dentro quando cabe; senão logo acima do perímetro
-      if(!dentro && yb - h1 < MAPA.y + 1) yb = y1 + 3 + h1;        // sem espaço acima (perímetro cortado pela janela): vai abaixo
-      var man = rotPosDe(chaveArea(a.i));                               // movido à mão na composição (14/10/2026)
-      if(anelRem(a.i)){ var yr = ybRem(pol, cx, w, h1, h2, hh, postos); if(yr != null) yb = yr; }
-      if(man){ cx = T.x(man.E); yb = T.y(man.N) - hh/2 + h1; }
-      else if(dividida && dentro && !anelRem(a.i)){ var dv = desviarEstaca(cx, yb - h1 + hh/2, w, hh, pol); cx = dv[0]; yb = dv[1] - hh/2 + h1; }
-      postos.push({ x:cx, y:yb - h1 + hh/2, w:w, h:hh });
-      if(!noMapa([cx, yb], -2)) return;
-      hitAdd({ tipo:"rot", key:chaveArea(a.i), cx:cx, cy:yb - h1 + hh/2, w:w, h:hh + .6, ang:0 });
-      P.texto(cx, yb, t1, { tam:tam, bold:true, align:"center", cor:"#14425f", halo:true });
-      P.texto(cx, yb + 1 + h2, t2, { tam:tam2, bold:true, align:"center", cor:"#14425f", halo:true });
+    lugarNomesAreas(P, T).forEach(function(o){
+      if(!o.man && dividida && o.dentro && !anelRem(o.i)){ var dv = desviarEstaca(o.x, o.y, o.w, o.h, o.pol); o.x = dv[0]; o.y = dv[1]; }
+      var yb = o.y - o.h/2 + o.h1;
+      if(!noMapa([o.x, yb], -2)) return;
+      hitAdd({ tipo:"rot", key:chaveArea(o.i), cx:o.x, cy:o.y, w:o.w, h:o.h + .6, ang:0, man:o.man });
+      P.texto(o.x, yb, o.t1, { tam:o.tam, bold:true, align:"center", cor:"#14425f", halo:true });
+      P.texto(o.x, yb + 1 + o.h2, o.t2, { tam:o.tam2, bold:true, align:"center", cor:"#14425f", halo:true });
     });
   }
   function desenharResumoAreas(P, x, y, larg){
@@ -41175,6 +41259,10 @@ function AV_gerarDescSituacao(){
         var al = p.ha === 1 ? "center" : (p.ha === 2 ? "right" : "left"), rr = rot*Math.PI/180, sh = p.va === 2 ? -h/2 : (p.va === 3 ? -h : (p.va === 1 ? h*.3 : 0));   // meio/topo: desce a linha de base; embaixo (1): sobe a linha de base acima das descendentes
         var x = p.x - Math.sin(rr)*sh, y = p.y + Math.cos(rr)*sh;
         P.texto(T.x(x), T.y(y), p.txt, { tam:tam, rot:rot, align:al, cor:p.cor, fam:fam, escX:escX, ital:Math.abs(p.obl || 0) > 4 });
+        if(geralAtivo()){                                                             // caixa ocupada: o "ÁREA N" da planta geral evita estes textos
+          var wx = P.largura(p.txt, { tam:tam, fam:fam })*(escX || 1), hx = tam*.3528*.75, rx = (rot || 0)*Math.PI/180, mx = al === "center" ? 0 : (al === "right" ? -wx/2 : wx/2);
+          CAIXAS_DXF.push(caixaRot(T.x(x) + mx*Math.cos(rx) - hx/2*Math.sin(rx), T.y(y) - mx*Math.sin(rx) - hx/2*Math.cos(rx), wx, hx, rot || 0));
+        }
         return;
       }
       if(p.k === "M"){ var opM = p.op == null ? 1 : p.op; for(var si = 0; si + 1 < p.pts.length; si += 2){ var a1 = p.pts[si], a2 = p.pts[si + 1], xa = T.x(a1[0]), ya = T.y(a1[1]), xb = T.x(a2[0]), yb = T.y(a2[1]), lm = Math.hypot(xb - xa, yb - ya);
@@ -41270,7 +41358,7 @@ function AV_gerarDescSituacao(){
 
     /* ---------- janela do mapa ---------- */
     ROT_OCUP = [];                 // 21/12/2026: no PDF o pintor é o mesmo em todas as folhas e os rótulos da folha 1 seguiam "ocupando" lugar na 2
-    CAIXAS_ESTACA = [];
+    CAIXAS_ESTACA = []; CAIXAS_DXF = [];
     CAMDXF(P, "ENP_MAPA_MOLDURA");
     P.ret(MAPA2.x, MAPA2.y, MAPA2.w, MAPA2.h, { peso:.3 });
     P.clip(MAPA2.x, MAPA2.y, MAPA2.w, MAPA2.h);
@@ -83856,7 +83944,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.24-5';
+window.APP_VERSAO = '2026.12.25-1';
 window.APP_MINIMO = '2026.12.24-3';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.24-3';
