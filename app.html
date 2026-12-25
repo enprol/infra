@@ -5454,13 +5454,13 @@ table,input[type="number"]{font-variant-numeric:tabular-nums}
     $("cadLoadPassos").innerHTML = PASSOS.map(function(p, k){ return '<span class="' + (k < i ? "feito" : (k === i ? "atual" : "")) + '">' + (k < i ? "✓ " : "") + p + '</span>'; }).join("");
   }
   var CL = window.CAD_load = {
-    mostrar: function(titulo, passo, sub, lista){
+    mostrar: function(titulo, passo, sub, lista, dica){
       if(!el) return; t0 = Date.now(); PASSOS = lista || PASSOS_ABRIR;
       $("cadLoadTit").textContent = titulo || "Abrindo cadastro…";
       CL.passo(passo || 0, sub || "", null);
       el.hidden = false;
       clearTimeout(CL._dica);
-      CL._dica = setTimeout(function(){ var d = $("cadLoadDica"); if(d && !el.hidden) d.textContent = "Cadastros com muitas fotos podem levar alguns segundos — não feche a página."; }, 4000);
+      CL._dica = setTimeout(function(){ var d = $("cadLoadDica"); if(d && !el.hidden) d.textContent = dica || "Cadastros com muitas fotos podem levar alguns segundos — não feche a página."; }, 4000);
     },
     passo: function(i, sub, pct){
       if(!el) return;
@@ -8969,7 +8969,6 @@ A Nota Agronômica (N.A.) varia de 0,00 a 1,00, sendo que valores mais próximos
 
   <div class="vactions">
     <button class="vbtn vbtn-primary" onclick="AVFTN_gerarPDF()">📄 Gerar PDF — Avaliação da terra nua</button>
-    <button class="vbtn vbtn-primary" onclick="WORD_avaliacaoFtn()">📝 Baixar Word — Avaliação da terra nua</button>
     <button class="vbtn vbtn-ghost" onclick="AV_recalcular()">↻ Recalcular</button>
   </div>
 </div>
@@ -21465,7 +21464,9 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     { k:"amo", t:"Planilha da Amostra e Mapa de Localização dos Dados de Mercado", capa:["PLANILHA DA AMOSTRA E MAPA DE LOCALIZAÇÃO", "DOS DADOS DE MERCADO"] },
     { k:"art", t:"Anotação de Responsabilidade Técnica (ART)", capa:["ANOTAÇÃO DE RESPONSABILIDADE", "TÉCNICA (ART)"] }
   ];
-  const ANX_OPCIONAL = { orc:true };                                                 // 16/12/2026 (Fernando): existe, mas só sai quando marcado à mão (as tabelas vão nos custos do SGPD)
+  /* só saem no material técnico quando marcados à mão: Orçamentos (16/12/2026) e Planta e Memorial (25/12/2026, Fernando) vão no SGPD em campo próprio.
+     Nas Invasões não há SGPD: a planta continua marcada. */
+  function anxOpcional(k){ return k === "orc" || (k === "pla" && !(window.INV_ativo && window.INV_ativo())); }
   let ANX_SEL = null;                                                                // seleção do "Baixar material técnico" (null = os disponíveis, menos os opcionais)
   let ANX_AVULSO = false;                                                            // orçamentos para o SGPD: sem folha de rosto
   // só benfeitorias: Orçamentos e Metodologia vêm primeiro (15/12/2026); nos demais casos, a ordem de sempre
@@ -21480,7 +21481,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
   }
   function anxPlano(){
     const d = anxDisponiveis(), R = ["I","II","III","IV","V","VI","VII","VIII","IX","X"]; let n = 0; const o = {};
-    anxOrdem().forEach(function(a){ if(d[a.k] && (ANX_SEL ? ANX_SEL[a.k] : !ANX_OPCIONAL[a.k])) o[a.k] = R[n++]; });
+    anxOrdem().forEach(function(a){ if(d[a.k] && (ANX_SEL ? ANX_SEL[a.k] : !anxOpcional(a.k))) o[a.k] = R[n++]; });
     return o;
   }
   // folha de rosto do anexo (centrada na área de texto: manual §2.1)
@@ -22782,7 +22783,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     });
   };
   /* 16/12/2026 (Fernando, pedido do fiscal): as tabelas do RGV vão SÓ em "Tabela de Custos/Memória de Cálculo" de cada custo de benfeitoria no
-     SGPD; o material técnico sai sem o anexo Orçamentos (ANX_OPCIONAL). Volta a ser o PDF com as tabelas; a folha timbrada de 15/12, que remetia
+     SGPD; o material técnico sai sem o anexo Orçamentos (anxOpcional). Volta a ser o PDF com as tabelas; a folha timbrada de 15/12, que remetia
      ao Memorial de Cálculo, acabou. Documento avulso: sem folha de rosto nem número de anexo. Devolve os bytes do PDF. */
   window.AVFTN_orcamentoSgpd = async function(){
     const b = await window.AVFTN_buildBytes({ sel:{ orc:true }, memorial:false, so:"orc", avulso:true });
@@ -22791,7 +22792,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
   };
   // o que este cadastro tem para os anexos (o botão "Baixar material técnico" usa para habilitar/numerar)
   window.AVFTN_disponiveis = function(){ try{ return anxDisponiveis(); }catch(e){ return { rot:true }; } };
-  window.AVFTN_anexosOrdem = function(){ return anxOrdem().map(function(x){ return { k:x.k, t:x.t, opcional:!!ANX_OPCIONAL[x.k] }; }); };
+  window.AVFTN_anexosOrdem = function(){ return anxOrdem().map(function(x){ return { k:x.k, t:x.t, opcional:anxOpcional(x.k) }; }); };
   // folha de rosto de uma parte do material técnico (PDF de uma página)
   // capa única do material técnico (15/10/2026): CTD/SPS no título, sumário numerado por DESP.
   // grupos = [{ n:1, t:"DESP 1", itens:["Ficha …", …] }, …]
@@ -47614,7 +47615,6 @@ function AV_gerarDescSituacao(){
   window.WORD_ficha = function(){ gerarWord("panel-vistoria", "Ficha_de_Vistoria.docx"); };
   window.WORD_gerarPainel = gerarWord;
   window.WORD_avaliacao = async function(){ await window.AV_comModo("obs", async function(){ await gerarWord("panel-avaliacao", "Laudo_de_Avaliacao.docx"); }); };
-  window.WORD_avaliacaoFtn = async function(){ if(window.AVFTN_abrangencia && !window.AVFTN_abrangencia().tn){ alert("Este cadastro não tem amostra do SisDEA importada (DESP 3 › Terra Nua), então não avalia terra nua. O Word desta aba traz só a avaliação da terra nua."); return; } await window.AV_comModo("ftn", async function(){ await gerarWord("panel-avaliacao-ftn", "Avaliacao_da_Terra_Nua.docx"); }); };
 })();
 </script>
 <script>
@@ -68532,8 +68532,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     { painel:"panel-avaliacao-ftn", grupo:D3, docs:[
       { id:"avftn", nome:"Avaliação da terra nua (FTN)", semBaixar:true, formatos:{ pdf:{ fn:"AVFTN_gerarPDF", previa:function(){
           if(typeof window.AVFTN_buildBytes !== "function") throw new Error("gerador indisponível");
-          return Promise.resolve(window.AVFTN_buildBytes()).then(function(b){ return { blob:new Blob([b], { type:"application/pdf" }), nome:"Avaliacao_terra_nua.pdf" }; }); } },
-        word:{ fn:"WORD_avaliacaoFtn" } } } ] },
+          return Promise.resolve(window.AVFTN_buildBytes()).then(function(b){ return { blob:new Blob([b], { type:"application/pdf" }), nome:"Avaliacao_terra_nua.pdf" }; }); } } } } ] },   // 25/12/2026 (Fernando): sem Word, nunca foi usado
     { painel:"panel-ccu", grupo:D3, titulo:"Tabela CCU", docs:[
       { id:"ccu", nome:"Tabela CCU (PDF unificado)", formatos:{ pdf:{ fn:"CCU_gerarPDF", previa:"captura" } } } ] },
     { painel:"panel-foto", grupo:D3, titulo:"Relatório Fotográfico", docs:[
@@ -68741,14 +68740,11 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     // 20/10/2026: documentos impressos pelo Parecer (Jurídico) — aqui só a pré-visualização, com a nota do porquê
     var soPrevia = temPrevia && (docs[0].soPrevia || docs[0].semBaixar), comNota = temPrevia && docs[0].soPrevia;   // semBaixar = mesmo botão, sem a nota (é a própria aba do Parecer)
     ac.innerHTML = (temPrevia ? '<button type="button" class="doc-btn' + (soPrevia ? ' pri' : '') + '" data-a="previa" title="Mostra como o PDF vai ficar, sem salvar nada">' + ICO.olho + 'Pré-visualizar</button>' : '') +
-      // 12/12/2026 (revisão): sem "Baixar…", mas com Word → botão Word discreto (era o único caminho para o .docx da Avaliação FTN)
-      (soPrevia && !comNota && docs[0].formatos.word ? '<button type="button" class="doc-btn" data-a="word" title="Baixar em Word (.docx) para revisão">' + ICO.word + 'Word</button>' : '') +
       (soPrevia ? (comNota ? '<p class="doc-nota-prev" role="note"><b>Somente pré-visualização.</b> Este documento é impresso pela aba <b>Parecer para Regularização Fundiária e Documental</b> (Jurídico), no botão <b>Baixar material técnico</b>, para que saia uma única versão oficial junto com o DESP 1.</p>' : '')
         : '<button type="button" class="doc-btn pri" data-a="baixar" aria-haspopup="dialog" title="Escolher formato e baixar">' + ICO.baixar + 'Baixar…</button>');
     ac.addEventListener("click", function(ev){
       var b = ev.target.closest && ev.target.closest("button[data-a]"); if(!b) return;
       if(b.getAttribute("data-a") === "previa") previa(docs[0], docs[0].partes ? partesPadrao(docs[0]) : null, b);
-      else if(b.getAttribute("data-a") === "word"){ b.disabled = true; Promise.resolve().then(function(){ return baixar(docs[0], "word"); }).catch(function(e){ alert("Não foi possível gerar o Word: " + (e && e.message || e)); }).then(function(){ b.disabled = false; }); }
       else abrirDialogo(cfg, b);
     });
     barra.appendChild(ac);
@@ -82871,7 +82867,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
     var off = extra && extra.off;
     return '<label class="mtec-item' + (extra && extra.sub ? " sub" : "") + (off ? " off" : "") + '" data-k="' + it.k + '">'
       + '<input type="checkbox" data-k="' + it.k + '"' + (sel[it.k] && !off ? " checked" : "") + (off ? " disabled" : "") + '>'
-      + '<span class="t">' + (extra && extra.anx ? '<span class="anx" data-anx="' + it.k + '"></span>' : "") + esc(it.t) + (off ? '<small>' + esc(off) + '</small>' : it.opcional ? '<small>opcional, desmarcado por padrão: no SGPD as tabelas vão nos custos das benfeitorias</small>' : "") + '</span>'
+      + '<span class="t">' + (extra && extra.anx ? '<span class="anx" data-anx="' + it.k + '"></span>' : "") + esc(it.t) + (off ? '<small>' + esc(off) + '</small>' : it.opcional ? '<small>opcional, desmarcado por padrão: ' + (it.k === "pla" ? 'no SGPD a planta e o memorial vão em anexo próprio' : 'no SGPD as tabelas vão nos custos das benfeitorias') + '</small>' : "") + '</span>'
       + '<span class="mtec-chip" data-st="' + it.k + '" hidden></span></label>';
   }
   function montar(){
@@ -82958,7 +82954,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
     disp = window.AVFTN_disponiveis ? window.AVFTN_disponiveis() : { rot:true };
     ANX = anexos();
     todos().forEach(function(it){ if(!(it.k in sel)) sel[it.k] = !it.opcional; });
-    ANX.forEach(function(a){ if(a.opcional) sel[a.k] = false; });                      // 16/12/2026: Orçamentos nasce desmarcado toda vez que a janela abre
+    ANX.forEach(function(a){ if(a.opcional) sel[a.k] = false; });                      // 16/12/2026: Orçamentos (e, desde 25/12, Planta e Memorial) nasce desmarcado toda vez que a janela abre
     irPasso(1); pend = null; regFeita = null;
     montar();
     lerEntregas();
@@ -83200,7 +83196,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
     if(t.closest("#mtec_ver")){ gerar("ver"); return; }
     var b = t.closest("[data-todos]"); if(!b || gerando) return;
     var lista = (b.getAttribute("data-todos") === "1" ? P1 : [D2M2, MEM].concat(ANX)).filter(vis);
-    lista = lista.filter(function(it){ return !it.opcional || sel[it.k]; });          // "Marcar todos" não liga o opcional (Orçamentos); "Desmarcar todos" desliga
+    lista = lista.filter(function(it){ return !it.opcional || sel[it.k]; });          // "Marcar todos" não liga os opcionais; "Desmarcar todos" desliga
     var algum = lista.some(function(it){ var c = document.querySelector('#mtec_corpo input[data-k="' + it.k + '"]'); return c && !c.disabled && !c.checked; });
     lista.forEach(function(it){ var c = document.querySelector('#mtec_corpo input[data-k="' + it.k + '"]'); if(c && !c.disabled){ c.checked = algum; sel[it.k] = algum; } });
     b.textContent = algum ? "Desmarcar todos" : "Marcar todos";
@@ -84190,7 +84186,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.25-3';
+window.APP_VERSAO = '2026.12.25-4';
 window.APP_MINIMO = '2026.12.24-3';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.25-2';
@@ -85294,6 +85290,32 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
 .cm-dock{max-height:none; flex:1 1 auto; min-height:0;}
 .cm-dock-wrap{height:calc(100% - 20px); pointer-events:none;}
 .cm-dock-wrap > *{pointer-events:auto;}
+
+/* ---------- DESP 2 e DESP 3 (25/12/2026): a linha do título é o cartão ---------- */
+section.tab-panel .doc-barra.doc-hero.doc-hero{align-items:center; gap:10px 20px; margin:0 0 14px; padding:12px 16px; border:0; border-radius:14px; color:#fff;
+  background:radial-gradient(120% 140% at 0% 0%, #1F6FC0 0%, #0e3a66 62%, #0a2a4a 100%); box-shadow:0 6px 18px rgba(14,58,102,.22);}
+.doc-hero .doc-barra-tit{display:grid; grid-template-columns:auto minmax(0, 1fr); column-gap:12px; align-items:center;}
+.doc-hero .doc-barra-tit > *{grid-column:2;}
+.doc-hero .doc-barra-tit > .doc-hero-ic{grid-column:1; grid-row:1 / span 2; display:grid; place-items:center; width:44px; height:44px; border-radius:13px; background:rgba(255,255,255,.14);}
+.doc-hero-ic svg{width:22px; height:22px; fill:none; stroke:#fff; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round;}
+section.tab-panel .doc-hero .doc-barra-tit .doc-grupo{display:none;}
+section.tab-panel .doc-hero .doc-barra-tit :is(h1, .doc-h){color:#fff !important; font-size:17px !important; font-weight:800; letter-spacing:0;}
+section.tab-panel .doc-hero .doc-barra-tit p.doc-hero-quem{margin:3px 0 0 !important; font-size:12.5px !important; line-height:1.4; color:rgba(255,255,255,.82) !important;}
+.doc-hero-quem b{color:#fff;}
+section.tab-panel .doc-hero .doc-barra-tit .sub{grid-column:1 / -1; margin:8px 0 0 !important; font-size:12px !important; line-height:1.45; color:rgba(255,255,255,.78) !important;}
+.doc-hero .sub :is(b, strong){color:#fff;}
+.doc-hero.com-quadros .doc-barra-tit .sub{display:none;}
+.doc-hero .fv-kpis{gap:8px;}
+.doc-hero .fv-kpi{min-width:0; padding:7px 12px;}
+.doc-hero .fv-kpi.tot{flex-direction:column; align-items:flex-start; justify-content:center; gap:1px;}
+.doc-hero .fv-kpi.tot > b{color:#0e3a66; font-size:16px;} .doc-hero .fv-kpi.tot > span{color:#5d6b7a;}
+section.tab-panel .doc-hero.doc-hero .doc-barra-acoes .doc-btn.doc-btn{min-height:44px; padding:7px 15px; border:1px solid rgba(255,255,255,.45); background:rgba(255,255,255,.12); color:#fff; font-weight:700; border-radius:11px;}
+section.tab-panel .doc-hero.doc-hero .doc-barra-acoes .doc-btn.doc-btn:hover{background:rgba(255,255,255,.24);}
+section.tab-panel .doc-hero.doc-hero .doc-barra-acoes .doc-btn.doc-btn.pri{background:#fff; border-color:#fff; color:#0e3a66;}
+section.tab-panel .doc-hero.doc-hero .doc-barra-acoes .doc-btn.doc-btn.pri:hover{background:#e3effb; box-shadow:0 2px 10px rgba(0,0,0,.22);}
+section.tab-panel .doc-hero.doc-hero .doc-barra-acoes .doc-btn.doc-btn:focus-visible{outline:3px solid #ffd27a; outline-offset:2px;}
+@media (max-width:1500px){ .doc-hero.com-quadros .doc-barra-tit{flex-basis:100% !important;} .doc-hero.com-quadros .doc-barra-acoes{margin-left:auto;} }
+@media print{ .doc-hero .fv-kpis, .doc-hero-quem, .doc-hero-ic{display:none !important;} }
 </style><script>/* DESP 1 › Relatório Técnico de Caracterização Socioeconômica, Campo, Parecer e Checklist (24/12/2026): mesma comunicação visual da Ficha/Técnica (js/217) — 12/12/2026.
    Relatório: faixa no topo (grau de vulnerabilidade final = o da Conclusão, tabelas respondidas, fotos, pendências).
    Campo: faixa no topo (fotos no relatório, localizadas no mapa, área abrangida, benfeitorias, arquivo morto, visita);
@@ -85437,8 +85459,47 @@ body.ativ-cadastro .app-header .marca :is(.btn-cad, .btn-ativ, .btn-unir){white-
     estado(H, "vis", "pend", !d);
   }
 
-  function tique(){ try{ relatorio(); }catch(e){} try{ campo(); }catch(e){} try{ parecer(); }catch(e){} try{ checklist(); }catch(e){} }
+  /* ===================== DESP 2 e DESP 3 (25/12/2026, Fernando) =====================
+     A linha do título (js/166) vira o próprio cartão: mesmos botões, mais o nome do proprietário e, onde há números, os quadros. */
+  var FOLHA = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M9 13h6M9 17h6"/></svg>';
+  function valorR(id){ var n = parseFloat(txt($(id)).replace(/[^\d,]/g, "").replace(",", ".")); return isFinite(n) ? n : 0; }
+  var QUADROS = {
+    "panel-avaliacao-ftn":{ kpis:[ { k:"esc", t:"O que avalia", c:"tot" }, { k:"bnf", t:"Benfeitorias" }, { k:"vtn", t:"Terra nua por hectare" } ], por:function(B){
+      var a = window.AVFTN_abrangencia ? window.AVFTN_abrangencia() : { rot:"—", nb:0, tn:false }, v = valorR("bnf_tot_12") + valorR("bnf_tot_13");
+      pk(B, "esc", esc(a.rot), a.tn ? "com amostra do SisDEA" : "sem amostra do SisDEA");
+      pk(B, "bnf", a.nb ? "R$ " + v.toLocaleString("pt-BR", { minimumFractionDigits:2, maximumFractionDigits:2 }) : "—", a.nb ? a.nb + (a.nb === 1 ? " lançada" : " lançadas") + " na Técnica" : "nenhuma lançada");
+      pk(B, "vtn", a.tn ? esc(txt($("av_vtn")) || "—") : "—", a.tn ? "valor calculado" : "não se aplica");
+    } },
+    "panel-desp2-modelo02":{ kpis:[ { k:"abr", t:"Área abrangida", c:"tot" }, { k:"img", t:"Imagens" }, { k:"falta", t:"Em falta", c:"falta" } ], por:function(B, P){
+      var h = val("fb_area_desap"), n = {}, f = pendLink(P.id);
+      Array.prototype.forEach.call(P.querySelectorAll("#d2m2doc img[alt]"), function(i){ var m = /^Imagem (\d+)/.exec(i.alt); if(m) n[m[1]] = 1; });
+      n = Object.keys(n).length;
+      pk(B, "abr", h ? esc(h) + " ha" : "—", h ? "pelo projeto" : "sem KML");
+      pk(B, "img", n ? String(n) : "—", n ? "no relatório" : "abra o conteúdo");
+      pk(B, "falta", String(f), f ? "a preencher" : "nada pendente"); estado(B, "falta", "zero", !f);
+    } }
+  };
+  function cartaoDoc(){
+    var cfg = (window.DOCS || []).filter(function(c){ return /^DESP [23]/.test(c.grupo) && $(c.painel) && $(c.painel).classList.contains("ativa"); })[0]; if(!cfg) return;
+    var P = $(cfg.painel), B = P.querySelector(".doc-barra"), q = QUADROS[cfg.painel]; if(!B) return;
+    if(!B.classList.contains("doc-hero")){
+      B.classList.add("doc-hero"); if(q) B.classList.add("com-quadros");
+      var T = B.querySelector(".doc-barra-tit"), h = T.querySelector("h1, .doc-h"), ic = document.createElement("span"), p = document.createElement("p");
+      ic.className = "doc-hero-ic"; ic.setAttribute("data-sem-doc", ""); ic.innerHTML = FOLHA; T.insertBefore(ic, T.firstChild);
+      p.className = "doc-hero-quem"; p.setAttribute("data-k", "quem"); p.setAttribute("data-sem-doc", ""); h.after(p);
+      if(q){
+        var k = document.createElement("div"); k.className = "fv-kpis"; k.setAttribute("data-sem-doc", "");
+        k.innerHTML = q.kpis.map(function(x){ return '<div class="fv-kpi' + (x.c ? " " + x.c : "") + '" data-kk="' + x.k + '"><small>' + x.t + '</small><b data-k="' + x.k + '">—</b><span data-k="' + x.k + 'sub"></span></div>'; }).join("");
+        B.insertBefore(k, B.querySelector(".doc-barra-acoes"));
+      }
+    }
+    pk(B, "quem", quem()); if(q) q.por(B, P);
+  }
+
+  function tique(){ try{ cartaoDoc(); }catch(e){} try{ relatorio(); }catch(e){} try{ campo(); }catch(e){} try{ parecer(); }catch(e){} try{ checklist(); }catch(e){} }
   setInterval(tique, 1000);
+  // trocou de aba: o cartão já entra pronto, sem mostrar a linha antiga
+  document.addEventListener("click", function(ev){ if(ev.target && ev.target.closest && ev.target.closest(".app-sidebar")) setTimeout(tique, 0); });
   document.addEventListener("input", function(ev){ if(ev.target && ev.target.closest && ev.target.closest("#panel-desp1-rel, #panel-desp1-campo, #panel-desp1-parecer, #panel-desp1-checklist")) setTimeout(tique, 0); }, true);
   document.addEventListener("click", function(ev){ if(ev.target && ev.target.closest && ev.target.closest("#panel-desp1-rel .rel-mk, #panel-desp1-checklist")) setTimeout(tique, 0); }, true);
 })();
@@ -89835,7 +89896,7 @@ footer{flex:none;min-height:46px;padding:5px 14px 5px 112px;display:flex;align-i
 <div class="seg" id="modo"><button data-m="d">Desenho</button><button data-m="p">Prancha</button></div>
 <select id="ars" class="b" aria-label="Área" hidden></select><select id="escs" class="b" aria-label="Escala da prancha"></select><span class="q" id="esc"></span><span class="vao"></span>
 <button class="b i" id="un" aria-label="Desfazer" title="Desfazer (Ctrl+Z)"></button><button class="b i" id="re" aria-label="Refazer" title="Refazer (Ctrl+Y)"></button><button class="b selo" id="selo" title="Conferência"></button>
-<select id="ex" class="b" aria-label="Exportar"><option value="" hidden>Exportar</option><option value="pdf">PDF das pranchas</option><option value="mem">Memorial em PDF</option><option value="word">Memorial em Word</option><option value="dwg">DWG</option><option value="dxf">DXF</option><option value="gpkg">GeoPackage</option><option value="dossie">Dossiê completo (ZIP)</option></select>
+<select id="ex" class="b" aria-label="Exportar"><option value="" hidden>Exportar</option><option value="pac">Planta (PDF e DWG) + Memorial (PDF)</option><option value="pdf">PDF das pranchas</option><option value="mem">Memorial em PDF</option><option value="word">Memorial em Word</option><option value="dwg">DWG</option><option value="dxf">DXF</option><option value="gpkg">GeoPackage</option><option value="dossie">Dossiê completo (ZIP)</option></select>
 <button class="b" id="sv">Salvar</button><button class="b" id="sair">Fechar</button></header>
 <div id="op" role="toolbar" aria-label="Opções"></div>
 <div id="meio"><nav aria-label="Ferramentas" id="fer"></nav>
@@ -89855,7 +89916,7 @@ footer{flex:none;min-height:46px;padding:5px 14px 5px 112px;display:flex;align-i
 (function(){
 "use strict";
 
-window.MESA_TELA = async function(win, M, sair){
+window.MESA_TELA = async function(win, M, sair, avisa = () => {}){
   const doc = win.document, $ = i => doc.getElementById(i), NS = "http://www.w3.org/2000/svg";
 
   /* ---------- 1. apoio ---------- */
@@ -89874,6 +89935,7 @@ window.MESA_TELA = async function(win, M, sair){
   let fila = Promise.resolve();                             // uma coisa por vez, na ordem em que o usuário pediu
   const vez = fn => { const r = fila.then(fn); fila = r.catch(() => {}); return r; };
 
+  avisa(1, "Lendo perímetros, divisas e confrontantes…");
   let D = await vez(() => M.em(null, "plano")), KA = D.k;    // D = último plano recebido; KA = vista aberta
   const motor = (cmd, ...a) => M.em(KA, cmd, a);
   const DV = Object.fromEntries(D.div);
@@ -89920,7 +89982,7 @@ window.MESA_TELA = async function(win, M, sair){
     $("pal").innerHTML = `<svg xmlns="${NS}"><rect class="fp" width="${p.w}" height="${p.h}" fill="#fff"/><rect class="fd" x="${p.mp[0]}" y="${p.mp[1]}" width="${p.mp[2]}" height="${p.mp[3]}" fill="#fff"/>${corpo}</svg>`;
     svg = $("pal").firstChild; ocupado(p.svg && !p.velha ? "" : "Atualizando a folha…");
   }
-  function abrirFolha(f){ S.f = f; S.sel = []; S.enc = null; $("dica").hidden = $("quais").hidden = true; montar(); ajustar(); aplicarMov(); tudo(); if(!pg().svg || pg().velha) desenhar(pg(), KA, f); fundo(f); }
+  function abrirFolha(f){ S.f = f; S.sel = []; S.enc = null; $("dica").hidden = $("quais").hidden = true; montar(); ajustar(); aplicarMov(); tudo(); const d = !pg().svg || pg().velha ? desenhar(pg(), KA, f) : 0; return Promise.all([d, fundo(f)]); }
 
   function desenhar(p, ka, f){                               // pede ao motor o desenho de uma folha; ignora se ela ficou para trás
     const rev = S.rev, vivo = () => !S.fechada && folhasDe(ka)[f] === p;
@@ -90239,13 +90301,36 @@ window.MESA_TELA = async function(win, M, sair){
 
   /* ---------- 7. eventos ---------- */
   const perguntar = (t, bs) => new Promise(ok => { S.aviso = true; $("op").innerHTML = `<strong style="max-width:none">${E(t)}</strong>` + bs.map((b, i) => `<button class="b ${i === bs.length - 1 ? "p" : ""}" data-pg="${i}">${E(b)}</button>`).join(""); S.resp = i => { S.aviso = false; S.resp = null; barra(); ok(i); }; });
-  const NOMES = { pdf:"PDF das pranchas", dxf:"DXF", dwg:"DWG", gpkg:"GeoPackage", mem:"Memorial em PDF", word:"Memorial em Word" };
+  const NOMES = { pac:"Planta (PDF e DWG) + Memorial (PDF)", pdf:"PDF das pranchas", dxf:"DXF", dwg:"DWG", gpkg:"GeoPackage", mem:"Memorial em PDF", word:"Memorial em Word" };
+  /* os três arquivos num clique: a pasta é escolhida uma vez, antes de gerar; um que falhe (DWG sem conversor) não impede os outros */
+  async function pacote(){
+    const feitos = [], falhas = [];
+    const gerar = async () => {
+      for(const k of ["pdf", "dwg", "mem"]){
+        ocupado("Gerando " + NOMES[k] + "…");
+        try{ const r = await vez(() => motor("exportar", k)); if(!r || !r.blob) throw new Error("o sistema não devolveu o arquivo"); feitos.push(r); }
+        catch(e){ falhas.push(NOMES[k] + ": " + (e.message || e)); console.warn("Nova Mesa/pacote:", e); }
+      }
+      ocupado(""); return feitos;
+    };
+    let ok = await window.FS_salvarVarios(gerar);
+    if(ok === null){                                         // navegador sem a janela de pasta: um download depois do outro
+      if(!feitos.length) await gerar();
+      for(const r of feitos){ await window.FS_salvar(r.blob, r.nome); await respira(900); }
+      ok = true;
+    }
+    if(!ok){ diz("Nada foi salvo"); return; }
+    diz(falhas.length ? "Não saiu tudo. " + falhas.join("; ") : "Salvos: " + feitos.map(r => r.nome).join(" · "));
+    if(falhas.length) alert((feitos.length ? "Salvei " + feitos.length + " de 3 arquivos." : "Nenhum arquivo saiu.") + "\n\nFaltou:\n- " + falhas.join("\n- "));
+    return { feitos, falhas };
+  }
   async function exportar(t){
     if(S.exp) return; S.exp = true;
     try{
       await gravarPendente(); if(t === "dossie"){ await vez(() => {}); await window.MDP_v2Dossie(); return; }
       ocupado("Conferindo todas as áreas…"); const L = (await vez(() => motor("pendencias"))).filter(c => c.n === "erro" || c.n === "aviso"), er = L.filter(c => c.n === "erro").length; ocupado("");
       if(L.length){ const r = await perguntar([er && plural(er, "erro", "erros"), L.length - er && plural(L.length - er, "aviso", "avisos")].filter(Boolean).join(" e ") + " na conferência", ["Ver", "Exportar mesmo assim"]); if(r !== 1){ if(r === 0){ S.aba = "conf"; $("as").hidden = false; painel(); } return; } }
+      if(t === "pac") return await pacote();
       ocupado("Gerando " + NOMES[t] + "…"); const r = await vez(() => motor("exportar", t)); if(!r || !r.blob) throw new Error("o sistema não devolveu o arquivo"); ocupado("");
       await window.FS_salvar(r.blob, r.nome); diz(NOMES[t] + " pronto: " + r.nome); return r;
     } catch(e){ if(!/abort/i.test(e.name || "")) diz(NOMES[t] + ": " + (e.message || e)); console.warn("Nova Mesa/exportar:", e); } finally { S.exp = false; ocupado(""); if(pg() && (!pg().svg || pg().velha)) desenhar(pg(), KA, S.f); }
@@ -90349,7 +90434,13 @@ window.MESA_TELA = async function(win, M, sair){
   let fora = 0; M.ouvir(() => { clearTimeout(fora); fora = setTimeout(() => { if(!S.fechada){ S.sujo = true; mudou(); } }, 400); });   // estilos, vizinhos ou outra parte do sistema mexeu nos dados
   $("cad").textContent = "CTD " + D.ctd; $("quem").textContent = $("quem").title = D.quem;
 
-  P.forEach(p => trechosDaFolha(p, P)); guardar(); conferir(); abrirFolha(0); resto(); win.focus();
+  P.forEach(p => trechosDaFolha(p, P)); guardar(); conferir();
+  /* a Mesa só aparece com a primeira folha pronta, já com a imagem de fundo; internet lenta não prende: em 20 s abre e a imagem entra depois */
+  avisa(2, "Desenhando a primeira folha…"); const primeira = abrirFolha(0); await respira(30);
+  if(P[0].indo) await P[0].indo;
+  avisa(3, D.fundo ? "Baixando a imagem de fundo…" : "Enquadrando a folha…");
+  if(D.fundo && P[0].fdo !== D.fundo) await Promise.race([primeira, respira(20000)]);
+  ajustar(); await respira(60); resto(); win.focus();
   return { S, CF, exportar, salvar, fechar, abrirVista, abrirFolha, andar, voltar, acao, editar, motor, mudou, zoom, ajustar, encaixe, sobOPonto, get P(){ return P; }, get A(){ return A; }, get D(){ return D; }, get K(){ return KA; }, vistas, folhasDe, livre:() => vez(() => {}) };
 };
 
@@ -90358,12 +90449,18 @@ let aberta = null;
 window.MESA_NOVA = {
   abrir: async function(){
     if(aberta) return aberta.tela; const M = window.MESA_MOTOR, erro = M ? M.pronto() : "motor não carregado"; if(erro){ alert(erro); return; }
+    const CL = window.CAD_load, t0 = Date.now(), ctd = (document.getElementById("fb_proc_ctd") || {}).value;
+    if(CL) CL.mostrar("Abrindo a Mesa de Desenho", 0, ctd ? "CTD " + ctd : "Preparando a tela…", ["Preparando a tela", "Lendo as divisas", "Desenhando a folha", "Acabamento"], "Plantas com muitas áreas podem levar alguns segundos.");
     const q = document.createElement("iframe"), rolagem = document.documentElement.style.overflow; q.id = "mesaNova"; q.title = "Nova Mesa de Desenho"; q.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2000000;background:#f1f3f6"; q.srcdoc = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"></head><body></body></html>';
     aberta = { q, tela:null }; const tirar = depois => { M.ouvir(null); M.limparFundos(); q.remove(); document.documentElement.style.overflow = rolagem; aberta = null; if(depois === "atual") window.MDP_abrirComposicao(); };
     try{
+      await new Promise(ok => setTimeout(ok, 60));            // deixa a janela de carregamento aparecer antes do trabalho pesado
       await new Promise(ok => { q.onload = ok; document.body.appendChild(q); }); document.documentElement.style.overflow = "hidden"; const w = q.contentWindow; w.document.body.appendChild(w.document.importNode(document.getElementById("mesaNovaTpl").content, true)); w.document.title = "Mesa de Desenho";
-      return aberta.tela = await window.MESA_TELA(w, M, tirar);
-    } catch(e){ console.error("Nova Mesa:", e); tirar(); alert("A nova Mesa não abriu: " + (e.message || e)); }
+      aberta.tela = await window.MESA_TELA(w, M, tirar, (i, s) => CL && CL.passo(i, s, null));
+      if(CL) await new Promise(ok => setTimeout(ok, Math.max(0, 700 - (Date.now() - t0))));   // rápida demais, a janela só piscaria
+      return aberta && aberta.tela;
+    } catch(e){ console.error("Nova Mesa:", e); tirar(); if(CL) CL.ocultar(); alert("A Mesa não abriu: " + (e.message || e)); }
+    finally { if(CL) CL.ocultar(); }
   },
   get tela(){ return aberta && aberta.tela; }
 };
