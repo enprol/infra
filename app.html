@@ -5516,16 +5516,11 @@ body.ativ-util .app-sidebar .sb-link[data-alvo="panel-util-pesquisa"]{ display:n
 body.ativ-pesquisa #panel-util-pesquisa, body.ativ-util #panel-util-pesquisa{ height:calc(100vh - var(--ativ-hdr,64px)); }
 /* só a Pesquisa de Mercado rola dentro do painel; as ferramentas de Utilitários rolam a página (11/10/2026) */
 body.ativ-pesquisa{ overflow:hidden; }
-</style><script>/* Layout "Linha" (26/12/2026) — chave. Liga a classe .linha no <html> antes de a página ser desenhada.
-   Todo o visual novo está preso a essa classe: sem ela, volta o layout anterior, inteiro. Estrutura: docs/layout-linha/README.md */
+</style><script>/* Layout "Linha" — liga a classe .linha no <html> antes de a página ser desenhada. É o único layout do sistema: desde 27/12/2026
+   (Fernando) o usuário não tem como voltar ao anterior, que fica só no código (sem a classe). Estrutura: docs/layout-linha/README.md */
 (function(){
-  var v = null; try{ v = localStorage.getItem("enprol_layout"); }catch(e){}
-  if(v !== "anterior") document.documentElement.classList.add("linha");
-  window.LINHA_trocar = function(){
-    var ligado = document.documentElement.classList.contains("linha");
-    try{ localStorage.setItem("enprol_layout", ligado ? "anterior" : "linha"); }catch(e){}
-    if(window.LINHA_depois) window.LINHA_depois(!ligado); else document.documentElement.classList.toggle("linha", !ligado);
-  };
+  document.documentElement.classList.add("linha");
+  try{ localStorage.removeItem("enprol_layout"); }catch(e){}   // quem tinha voltado ao anterior entra no atual
   /* Documentos que são fotografados da tela (roteiro, benfeitorias, calculadora, CCU): a cópia que o html2canvas desenha
      perde a classe, e o PDF sai igual ao do layout anterior. */
   function documentos(){
@@ -38054,8 +38049,8 @@ function AV_gerarDescSituacao(){
       if(G.segs.length <= capacidadeTabela(g1.tabh - 12.8 - resPe() - 3.4)) return 1;
       var g2 = geomFmt(id, 2), bb = limitesPlanta(), fg = folgaConfMm();
       var cabe = function(e){ return (bb[1]-bb[0])*1.12/(e/1000) + fg <= g2.mw - 6 && (bb[3]-bb[2])*1.12/(e/1000) + fg <= g2.mh - 6; };
-      var esc = escUso(OPC.escala || escLer());
-      return (esc ? cabe(esc) : escalasOk().some(cabe)) ? 2 : 1;
+      var esc = escUso(OPC.escala || escLer()), justo = function(e){ return cabeJusto(bb, e, g2.mw, g2.mh, fg); };
+      return (esc ? (cabe(esc) || justo(esc)) : (escalasOk().some(cabe) || escalasOk().some(justo))) ? 2 : 1;
     }catch(e){ return 1; }
   }
   function aplicarFormato(id){
@@ -38230,12 +38225,18 @@ function AV_gerarDescSituacao(){
     var o = extras().pan, p = (o && typeof o === "object") ? o[escKey()] : null;
     return (Array.isArray(p) && isFinite(p[0]) && isFinite(p[1])) ? { x:+p[0], y:+p[1] } : { x:0, y:0 };
   }
-  function panCarregar(){ var p = panLer(); PAN.x = p.x; PAN.y = p.y; }
+  function panCarregar(){
+    var p = panLer(), g = (extras().pan || {})[escKey()]; PAN.x = p.x; PAN.y = p.y;
+    PAN.esc = (Array.isArray(g) && +g[2]) || 0;                 // escala da folha única em que foi feito (ver panNaFolha)
+  }
   function panGravar(){
     var ex = extras(), o = (ex.pan && typeof ex.pan === "object") ? Object.assign({}, ex.pan) : {}, k = escKey();
     var x = Math.round(PAN.x*100)/100, y = Math.round(PAN.y*100)/100, p = o[k];
     if(!x && !y){ if(!(k in o)) return; delete o[k]; }
-    else { if(Array.isArray(p) && p[0] === x && p[1] === y) return; o[k] = [x, y]; }
+    else {
+      var pm = planoMapa(), e = (pm && pm.justa) ? pm.esc : 0; PAN.esc = e;
+      if(Array.isArray(p) && p[0] === x && p[1] === y && (+p[2] || 0) === e) return; o[k] = e ? [x, y, e] : [x, y];
+    }
     setExtra("pan", o);
   }
   // G refeito do zero (abrir o cadastro, trocar de área): o deslocamento volta a ser o gravado para a visão
@@ -38277,14 +38278,40 @@ function AV_gerarDescSituacao(){
      automático, a de 1:2.000 (ESC_MAX_AREA) —, a janela é fatiada em quadros
      lado a lado (7% de sobreposição), na ordem do KM. Cada quadro é uma prancha com o mapa e um
      mapa-chave; a tabela de coordenadas começa embaixo do mapa-chave e o resto vai para pranchas do fim (03/11/2026). */
+  /* 27/12/2026 (Fernando, CTD 001 SPS-04): a planta geral saía em 2 folhas porque 1.588 m não cabiam em 1:5.000 com a folga de
+     12% — em 1:5.500 cabem, com 18 mm de cada lado. Antes de dividir, tenta UMA folha: primeiro na própria escala com a margem
+     justa (10 mm por lado, ou o espaço dos nomes dos confrontantes), depois na escala seguinte que couber. A planta geral existe para mostrar tudo
+     junto e vai até onde precisar; a de uma área vai até SALTO_AREA vezes a escolhida (e nunca além de 1:2.000): escolher um
+     detalhe bem maior continua dividindo. O que já cabia não muda. */
+  var MARG_JUSTA = 20, SALTO_AREA = 1.6;
+  function cabeJusto(bb, e, w, h, fg){ var m = Math.max(MARG_JUSTA, fg); return (bb[1]-bb[0])/(e/1000) + m <= w && (bb[3]-bb[2])/(e/1000) + m <= h; }
+  function escalaPlano(){
+    var bb = limitesPlanta(), fg = folgaConfMm(), esc = escUso(OPC.escala || escLer()), EO = escalasOk();
+    function cabe(e){ return (bb[1]-bb[0])*1.12/(e/1000) + fg <= MAPA.w - 6 && (bb[3]-bb[2])*1.12/(e/1000) + fg <= MAPA.h - 6; }
+    if(!esc) esc = EO.find(cabe) || EO[EO.length - 1];
+    if(cabe(esc)) return { esc:esc, uma:true };
+    var teto = geralAtivo() ? Infinity : esc*SALTO_AREA;
+    var un = [esc].concat(EO.filter(function(e){ return e > esc && e <= teto; })).find(function(e){ return cabeJusto(bb, e, MAPA.w, MAPA.h, fg); });
+    return un ? { esc:un, uma:true, justa:true } : { esc:esc, uma:false };
+  }
+  // a escala que a prancha usa de fato quando a pessoa escolheu uma (0 = automática)
+  function escEscolhida(){ return (G && escUso(OPC.escala)) ? escalaPlano().esc : 0; }
+  function avisarEscala(v){
+    var e = v ? escEscolhida() : 0;
+    if(e && e !== escUso(v)) v2Toast("Em 1:" + br(escUso(v), 0) + " não cabe em uma folha: ficou 1:" + br(e, 0));
+  }
+  // folha única: só vale o deslocamento feito nesta escala (o guardado de quando a planta era dividida não serve), e ele não tira a área da folha
+  function panNaFolha(esc){
+    if(PAN.esc !== esc){ PAN.x = 0; PAN.y = 0; PAN.esc = esc; return; }
+    var bb = limitesPlanta(), m = Math.max(MARG_JUSTA, folgaConfMm());
+    var fx = Math.max(0, (MAPA.w - m - (bb[1]-bb[0])/(esc/1000))/2), fy = Math.max(0, (MAPA.h - m - (bb[3]-bb[2])/(esc/1000))/2);
+    PAN.x = Math.max(-fx, Math.min(fx, PAN.x)); PAN.y = Math.max(-fy, Math.min(fy, PAN.y));
+  }
   function planoMapa(){
     if(!G) return null;
     var bb = limitesPlanta(), bx0 = bb[0], bx1 = bb[1], by0 = bb[2], by1 = bb[3];
-    var esc = escUso(OPC.escala || escLer());
-    var fg = folgaConfMm();
-    function cabe(e){ return (bx1-bx0)*1.12/(e/1000) + fg <= MAPA.w - 6 && (by1-by0)*1.12/(e/1000) + fg <= MAPA.h - 6; }
-    if(!esc){ var EO = escalasOk(); esc = EO.find(cabe) || EO[EO.length - 1]; }
-    if(cabe(esc)) return { esc:esc, tiles:null };
+    var ep = escalaPlano(), esc = ep.esc;
+    if(ep.uma) return { esc:esc, tiles:null, justa:!!ep.justa };
     var wm = MAPA.w*esc/1000, hm = MAPA.h*esc/1000, ov = .2;     // 20% de folga: o início do KML (e o rótulo do KM) não encosta na margem
     // direção de leitura: do KM inicial para o final; sem quilometragem, o eixo maior do contorno
     var dir = (bx1 - bx0 >= by1 - by0) ? [1, 0] : [0, -1], km = kmAtual();
@@ -38377,7 +38404,8 @@ function AV_gerarDescSituacao(){
   function enquadrarPg(pg){
     var pm = planoMapa();
     if(pm && pm.tiles) return enquadrar({ escala:pm.esc, centro:(pg && pg.mapa) ? pg.centro : null, semPan:true });   // um quadro só: o PAN já está no centro do quadro (planoMapa)
-    return enquadrar({ escala:OPC.escala });
+    if(pm && pm.justa) panNaFolha(pm.esc);
+    return enquadrar({ escala:pm ? pm.esc : OPC.escala });
   }
   // a prancha mostrada no quadro/JPG: a escolhida, se for de mapa; senão a primeira
   function pgDoQuadro(){
@@ -42474,7 +42502,7 @@ function AV_gerarDescSituacao(){
     var eMax = escMax();
     Array.prototype.forEach.call(document.querySelectorAll("[data-opc-esc]"), function(s){
       Array.prototype.forEach.call(s.options, function(o){ var v = +o.value; o.disabled = v > eMax; o.title = v > eMax ? "Acima de 1:" + br(eMax, 0) + " só na planta geral (regra do cliente)" : ""; });
-      s.value = String(escUso(OPC.escala) || 0);
+      s.value = String(escEscolhida());
     });
     Array.prototype.forEach.call(document.querySelectorAll("[data-opc-solos]"), function(s){ s.value = OPC.solos || ""; });
     sincronizarFmt();
@@ -42498,7 +42526,7 @@ function AV_gerarDescSituacao(){
       var t = ev.target; if(!t || !t.getAttribute) return;
       if(t.hasAttribute("data-opc")){ OPC[t.getAttribute("data-opc")] = t.checked; CACHE_SAT.chave = ""; sincronizarBarras(); agendarPreview(60); }
       else if(t.hasAttribute("data-opc-solos")){ OPC.solos = t.value || ""; if(OPC.solos){ OPC.satelite = true; OPC.ortofoto = false; } CACHE_SAT.chave = ""; sincronizarBarras(); agendarPreview(60); }
-      else if(t.hasAttribute("data-opc-esc")){ OPC.escala = parseInt(t.value, 10) || 0; gravarEscala(OPC.escala); sincronizarBarras(); agendarPreview(60); }
+      else if(t.hasAttribute("data-opc-esc")){ OPC.escala = parseInt(t.value, 10) || 0; gravarEscala(OPC.escala); sincronizarBarras(); avisarEscala(OPC.escala); agendarPreview(60); }
       else if(t.hasAttribute("data-opc-area")){ if(t.value === "g") window.MDP_usarGeral(); else window.MDP_usarArea(parseInt(t.value, 10) || 0); }
       else if(t.hasAttribute("data-opc-fmt")){
         var alvoF = fmtAlvo();
@@ -45932,7 +45960,7 @@ function AV_gerarDescSituacao(){
     var T0 = enquadrarPg(pgDoQuadro()), k = T0.mmPorM, xc = MAPA.x + MAPA.w/2, yc = MAPA.y + MAPA.h/2;
     var cxN = z.E - (z.ancora[0] - xc)/k, cyN = z.N + (z.ancora[1] - yc)/k;
     PAN.x = (T0.cx - cxN)*k; PAN.y = (cyN - T0.cy)*k; panGravar();
-    v2LimparTransf(); sincronizarBarras(); CACHE_SAT.chave = ""; compPintar();
+    v2LimparTransf(); sincronizarBarras(); avisarEscala(z.esc); CACHE_SAT.chave = ""; compPintar();
   }
   function v2Encaixar(){
     v2Antes(); OPC.escala = 0; gravarEscala(0); PAN.x = 0; PAN.y = 0; panGravar(); v2LimparTransf(); sincronizarBarras(); CACHE_SAT.chave = ""; compPintar();
@@ -45949,14 +45977,14 @@ function AV_gerarDescSituacao(){
     V2.zoomPend = null; v2LimparTransf(); v2Antes();
     e = escUso(+e || 0); OPC.escala = e; gravarEscala(e);
     if(!e){ PAN.x = 0; PAN.y = 0; panGravar(); }
-    sincronizarBarras(); CACHE_SAT.chave = ""; compPintar();
+    sincronizarBarras(); avisarEscala(e); CACHE_SAT.chave = ""; compPintar();
   }
   function v2NavLista(abrir){
     var nav = $("v2_nav"); if(!nav) return;
     var ul = nav.querySelector(".v2-nav-lista"), bt = nav.querySelector('[data-nav="esc"]');
     if(abrir == null) abrir = ul.hidden;
     if(!abrir){ ul.hidden = true; bt.setAttribute("aria-expanded", "false"); return; }
-    var eMax = escMax(), at = escUso(OPC.escala) || 0;
+    var eMax = escMax(), at = escEscolhida();
     ul.innerHTML = '<li role="option" tabindex="0" data-esc="0"' + (at ? '' : ' class="on" aria-selected="true"') + '>Automática</li>' +
       ESCALAS.map(function(s){
         var fora = s > eMax;
@@ -46773,13 +46801,13 @@ function AV_gerarDescSituacao(){
         ch:G.v.map(function(_, i){ var x = km && km.v && km.v[i]; return x && x.ch != null ? c2(x.ch) : null; }), man:G.v.map(function(_, i){ return q[i] && q[i].km ? String(q[i].km).trim() : ""; }) };
     }
     function dadosDaVista(){
-      if(geralAtivo()) return { k:"g", rot:"Planta geral", ha:somaAreasHa(), perim:somaPerim(), tab:[], chaves:[], div:[], km:[], grupos:[], conf:[], mem:[], escFix:escLer() };
+      if(geralAtivo()) return { k:"g", rot:"Planta geral", ha:somaAreasHa(), perim:somaPerim(), tab:[], chaves:[], div:[], km:[], grupos:[], conf:[], mem:[], escFix:escEscolhida() };
       var n = G.v.length;
       return { k:vistaAtual(), rot:nomeArea(ST.area), ha:G.area_ha, perim:G.perim, tab:window.MDP_tabela(), div:divisasDe(),
         chaves:G.v.map(function(v, i){ return kSeg(v, G.v[(i + 1)%n]); }),
         km:G.v.map(function(_, i){ return tenta(function(){ return kmDe(i); }); }),
         grupos:gruposDaVista(), vert:verticesDaVista(), cor:EST("area").cor, zona:G.fuso + G.letra,
-        conf:v2Checar().concat(limitesSemConfrontante()), mem:memorialPartes(), escFix:escLer() };
+        conf:v2Checar().concat(limitesSemConfrontante()), mem:memorialPartes(), escFix:escEscolhida() };
     }
     function benfeitorias(){
       var L = leadersLer(), num = obsNumeros();
@@ -46867,7 +46895,7 @@ function AV_gerarDescSituacao(){
         ids.forEach(function(i){ q[i] = q[i] || {}; q[i].c = o.c; q[i].d = o.d; q[i].m = o.m || ""; if(o.fd == null) delete q[i].fd; else q[i].fd = o.fd ? "1" : "0"; });
         setConf(q); fixarHeranca(h, ids); renderTabela(); renderMemorial();
       },
-      escala: function(V, v){ OPC.escala = v; gravarEscala(v); sincronizarBarras(); },
+      escala: function(V, v){ OPC.escala = v; gravarEscala(v); sincronizarBarras(); avisarEscala(v); },
       formato: function(V, f){ if(!FORMATOS[f]) return; OPC.formato = f; OPC.folha = 0; setExtra("formato", f); CACHE_SAT.chave = ""; aplicarFormato(f); sincronizarBarras(); },
       solos: function(V, s){ OPC.solos = s || ""; if(s){ OPC.satelite = true; OPC.ortofoto = false; } CACHE_SAT.chave = ""; sincronizarBarras(); v2UltimoSalvar(); },
       fundo: function(V, f){ OPC.satelite = f === "sat"; OPC.ortofoto = f === "orto"; if(f !== "sat") OPC.solos = ""; CACHE_SAT.chave = ""; sincronizarBarras(); v2UltimoSalvar(); },
@@ -84497,8 +84525,8 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.27-1';
-window.APP_MINIMO = '2026.12.27-1';
+window.APP_VERSAO = '2026.12.27-2';
+window.APP_MINIMO = '2026.12.27-2';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.25-2';
 window.SERVIDOR_NOCIVAS = [];
@@ -91246,8 +91274,6 @@ html.linha body.logado:not(.ativ-pendente) :is(.credito-dev,#appver-selo){ displ
 </style><style>/* Layout "Linha" — faixas do topo (js/252) e o cartão do cadastro sob o nome do CTD (26/12/2026). */
 @media screen{
 html:not(.linha) :is(.lx-logo,.lx-cad,.lx-buscar,.lx-mais,.lx-linha,.lx-docs){ display:none !important; }
-.lx-volta{ position:fixed; right:16px; bottom:14px; z-index:2600; padding:9px 14px; border:0; border-radius:8px; background:#1b3a5c; color:#fff; font:600 12.5px "Segoe UI",sans-serif; cursor:pointer; }
-.lx-volta[hidden]{ display:none; }
 }
 @layer linha{ @media screen{
 html.linha .app-header{ position:sticky !important; top:0 !important; z-index:2500 !important; background:#fff !important; border:0 !important; border-bottom:1px solid var(--lx-fio) !important; box-shadow:none !important; backdrop-filter:none !important; padding:0 28px !important; height:auto !important; }
@@ -92750,7 +92776,7 @@ html.linha .lx-rt-mapa .leaflet-control-attribution{ font-size:10.5px !important
     ev.stopPropagation(); var painel = document.body.classList.contains("modo-painel"), it = [];
     if(!painel && window.__CAD_ATUAL) it.push({ t:"Auditoria do cadastro", s:"confere dados, relatórios e planta", fn:clicar("btnAuditoria") });
     if(!painel && document.body.classList.contains("ativ-cadastro")) it.push({ t:"Backup .json", s:"cópia local do cadastro", fn:function(){ if(window.TOPDL_item) TOPDL_item(new Event("click"), "backup"); } });
-    it.push({ t:"Trocar atividade", fn:clicar("btnTrocarAtiv") }); it.push(null); it.push({ t:"Voltar ao layout anterior", fn:window.LINHA_trocar });
+    it.push({ t:"Trocar atividade", fn:clicar("btnTrocarAtiv") });
     var v = $("appver-selo"); abrirMenu(mais, it, (v ? txt(v) + " · " : "") + "desenvolvido por Fernando Serafim");
   }
 
@@ -92820,13 +92846,7 @@ html.linha .lx-rt-mapa .leaflet-control-attribution{ font-size:10.5px !important
     });
     window.addEventListener("resize", medir); desenhar(); cartao(); medir();
   }
-  /* trocar de layout sem recarregar (não perde o que está na tela); no layout anterior sobra só um atalho para voltar */
-  window.LINHA_depois = function(liga){
-    fecharMenu(); cadPainel(false); H.classList.toggle("linha", liga); ultimo = ""; volta(); desenhar(); setTimeout(medir, 60); window.dispatchEvent(new Event("resize"));
-  };
-  function volta(){ var b = $("lxVolta"); if(!b){ b = bt("lx-volta", "Usar o layout novo", function(){ window.LINHA_trocar(); }); b.id = "lxVolta"; document.body.appendChild(b); } b.hidden = H.classList.contains("linha"); }
-  function iniciar(){ montar(); volta(); }
-  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else iniciar();
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", montar); else montar();
 })();
 </script><script>/* Layout "Linha" (26/12/2026) — painel "Depreciar no SGPD" (js/105) em etapas numeradas, com uma barra que acompanha a rolagem.
    Os campos são os do js/105, só agrupados: nada é criado, apagado nem gravado aqui. No layout anterior os grupos somem (display:contents). */
