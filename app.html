@@ -13443,6 +13443,7 @@ function procsCapa(){ return (ST.capa.processos || "").trim() || ST.procs.map(fu
 
 function construir(J, imgI, imgE, pagAnt, dry, AR, ANX){
   var pdf = new J({ orientation:"portrait", unit:"mm", format:"a4", compress:true });
+  PDFNAV.dados(pdf, { titulo:String(ST.capa.titulo || "Implantação e monografia de marcos"), livre:true });   // é do lote, não de um cadastro
   // 16/10/2026 (fase 2): fonte, moldura, capa, cabeçalho e rodapé vêm do motor DOCPDF (097)
   var FONT = DOCPDF.fonteCorpo(pdf);
   var M = DOCPDF.moldura(pdf), W = M.W, H = M.H, mL = M.mL, mR = M.mR, mB = M.mB, cw = M.cw;
@@ -13493,7 +13494,7 @@ function construir(J, imgI, imgE, pagAnt, dry, AR, ANX){
   function gap(far){ if(yc <= topY + 0.5) return; yc += (Math.abs(yc - headEndY) < 3 ? 1 : (far !== undefined ? far : 6.5)); }
   function titulo(num, t){
     gap(); ensure(20 + KEEP);
-    pdf.setFont(FONT, "bold"); pdf.setFontSize(13.5); pdf.setTextColor(0, 0, 0);
+    pdf.setFont(FONT, "bold"); pdf.setFontSize(13.5); pdf.setTextColor(0, 0, 0); PDFNAV.marcar(pdf, (num ? num + ". " : "") + t, 1, yc);
     if(num){ pdf.text(num + ".", mL, yc); pdf.text(String(t).toUpperCase(), mL + 11, yc); } else pdf.text(String(t).toUpperCase(), mL, yc);
     yc += 2.6; pdf.setDrawColor(70, 70, 70); pdf.setLineWidth(0.3); pdf.line(mL, yc, W - mR, yc); yc += 7; headEndY = yc;
   }
@@ -13503,14 +13504,14 @@ function construir(J, imgI, imgE, pagAnt, dry, AR, ANX){
     var ls = pdf.splitTextToSize(String(t), W - mR - x0);
     gap(); ensure(ls.length * 5.6 + 4 + KEEP);
     pdf.setFont(FONT, "bold"); pdf.setFontSize(11.5); pdf.setTextColor(0, 0, 0);
-    yc += 1; if(num) pdf.text(num, mL, yc);
+    yc += 1; PDFNAV.marcar(pdf, (num ? num + " " : "") + t, off > 12 ? 3 : 2, yc); if(num) pdf.text(num, mL, yc);
     ls.forEach(function(l){ pdf.text(l, x0, yc); yc += 5.6; }); yc += 1.5; headEndY = yc;
   }
   function h4(t, centro){
     pdf.setFont(FONT, "bold"); pdf.setFontSize(10.5);
     var ls = pdf.splitTextToSize(String(t), cw);
     gap(); ensure(ls.length * 5 + 2.5 + KEEP);
-    pdf.setFont(FONT, "bold"); pdf.setFontSize(10.5); pdf.setTextColor(20, 41, 74);
+    pdf.setFont(FONT, "bold"); pdf.setFontSize(10.5); pdf.setTextColor(20, 41, 74); PDFNAV.marcar(pdf, t, 3, yc);
     ls.forEach(function(l){ if(centro) pdf.text(l, mL + cw / 2, yc, { align:"center" }); else pdf.text(l, mL, yc); yc += 5; });
     yc += 1.2; pdf.setTextColor(0, 0, 0); headEndY = yc;
   }
@@ -13827,12 +13828,16 @@ function construir(J, imgI, imgE, pagAnt, dry, AR, ANX){
     });
     yc += 1.8;
   }
+  var ligs = [], mks = {};                                    // linhas do índice e o marcador de cada tópico (js/269)
   function indice(lista){
     pdf.addPage(); cab(); yc = topY;
     pdf.setFont(FONT, "bold"); pdf.setFontSize(14); pdf.setTextColor(0, 0, 0);
-    pdf.text("ÍNDICE", mL + cw / 2, yc + 2, { align:"center" }); yc += 12;
+    PDFNAV.marcar(pdf, "Índice", 1, yc); pdf.text("ÍNDICE", mL + cw / 2, yc + 2, { align:"center" }); yc += 12;
     lista.filter(function(tp){ return !tp.oculto && !tp.semTitulo && tp.kind !== "base" && tp.kind !== "marco" && tp.kind !== "loc" && (tp.lv <= 2 || tp.numStr); }).forEach(function(tp){
+      var y0 = yc, p0 = pdf.internal.getNumberOfPages();
       linhaIndice(tp.numStr, tp.head, pagAnt ? pagAnt[tp.id] : "", tp.lv === 1 ? 0 : (tp.lv === 2 ? 5 : 10), tp.lv === 1);
+      var p1 = pdf.internal.getNumberOfPages(); if(p1 !== p0) y0 = topY;       // a linha passou para a página seguinte
+      ligs.push({ p:p1, y:y0 - 4.2, h:yc - y0, id:tp.id });
     });
     rod();
   }
@@ -13863,7 +13868,7 @@ function construir(J, imgI, imgE, pagAnt, dry, AR, ANX){
       } else if(tp.lv === 2) subt(tp.numStr, tp.head, 12);
       else if(tp.numStr) subt(tp.numStr, tp.head, 14);
       else h4(tp.head);
-      pag[tp.id] = PG;
+      pag[tp.id] = PG; mks[tp.id] = PDFNAV.ultimo(pdf);
     }
     if(k === "crono"){ tabelaCrono(); }
     else if(k === "tab1"){ parRica(textoDe(tp.id)); tabelaTab1(); }
@@ -13895,6 +13900,8 @@ function construir(J, imgI, imgE, pagAnt, dry, AR, ANX){
   lista.forEach(function(tp){ if(tp.oculto) return; desenharTopico(tp); });
   if(!anxFeito) desenharAnexos(false);       // tópico ART oculto: anexos no fim do documento
   rod();
+  ligs.forEach(function(l){ pdf.setPage(l.p); PDFNAV.linkar(pdf, mL, l.y, cw, l.h, mks[l.id]); });
+  pdf.setPage(pdf.internal.getNumberOfPages());
   return { pdf:pdf, pag:pag };
 }
 
@@ -13968,12 +13975,12 @@ async function anexarPdfs(blob, jaInseridos){
       var bin = atob(A[i].src.split(",")[1] || ""), by = new Uint8Array(bin.length);
       for(var k = 0; k < bin.length; k++) by[k] = bin.charCodeAt(k);
       var src = await window.PDFLib.PDFDocument.load(by, { ignoreEncryption:true });
-      var pgs = await doc.copyPages(src, src.getPageIndices());
+      var pgs = await PDFNAV.copiar(doc, src, null, { titulo:String(A[i].nome || "Anexo").replace(/[.]pdf$/i, "") });
       pgs.forEach(function(pg){ doc.addPage(pg); });
     }catch(e){ falhas.push(A[i].nome); }
   }
   if(falhas.length) alert("Não consegui incluir: " + falhas.join(", "));
-  return new Blob([await doc.save()], { type:"application/pdf" });
+  return new Blob([await PDFNAV.salvar(doc)], { type:"application/pdf" });
 }
 window.MCM_gerarPDF = async function(opts){
   opts = opts || {};
@@ -18781,7 +18788,7 @@ async function construirAnexo(anexo, incluirCapa){
   if(capa){ await desenharCapa(out, anexo); }
   for(const a of arquivos[anexo]){
     const src = await PDFLib.PDFDocument.load(a.bytes, {ignoreEncryption:true});
-    const pgs = await out.copyPages(src, src.getPageIndices());
+    const pgs = await PDFNAV.copiar(out, src);
     pgs.forEach(p => out.addPage(p));
   }
   return out;
@@ -18794,7 +18801,7 @@ async function gerar(anexo){
   btn.disabled=true; st.className="status work"; st.textContent="Unindo arquivos...";
   try{
     const out = await construirAnexo(anexo);
-    const bytes = await out.save();
+    const bytes = await PDFNAV.salvar(out, { titulo:anexo===2 ? "Plantas planimétricas" : "Memoriais descritivos" });
     const nome = anexo===2 ? "Anexo_2_Plantas_Planimetricas.pdf" : "Anexo_3_Memoriais_Descritivos.pdf";
     baixar(bytes, nome);
     st.className="status ok"; st.textContent="✓ PDF gerado: "+out.getPageCount()+" páginas.";
@@ -18809,7 +18816,7 @@ async function gerar(anexo){
 window.ANX_buildBytes = async function(anexo, incluirCapa){
   if(!arquivos[anexo] || !arquivos[anexo].length) return null;
   const out = await construirAnexo(anexo, incluirCapa);
-  return await out.save();
+  return await PDFNAV.salvar(out, { titulo:anexo===2 ? "Plantas planimétricas" : "Memoriais descritivos" });
 };
 
 function baixar(bytes, nome){
@@ -19134,7 +19141,7 @@ window.FOTO_rodapeHTML=rodapeHTML;
 
   async function mergeInto(outDoc, bytes){
     const src = await PDFLib.PDFDocument.load(bytes, {ignoreEncryption:true});
-    const pgs = await outDoc.copyPages(src, src.getPageIndices());
+    const pgs = await PDFNAV.copiar(outDoc, src);
     pgs.forEach(p=>outDoc.addPage(p));
   }
 
@@ -19205,8 +19212,10 @@ window.FOTO_rodapeHTML=rodapeHTML;
         const bytes = await bytesPromise;
         if(!bytes) return false;
         nAnexo++;
-        await desenharCapaAnexoNum(out, nAnexo, titulo);
-        await mergeInto(out, bytes);
+        await PDFNAV.grupo(out, "Anexo "+String(nAnexo).padStart(2,"0")+" — "+titulo, async function(){
+          await desenharCapaAnexoNum(out, nAnexo, titulo);
+          await mergeInto(out, bytes);
+        });
         incluidos.push("Anexo "+String(nAnexo).padStart(2,"0")+" — "+titulo);
         return true;
       }
@@ -19214,7 +19223,7 @@ window.FOTO_rodapeHTML=rodapeHTML;
       // 1) Laudo de Avaliação (não é "anexo", entra sem renumeração, no início)
       if(marcados.includes("laudo") && typeof window.AV_buildBytes==="function"){
         const bl = await window.AV_buildBytes();
-        if(bl){ await mergeInto(out, bl); incluidos.push("Laudo de Avaliação"); }
+        if(bl){ await PDFNAV.grupo(out, "Laudo de Avaliação", function(){ return mergeInto(out, bl); }); incluidos.push("Laudo de Avaliação"); }
       }
 
       // Anexos (renumerados na ordem em que aparecem, conforme marcados)
@@ -19235,7 +19244,7 @@ window.FOTO_rodapeHTML=rodapeHTML;
         if(btn) btn.disabled=false; return;
       }
 
-      const bytes = await out.save();
+      const bytes = await PDFNAV.salvar(out, { titulo:"Material unificado" });
       const blob = new Blob([bytes], {type:"application/pdf"});
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -19400,7 +19409,7 @@ window.FOTO_rodapeHTML=rodapeHTML;
     if(capa){ await desenharCapa(out, anexo); }
     for(const a of arquivos[anexo]){
       const src = await PDFLib.PDFDocument.load(a.bytes, {ignoreEncryption:true});
-      const pgs = await out.copyPages(src, src.getPageIndices());
+      const pgs = await PDFNAV.copiar(out, src);
       pgs.forEach(p => out.addPage(p));
     }
     return out;
@@ -19413,7 +19422,7 @@ window.FOTO_rodapeHTML=rodapeHTML;
     btn.disabled=true; st.className="status work"; st.textContent="Unindo arquivos...";
     try{
       const out = await construirAnexo(anexo);
-      const bytes = await out.save();
+      const bytes = await PDFNAV.salvar(out);
       baixar(bytes, NOMES[anexo]);
       st.className="status ok"; st.textContent="✓ PDF gerado: "+out.getPageCount()+" páginas.";
     }catch(err){
@@ -19428,11 +19437,11 @@ window.FOTO_rodapeHTML=rodapeHTML;
     if(+anexo === 11 && (!arquivos[11] || !arquivos[11].length) && window.PROF_artBytes){
       const a = await window.PROF_artBytes(); if(!a) return null;
       const guard = arquivos[11]; arquivos[11] = [{ nome:a.nome, bytes:a.bytes, paginas:a.paginas }];
-      try{ const o = await construirAnexo(11, incluirCapa); return await o.save(); } finally { arquivos[11] = guard; }
+      try{ const o = await construirAnexo(11, incluirCapa); return await PDFNAV.salvar(o); } finally { arquivos[11] = guard; }
     }
     if(!arquivos[anexo] || !arquivos[anexo].length) return null;
     const out = await construirAnexo(anexo, incluirCapa);
-    return await out.save();
+    return await PDFNAV.salvar(out);
   };
 
   function baixar(bytes, nome){
@@ -20544,6 +20553,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
      o: { fonte, x, xFim, y, texto, separarNumero (true: "N. Título" com o nº numa coluna) } */
   function topico(pdf, o){
     var K=T.topico, u=U(pdf), y=o.y;
+    if(window.PDFNAV) window.PDFNAV.marcar(pdf, o.texto, 1, y);   // marcador do PDF (js/269)
     pdf.setFont(o.fonte||"helvetica","bold"); pdf.setFontSize(K.tam); cor(pdf,"setTextColor",K.cor);
     var m=o.separarNumero ? String(o.texto).match(/^(\d+)\.\s*(.*)$/) : null;
     if(m){ pdf.text(m[1]+".", o.x*u, y*u); pdf.text(m[2].toUpperCase(), (o.x+K.recuoNumero)*u, y*u); }
@@ -20591,11 +20601,12 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
   }
 
   /* índice completo (página reservada pelo gerador, preenchida no fim): título "SUMÁRIO" como nível 1 e as entradas.
-     o: { fonte, x, xFim, y, botY, itens:[{ t:"1. TÍTULO" | "1.1 Título", n:1|2, pg }] } → y final */
+     o: { fonte, x, xFim, y, botY, itens:[{ t:"1. TÍTULO" | "1.1 Título", n:1|2, pg, m (marcador do título, js/269: a linha leva até ele) }] } → y final */
   function indice(pdf, o){
     var K=T.indice, u=U(pdf), f=o.fonte||"helvetica", xPg=o.xFim, yi=topico(pdf, { fonte:f, x:o.x, xFim:o.xFim, y:o.y, texto:K.titulo }) + 3;
     (o.itens||[]).forEach(function(it){
       if(yi>o.botY-6) return;
+      var yLink=yi-4.2;
       var m=String(it.t).match(/^(\d+(?:\.\d+)?\.?)\s+(.*)$/), num=m?m[1]:"", tx=(m?m[2]:it.t).toUpperCase();
       var x0=o.x+(it.n===2?K.recuo2:0), xT=x0+(num?(it.n===2?K.numW2:K.numW1):0);
       pdf.setFont(f, it.n===1?"bold":"normal"); pdf.setFontSize(it.n===1?K.tam1:K.tam2); pdf.setTextColor(0,0,0);
@@ -20606,6 +20617,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
       pdf.setFont(f,"normal"); var pt=pdf.getTextWidth(".")/u, nPt=Math.max(0, Math.floor((xPg-wPg-1.5-ini)/pt));
       if(nPt>2) pdf.text(".".repeat(nPt), (xPg-wPg-1.5)*u, yi*u, { align:"right" });
       pdf.setFont(f, it.n===1?"bold":"normal"); pdf.text(pg, xPg*u, yi*u, { align:"right" });
+      if(it.m) window.PDFNAV.linkar(pdf, x0, yLink, xPg-x0, yi+1.4-yLink, it.m);
       yi+=it.n===1?K.passo1:K.passo2;
     });
     return yi;
@@ -20799,6 +20811,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     doc.setFillColor(31,111,192);
     doc.rect(ctx.ML, ctx.y, ctx.MR-ctx.ML, 16, "F");
     doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.setTextColor(255,255,255);
+    PDFNAV.marcar(doc, txt, 1, ctx.y/MM);
     doc.text(txt, ctx.ML+6, ctx.y+11);
     ctx.y+=16+6;
     doc.setTextColor(30,40,55);
@@ -21704,7 +21717,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     capaAnx(doc, ctx, anxPlano()[k] || "", a.capa); doc.deletePage(1);
     return PDFLib.PDFDocument.load(doc.output("arraybuffer"));
   }
-  async function juntar(out, pdf, idx){ (await out.copyPages(pdf, idx || pdf.getPageIndices())).forEach(function(pg){ out.addPage(pg); }); }
+  function juntar(out, pdf, idx){ return PDFNAV.juntar(out, pdf, idx); }   // com marcadores e links (js/269)
   // 23/10/2026, pedido do fiscal: o PDF da Avaliação FTN não leva mais o Memorial de Cálculo das Benfeitorias (reprodutivas e não reprodutivas) nem o Resumo dos Valores. false = volta a imprimir.
   const FTN_SEM_TABELAS_BENF = true;
   async function paginasBenfeitorias(procRef, pg0){
@@ -21744,7 +21757,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     srcs.forEach(function(src){ inserirImagem(doc, ctx, src, 640); ctx.y += 10; });
     doc.deletePage(1);
     const ax = await PDFLib.PDFDocument.load(doc.output("arraybuffer"));
-    (await out.copyPages(ax, ax.getPageIndices())).forEach(function(pg){ out.addPage(pg); });
+    await juntar(out, ax);
   }
   function benfIndice(){
     if(FTN_SEM_TABELAS_BENF) return [];
@@ -21888,6 +21901,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
       ensure(doc,ctx, mm(18));
       ctx.y += mm(2);
       doc.setFont(FT,"bold"); doc.setFontSize(S.tam); doc.setTextColor(S.cor[0],S.cor[1],S.cor[2]);
+      PDFNAV.marcar(doc, t, 2, ctx.y/MM + 4);
       doc.splitTextToSize(t, L).forEach(function(l){ doc.text(l, ctx.ML, ctx.y + mm(4)); ctx.y += mm(S.lh); });
       ctx.y += mm(S.depois) + mm(1.5); doc.setTextColor(0,0,0);
     }
@@ -22456,6 +22470,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
       const S = DT.subsubtopico;
       ensure(doc,ctx, mm(18)); ctx.y += mm(2);
       doc.setFont(FT,"bold"); doc.setFontSize(S.tam); doc.setTextColor(S.cor[0],S.cor[1],S.cor[2]);
+      PDFNAV.marcar(doc, t, 2, ctx.y/MM + 4);
       doc.splitTextToSize(t, L).forEach(function(l){ doc.text(l, ctx.ML, ctx.y + mm(4)); ctx.y += mm(S.lh); });
       ctx.y += mm(S.depois) + mm(1.5); doc.setTextColor(0,0,0);
     }
@@ -22912,7 +22927,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     }
     doc.deletePage(1);                                                               // a 1ª página (em branco) nasce com o documento
     const ax = await PDFLib.PDFDocument.load(doc.output("arraybuffer"));
-    (await out.copyPages(ax, ax.getPageIndices())).forEach(function(pg){ out.addPage(pg); });
+    await juntar(out, ax);
   }
 
   /* pagFinalRodape */
@@ -22947,7 +22962,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
         if(opts.memorial !== false && window.COER) await window.COER.carregarRL();
         try{ if(window.BENF_carregarImgs) await window.BENF_carregarImgs(); }catch(err){}
         const out = await PDFLib.PDFDocument.create(), procRef = val("fv_processo");
-        if(opts.memorial !== false){
+        if(opts.memorial !== false) await PDFNAV.grupo(out, memorialTitulo(), async function(){
           const {jsPDF}=window.jspdf;
           if(opts.capaMemorial !== false){                      // capa do memorial (15/10/2026)
             try{
@@ -22965,13 +22980,13 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
           await juntar(out, lau);
           try{ const pb = await paginasBenfeitorias(procRef, out.getPageCount() - (opts.capaMemorial !== false ? 1 : 0)); if(pb) await juntar(out, pb); }
           catch(err){ console.error("benfeitorias:", err); alert("O memorial foi gerado, mas as benfeitorias não puderam ser incluídas: " + (err && err.message || err)); }
-        }
+        });
         const FN = { rot:anexoRoteiro, pla:anexoPla, drl:anexoDrl, orc:anexoOrcamentos, met:anexoMet, est:anexoEst, amo:anexoAmo, fot:anexoFoto, art:anexoArt }, pl = anxPlano();
         const ordem = anxOrdem();
         for(let i = 0; i < ordem.length; i++){
           const x = ordem[i];
           if(!pl[x.k] || (opts.so && opts.so !== x.k)) continue;
-          try{ await FN[x.k](out, procRef); }
+          try{ await PDFNAV.grupo(out, ANX_AVULSO ? x.t : "Anexo " + pl[x.k] + " — " + x.t, function(){ return FN[x.k](out, procRef); }); }
           catch(err){
             console.error("anexo " + x.k + ":", err);
             if(opts.so) throw err;
@@ -22979,7 +22994,8 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
           }
         }
         if(!out.getPageCount()) return null;
-        return await out.save();
+        const so1 = opts.memorial === false && opts.so && ANX_ORDEM.filter(function(a){ return a.k === opts.so; })[0];
+        return await PDFNAV.salvar(out, { titulo:so1 ? so1.t : "DESP-3 — " + memorialTitulo() + (opts.so ? "" : " e anexos") });
       } finally { ANX_SEL = null; ANX_AVULSO = false; }
     });
   };
@@ -23030,6 +23046,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
       doc.setDrawColor(31,111,192); doc.setFillColor(31,111,192); doc.setLineWidth(1.1);
       doc.line(x, ym, x + 11, ym); doc.triangle(x + 10, ym - 3.2, x + 15.5, ym, x + 10, ym + 3.2, "F");
     }
+    const linhas = [];   // retângulo de cada item, na ordem, para o link até a parte (js/173)
     const yLim = ctx.MB - 84 - 16;   // a lista termina acima do quadro do processo
     function lista(k, desenhar){
       let yy = y;
@@ -23040,7 +23057,7 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
         g.itens.forEach(function(t){
           doc.setFont("helvetica","normal"); doc.setFontSize(10.5*k); doc.setTextColor(36,52,71);
           const lin = doc.splitTextToSize(String(t), wl);
-          if(desenhar){ flecha(x0 + 16, yy); doc.setFont("helvetica","normal"); doc.setFontSize(10.5*k); doc.setTextColor(36,52,71); lin.forEach(function(l, q){ doc.text(l, xt, yy + q*14*k); }); }
+          if(desenhar){ linhas.push([x0 + 16, yy - 11*k, ctx.MR - x0 - 16, lin.length*14*k + 2]); flecha(x0 + 16, yy); doc.setFont("helvetica","normal"); doc.setFontSize(10.5*k); doc.setTextColor(36,52,71); lin.forEach(function(l, q){ doc.text(l, xt, yy + q*14*k); }); }
           yy += lin.length*14*k + 6*k;
         });
         yy += 12*k;
@@ -23059,7 +23076,8 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
       doc.setFontSize(8.6); doc.setTextColor(20,40,70); doc.text(doc.splitTextToSize(String(c[1]), c[3])[0], xx, yy + 17);
     });
     doc.deletePage(1);
-    return new Uint8Array(doc.output("arraybuffer"));
+    const u8 = new Uint8Array(doc.output("arraybuffer")); u8.linhas = linhas;
+    return u8;
   };
   // nome do arquivo salvo: CTD_<código>_memorial_de_calculo_e_anexos.pdf (ex.: CTD_001_..., CTD_006A_..., CTD_002-CP_...)
   function nomeArqMemorial(){
@@ -25363,13 +25381,13 @@ function AV_gerarDescSituacao(){
       const manter = Math.max(0, total-2);
       if(manter>0){
         const idxs = Array.from({length:manter}, (_,k)=>k);
-        const pgs = await out.copyPages(modelo, idxs);
+        const pgs = await PDFNAV.copiar(out, modelo, idxs);
         pgs.forEach(p=>out.addPage(p));
       }
       // 2 páginas geradas (penúltima = amostra, última = simulação)
       const finBytes = gerarPaginasFinais(true, true);
       const fin = await PDFLib.PDFDocument.load(finBytes);
-      const pgs = await out.copyPages(fin, fin.getPageIndices());
+      const pgs = await PDFNAV.copiar(out, fin);
       pgs.forEach(p=>out.addPage(p));
       return out;
     }
@@ -25378,7 +25396,7 @@ function AV_gerarDescSituacao(){
     if(incluirCapa) await desenharCapa9(out);
     const finBytes = gerarPaginasFinais(true, true);
     const fin = await PDFLib.PDFDocument.load(finBytes);
-    const pgs = await out.copyPages(fin, fin.getPageIndices());
+    const pgs = await PDFNAV.copiar(out, fin);
     pgs.forEach(p=>out.addPage(p));
     return out;
   }
@@ -25390,7 +25408,7 @@ function AV_gerarDescSituacao(){
     try{
       const incluirCapa = el("capa-9") ? el("capa-9").checked : true;
       const out = await REL_montar(incluirCapa);
-      const bytes = await out.save();
+      const bytes = await PDFNAV.salvar(out, { titulo:"Relatório estatístico" });
       const blob=new Blob([bytes],{type:"application/pdf"});
       const url=URL.createObjectURL(blob);
       const a=document.createElement("a"); a.href=url; a.download="Anexo_9_Relatorio_Estatistico.pdf"; a.click();
@@ -25408,7 +25426,7 @@ function AV_gerarDescSituacao(){
   window.REL_buildBytes = async function(semCapa){
     try{
       const out = await REL_montar(!semCapa);
-      return await out.save();
+      return await PDFNAV.salvar(out, { titulo:"Relatório estatístico" });
     }catch(e){ console.error("REL_buildBytes:", e); return null; }
   };
   async function desenharCapa9(pdfDoc){
@@ -38094,9 +38112,9 @@ function AV_gerarDescSituacao(){
     var out = await window.PDFLib.PDFDocument.create();
     for(var b = 0; b < blobs.length; b++){
       var src = await window.PDFLib.PDFDocument.load(await blobs[b].arrayBuffer());
-      (await out.copyPages(src, src.getPageIndices())).forEach(function(p){ out.addPage(p); });
+      await PDFNAV.juntar(out, src);
     }
-    return new Blob([await out.save()], { type:"application/pdf" });
+    return new Blob([await PDFNAV.salvar(out)], { type:"application/pdf" });
   }
   // Memorial (PDF): várias áreas → um arquivo com o memorial de cada área em sequência (cada um com a própria numeração de páginas).
   // opts.areaAtual: só a área da tela (usado pelo material técnico, que já percorre as áreas).
@@ -45315,11 +45333,11 @@ function AV_gerarDescSituacao(){
     var out = await window.PDFLib.PDFDocument.create();
     for(var b = 0; b < blobs.length; b++){
       var src = await window.PDFLib.PDFDocument.load(await blobs[b].arrayBuffer());
-      (await out.copyPages(src, src.getPageIndices())).forEach(function(p){ out.addPage(p); });
+      await PDFNAV.juntar(out, src);
     }
     var c = doCadastro();
     var nome = "PLANTA_SITUACAO_INFRA_" + (c.ferrovia || "FTN") + "_CTD-" + (c.ctd || "000") + "_PRANCHAS.pdf";
-    var blob = new Blob([await out.save()], { type:"application/pdf" });
+    var blob = new Blob([await PDFNAV.salvar(out, { titulo:"Planta de situação" })], { type:"application/pdf" });
     if(load) load.style.display = "none";
     return { blob:blob, nome:nome };
   }
@@ -49464,6 +49482,7 @@ function AV_gerarDescSituacao(){
     const st=_el("st-"+id); if(st){ st.className="status"; st.textContent=""; }
   }
 
+  function nomeMarca(n){ return String(n||"documento").replace(/[.]pdf$/i, ""); }
   async function gerar(id){
     const st = _el("st-"+id);
     const btn = _el("ger-"+id);
@@ -49474,10 +49493,10 @@ function AV_gerarDescSituacao(){
       const out = await PDFLib.PDFDocument.create();
       for(const a of arquivos[id]){
         const src = await PDFLib.PDFDocument.load(a.bytes, {ignoreEncryption:true});
-        const pgs = await out.copyPages(src, src.getPageIndices());
+        const pgs = await PDFNAV.copiar(out, src, null, { titulo:nomeMarca(a.nome) });
         pgs.forEach(p => out.addPage(p));
       }
-      const bytes = await out.save();
+      const bytes = await PDFNAV.salvar(out);
       const blob = new Blob([bytes], {type:"application/pdf"});
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -50308,6 +50327,7 @@ function AV_gerarDescSituacao(){
     }
     const jsPDFctor = (window.jspdf && window.jspdf.jsPDF) ? window.jspdf.jsPDF : window.jsPDF;
     const pdf = new jsPDFctor({orientation:"portrait", unit:"mm", format:"a4", compress:true});
+    PDFNAV.dados(pdf, { titulo:"DESP-1 — Ficha de Vistoria e Cadastro Socioeconômico" });
     const W=210, H=297, mL=30, mR=20, mT=12, mB=10;
     const contentW=W-mL-mR;
 
@@ -50368,7 +50388,7 @@ function AV_gerarDescSituacao(){
     // seção principal: preto, negrito, com régua abaixo (padrão do Relatório)
     // (sem o respiro de 1cm se a banda já cai bem no topo de uma página nova)
     function banda(txt, extra){ if(y>topY+0.5) y+=9+((extra||0)<0?extra:0); garantir(13+2*LH);   /* 21/10/2026: faixa marinho com o numeral em quadro claro (proposta A) */
-      const m=/^(\d+)\s*-\s*(.*)$/.exec(txt)||[null,"",txt];
+      const m=/^(\d+)\s*-\s*(.*)$/.exec(txt)||[null,"",txt]; PDFNAV.marcar(pdf, txt, 1, y);
       pdf.setFillColor(31,56,100); pdf.rect(mL, y-5.2, contentW, 7.2, "F");
       let tx=mL+3;
       if(m[1]){ pdf.setFillColor(222,234,246); pdf.rect(mL+1.8, y-3.9, 5.6, 4.6, "F"); F("bold"); pdf.setFontSize(9); C(NAVY); pdf.text(m[1], mL+4.6, y-0.5, {align:"center"}); tx=mL+10; }
@@ -50379,7 +50399,7 @@ function AV_gerarDescSituacao(){
 
     // subtópico nível 1 "N.N" — azul-marinho negrito
     function h2(txt, extra){ y+=((extra||0)<0?2:6.5); garantir(6.4+2*LH);
-      F("bold"); pdf.setFontSize(9); C(NAVY); const _t=String(txt).toUpperCase(); pdf.text(_t, mL, y);
+      F("bold"); pdf.setFontSize(9); C(NAVY); const _t=String(txt).toUpperCase(); PDFNAV.marcar(pdf, txt, 2, y); pdf.text(_t, mL, y);
       pdf.setDrawColor(31,111,192); pdf.setLineWidth(0.25); pdf.line(mL+pdf.getTextWidth(_t)+2.5, y-1.3, RX, y-1.3);
       pdf.setFontSize(FS); C(BLK); F("normal"); y+=6.4; }
 
@@ -52183,6 +52203,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     if(!(window.jspdf||window.jsPDF)){ alert("Biblioteca de PDF ainda carregando. Tente novamente."); return; }
     const J=(window.jspdf&&window.jspdf.jsPDF)?window.jspdf.jsPDF:window.jsPDF;
     const pdf=new J({orientation:"portrait",unit:"mm",format:"a4", compress:true});
+    PDFNAV.dados(pdf, { titulo:"DESP-1 — Relatório de Caracterização Socioeconômica" });
     // Fonte Calibri (via Carlito, clone métrico) para todo o conteúdo
     // 16/10/2026 (fase 2): fonte, moldura, capa, cabeçalho e rodapé vêm do motor DOCPDF (097)
     const FONT=DOCPDF.fonteCorpo(pdf);
@@ -52231,7 +52252,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     const _IDX=[], DT=DOCPDF.T, CX=mL+cw/2;   // índice (títulos com a página) · centro da área de texto (manual §2.1)
     const JUNTO=DOCPDF.T.espaco.manterJunto;   // 23/11/2026: título nunca sozinho no pé da página (manual §2.6)
     function titulo(t){ ensure(12+JUNTO);
-      yc=DOCPDF.topico(pdf, { fonte:FONT, x:mL, xFim:W-mR, y:yc, texto:t, separarNumero:true }); _IDX.push({ t:t, n:1, pg:PG });
+      yc=DOCPDF.topico(pdf, { fonte:FONT, x:mL, xFim:W-mR, y:yc, texto:t, separarNumero:true }); _IDX.push({ t:t, n:1, pg:PG, m:PDFNAV.ultimo(pdf) });
     }
     // subtítulo nível 2: preto, negrito, sem faixa
     function subt(t){ const S=DT.subtopico; pdf.setFont(FONT,"bold"); pdf.setFontSize(S.tam); pdf.setTextColor(0,0,0);
@@ -52240,8 +52261,8 @@ window.UFOTO_rodapeHTML=rodapeHTML;
       const x0=mL+(num?S.recuoNumero:0); const ls=pdf.splitTextToSize(tit, W-mR-x0);
       ensure(ls.length*S.lh+4+JUNTO); yc+=1;
       pdf.setFont(FONT,"bold"); pdf.setFontSize(S.tam); pdf.setTextColor(0,0,0);   // página nova: o cabeçalho trocou a fonte
-      if(num) pdf.text(num, mL, yc);
-      ls.forEach(l=>{ pdf.text(l, x0, yc); yc+=S.lh; }); yc+=S.depois; _IDX.push({ t:t, n:2, pg:PG });
+      const mk=PDFNAV.marcar(pdf, t, 2, yc); if(num) pdf.text(num, mL, yc);
+      ls.forEach(l=>{ pdf.text(l, x0, yc); yc+=S.lh; }); yc+=S.depois; _IDX.push({ t:t, n:2, pg:PG, m:mk });
     }
     // realce automático: siglas/códigos em MAIÚSCULAS e nºs de processo saem em negrito
     function _ehDestaque(tok){
@@ -52498,6 +52519,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     }
     function subt3(t){   // nível 3 do manual: negrito azul-escuro, sem número
       const S=DT.subsubtopico; ensure(S.lh+S.depois+JUNTO); pdf.setFont(FONT,"bold"); pdf.setFontSize(S.tam); pdf.setTextColor(S.cor[0],S.cor[1],S.cor[2]);
+      PDFNAV.marcar(pdf, t, 3, yc);
       pdf.splitTextToSize(t, cw).forEach(l=>{ ensure(S.lh); pdf.text(l, mL, yc); yc+=S.lh; });
       yc+=S.depois; pdf.setTextColor(0,0,0);
     }
@@ -53463,6 +53485,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     // 16/10/2026: partes escolhidas na janela "Baixar Parecer" (opts.sel); sem ela, a última escolha desta máquina
     // sem opts.sel (pré-visualização, material técnico) o parecer sai sempre; só a escolha dos anexos é lembrada
     var _sel=(opts&&opts.sel)||{ semParecer:false, semAnexos:selSalva().semAnexos };
+    var _titNav=_sel.semParecer ? "Checklist Documental" : "Relatório Jurídico"; PDFNAV.dados(pdf, { titulo:_titNav });
     function incl(id){ return !_sel.semParecer; }
     // 16/10/2026 (fase 2): fonte, moldura, cabeçalho, rodapé, títulos, tabela e assinatura vêm do motor DOCPDF (097)
     var FONT=DOCPDF.fonteCorpo(pdf);
@@ -53510,6 +53533,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
       var ls=pdf.splitTextToSize(t, cw);
       ensure(ls.length*S.lh+S.depois+JUNTO);   // nunca sozinho no pé da página
       pdf.setFont(FONT,"bold"); pdf.setFontSize(S.tam); pdf.setTextColor(0,0,0);
+      PDFNAV.marcar(pdf, t, 2, yc);
       ls.forEach(function(l){ ensure(S.lh); pdf.text(l, mL, yc); yc+=S.lh; });
       yc+=S.depois;
     }
@@ -53692,6 +53716,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     }
     function subt3(t){   // nível 3 do manual: negrito azul-escuro, sem número
       var S=DT.subsubtopico; ensure(S.lh+S.depois+JUNTO); pdf.setFont(FONT,"bold"); pdf.setFontSize(S.tam); pdf.setTextColor(S.cor[0],S.cor[1],S.cor[2]);
+      PDFNAV.marcar(pdf, t, 3, yc);
       pdf.splitTextToSize(t, cw).forEach(function(l){ ensure(S.lh); pdf.text(l, mL, yc); yc+=S.lh; });
       yc+=S.depois; pdf.setTextColor(0,0,0);
     }
@@ -53849,7 +53874,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
           y=topY+5;
           if(desenhar){
             pdf.setFont(FONT,"bold"); pdf.setFontSize(7.5); pdf.setTextColor(122,133,148);
-            pdf.text("PARECER JURÍDICO — ANEXOS", CX, y, {align:"center", charSpace:0.5});
+            PDFNAV.marcar(pdf, "Anexos do checklist documental", 1, y); pdf.text("PARECER JURÍDICO — ANEXOS", CX, y, {align:"center", charSpace:0.5});
           }
           y+=11;
           if(desenhar && ident){
@@ -53969,6 +53994,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
         var yA=topY+70;
         pdf.setDrawColor(31,111,192); pdf.setLineWidth(0.6); pdf.line(CX-35, yA-12, CX+35, yA-12);
         pdf.setFont(FONT,"bold"); pdf.setFontSize(20); pdf.setTextColor(20,40,70);
+        PDFNAV.marcar(pdf, "Item "+it.num+(it.crit?" — "+it.crit:""), 2, 0);
         pdf.text("ANEXO – ITEM "+it.num, CX, yA, {align:"center"}); yA+=9;
         pdf.setFont(FONT,"normal"); pdf.setFontSize(11); pdf.setTextColor(40,51,63);
         pdf.splitTextToSize(it.crit||"", cw-30).forEach(function(l){ pdf.text(l, CX, yA, {align:"center"}); yA+=5.4; });
@@ -53984,6 +54010,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
           }
           rod(); nova();
           pdf.setFont(FONT,"bold"); pdf.setFontSize(9); pdf.setTextColor(20,41,74);
+          PDFNAV.marcar(pdf, d.nome||"documento", 3, yc);
           pdf.text("Anexo – item "+it.num+" · "+pdf.splitTextToSize(d.nome||"documento", cw-40)[0], mL, yc); yc+=5;
           if(inf.pdf){ pdf.setFont(FONT,"italic"); pdf.setTextColor(160,40,30); pdf.text("Documento PDF: "+inf.erro+".", mL, yc+6); return; }
           try{
@@ -54010,13 +54037,13 @@ window.UFOTO_rodapeHTML=rodapeHTML;
       var base=await PDFLib.PDFDocument.load(await blob.arrayBuffer()), outD=await PDFLib.PDFDocument.create();
       var fonteA=await outD.embedFont(PDFLib.StandardFonts.Helvetica), nJs=base.getPageCount();
       // copia as páginas do parecer de uma vez só: página a página o pdf-lib duplicava as fontes e o PDF inchava (16/10/2026)
-      var pgsBase=await outD.copyPages(base, base.getPageIndices());
+      var pgsBase=await PDFNAV.copiar(outD, base);
       for(var pj=0; pj<nJs; pj++){
         outD.addPage(pgsBase[pj]);
         for(var q=0; q<ANX_INS.length; q++){
           var ins=ANX_INS[q]; if(ins.depoisDe!==pj+1) continue;
           var src=await PDFLib.PDFDocument.load(ins.bytes,{ignoreEncryption:true});
-          var pgs=await outD.copyPages(src, src.getPageIndices());
+          var pgs=await PDFNAV.copiar(outD, src, null, { titulo:ins.nome||"documento", nivel:3 });
           pgs.forEach(function(p,k){
             outD.addPage(p);
             var sz=p.getSize(), txt="Anexo – item "+ins.item+" · "+String(ins.nome||"").slice(0,70)+"   ·   Página | "+(ins.pg0+k);
@@ -54025,7 +54052,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
           });
         }
       }
-      blob=new Blob([await outD.save({ useObjectStreams:true })],{type:"application/pdf"});
+      blob=new Blob([await PDFNAV.salvar(outD, { titulo:_titNav }, { useObjectStreams:true })],{type:"application/pdf"});
     }
     var nome="Parecer_Regularizacao_Fundiaria_"+(window.__CTDsuf?window.__CTDsuf():"CTD 000")+".pdf";
     if(opts&&opts.retornar) return {blob:blob, nome:nome};
@@ -55034,10 +55061,10 @@ window.UFOTO_rodapeHTML=rodapeHTML;
       const out=await PDFLib.PDFDocument.create();
       for(const a of arquivos){
         const src=await PDFLib.PDFDocument.load(a.bytes,{ignoreEncryption:true});
-        const paginas=await out.copyPages(src, src.getPageIndices());
+        const paginas=await PDFNAV.copiar(out, src, null, { titulo:String(a.nome||"documento").replace(/[.]pdf$/i, "") });
         paginas.forEach(p=>out.addPage(p));
       }
-      const bytes=await out.save();
+      const bytes=await PDFNAV.salvar(out);
       const blob=new Blob([bytes],{type:"application/pdf"});
       const url=URL.createObjectURL(blob);
       const a=document.createElement("a"); a.href=url; a.download="PDFs_unificados.pdf"; a.click();
@@ -55337,7 +55364,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
         return p;
       });
 
-      var idxTopY=32, idxBotY=H-mB-16-4, linhaH=7;
+      var idxTopY=32, idxBotY=H-mB-16-4, linhaH=7, ligs=[];
       pdf.addPage(); cab();
       pdf.setFont("helvetica","bold"); pdf.setFontSize(16); pdf.setTextColor(20,40,70);
       pdf.text("ÍNDICE", W/2, idxTopY+4, {align:"center"});
@@ -55347,6 +55374,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
         if(iy + linhas.length*linhaH > idxBotY){ rod(); pdf.addPage(); cab(); iy=idxTopY+6; }
         linhas.forEach(function(l, k){
           DOCPDF.sumarioLinha(pdf, { fonte:"helvetica", x:mL, xFim:xNum, y:iy, texto:l, pagina:(k === linhas.length-1) ? inicio[i] : null });
+          ligs.push({ p:pdf.internal.getNumberOfPages()-1, r:[mL, iy-5, larg, linhaH], i:i });
           iy += linhaH;
         });
       });
@@ -55372,8 +55400,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
       var out=await PDFLib.PDFDocument.create();
 
       async function copiar(doc, indices){
-        var ps=await out.copyPages(doc, indices);
-        ps.forEach(function(x){ out.addPage(x); });
+        await PDFNAV.juntar(out, doc, indices);
       }
       var idxCapa=0, idxIndice=[], idxRosto=[];
       for(var k=0;k<nIdx;k++) idxIndice.push(1+k);
@@ -55381,7 +55408,8 @@ window.UFOTO_rodapeHTML=rodapeHTML;
 
       await copiar(meus, [idxCapa].concat(idxIndice));
 
-      for(var i=0;i<TOP.length;i++){
+      PDFNAV.marcarPagina(out, "Índice", 1, 1);
+      for(var i=0;i<TOP.length;i++) await PDFNAV.grupo(out, TOP[i].nome||"—", async function(){
         await copiar(meus, [idxRosto[i]]);
         var t=TOP[i];
         for(var j=0;j<t.arqs.length;j++){
@@ -55401,9 +55429,10 @@ window.UFOTO_rodapeHTML=rodapeHTML;
             pg.drawImage(im, { x:(PW-w)/2, y:(PH-h)/2, width:w, height:h });
           }
         }
-      }
+      });
+      ligs.forEach(function(l){ PDFNAV.ligar(out, l.p, l.r.map(function(v){ return v*72/25.4; }), inicio[l.i]-1); });
 
-      var bytes=await out.save();
+      var bytes=await PDFNAV.salvar(out, { titulo:dTit||"Documento" });
       var blob=new Blob([bytes], {type:"application/pdf"});
       var nome=(dTit||"Documento").replace(/[\\/:*?"<>|]+/g,"-").replace(/\s+/g," ").trim();
       if(window.__CTDsuf) nome += "_" + window.__CTDsuf();
@@ -63220,6 +63249,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     if(!(window.jspdf||window.jsPDF)){ alert("Biblioteca de PDF ainda carregando. Tente novamente."); return; }
     const J=(window.jspdf&&window.jspdf.jsPDF)?window.jspdf.jsPDF:window.jsPDF;
     const pdf=new J({orientation:"portrait",unit:"mm",format:"a4", compress:true});
+    PDFNAV.dados(pdf, { titulo:"DESP-2 — Relatório de Análise de Impacto e Transposição da Faixa de Domínio" });
     // 16/10/2026 (fase 2): fonte, moldura, capa, cabeçalho, rodapé, títulos e tabela vêm do motor DOCPDF (097)
     const FONT=DOCPDF.fonteCorpo(pdf);
     const M=DOCPDF.moldura(pdf), W=M.W, H=M.H, mL=M.mL, mR=M.mR, mB=M.mB, cw=M.cw;
@@ -63279,12 +63309,13 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       const x0=mL+(nm?S.recuoNumero:0); const ls=pdf.splitTextToSize(tit, W-mR-x0);
       gapTopico(farGap); ensure(ls.length*S.lh+4+KEEP_NEXT);
       pdf.setFont(FONT,"bold"); pdf.setFontSize(S.tam); pdf.setTextColor(0,0,0);   // página nova: o cabeçalho trocou a fonte
-      yc+=1; if(nm) pdf.text(nm, mL, yc);
+      yc+=1; PDFNAV.marcar(pdf, t, 2, yc); if(nm) pdf.text(nm, mL, yc);
       ls.forEach(function(l){ pdf.text(l, x0, yc); yc+=S.lh; }); yc+=S.depois; _headEndY=yc;
     }
     function h4b(t){ const S=DT.subsubtopico; pdf.setFont(FONT,"bold"); pdf.setFontSize(S.tam); pdf.setTextColor(S.cor[0],S.cor[1],S.cor[2]);
       const ls=pdf.splitTextToSize(String(t), cw); gapTopico(); ensure(ls.length*S.lh+2.5+KEEP_NEXT);
       pdf.setFont(FONT,"bold"); pdf.setFontSize(S.tam); pdf.setTextColor(S.cor[0],S.cor[1],S.cor[2]);   // página nova: o cabeçalho trocou a fonte (título saía minúsculo e cinza)
+      PDFNAV.marcar(pdf, t, 3, yc);
       ls.forEach(function(l){ pdf.text(l, mL, yc); yc+=S.lh; }); yc+=S.depois; pdf.setTextColor(0,0,0); _headEndY=yc;
     }
     /* cabeçalho com letra (a, b, c...): "x)  TÍTULO EM CAIXA ALTA" — quebras de linha
@@ -63296,6 +63327,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       const ls=pdf.splitTextToSize(tit, cw-7);
       gapTopico(opts&&opts.gap); ensure(ls.length*5+3.5+KEEP_NEXT); yc+=1;
       pdf.setFontSize(10.5);   // página nova: o cabeçalho trocou o tamanho
+      PDFNAV.marcar(pdf, letra+") "+t, 3, yc);
       pdf.setFont(FONT,"normal"); pdf.setTextColor(0,0,0); pdf.text(String(letra)+")", xLet, yc);
       pdf.setFont(FONT,"bold"); pdf.setTextColor(20,41,74);
       ls.forEach(function(l){ pdf.text(l, xTit, yc); yc+=5; });
@@ -63602,8 +63634,8 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       }
       const label=(tp.num?(tp.num+" "):"")+tp.head;
       if(tp.semTitulo){ /* bloco de texto/mapa do modelo 02 que continua o tópico anterior */ }
-      else if(tp.level===1){ titulo(label); _IDX.push({ t:label, n:1, pg:PG }); }
-      else if(tp.level===2){ subt(label, tp.id==="anexo_2_relat_rio_fotogr_fic"?0:undefined); _IDX.push({ t:label, n:2, pg:PG }); }   // 6.1 perto do texto do "6."
+      else if(tp.level===1){ titulo(label); _IDX.push({ t:label, n:1, pg:PG, m:PDFNAV.ultimo(pdf) }); }
+      else if(tp.level===2){ subt(label, tp.id==="anexo_2_relat_rio_fotogr_fic"?0:undefined); _IDX.push({ t:label, n:2, pg:PG, m:PDFNAV.ultimo(pdf) }); }   // 6.1 perto do texto do "6."
       else if(tp.letra) letraHead(tp.letra, tp.head, {gap: tp.id==="planta_da_rea_total_do_im_ve"?4:undefined});
       else h4b(tp.head);
       // 3.2 RESSALVAS — lista dinâmica numerada
@@ -83463,6 +83495,209 @@ html.apr-ativa #appver-selo{ display:none !important; }
   }
   window.PDFENX = { enxugar:enxugar, paginaRecorte:paginaRecorte, filtrar:filtrar };
 })();
+</script><script>/* Navegação do PDF (27/12/2026, lote 2 de docs/decisoes/2026-12-27-pdf-estudo-wordcraft-pdfcraft.md): marcadores, links internos e
+   título/autor/idioma. Nada aqui desenha na página. Medidas em mm, do alto da folha; nível 1 = capítulo.
+   No jsPDF:    m = PDFNAV.marcar(pdf, texto, nivel, y) · PDFNAV.linkar(pdf, x, y, w, h, m) · PDFNAV.dados(pdf, { titulo })
+   Na pdf-lib:  PDFNAV.copiar(out, src, indices, { titulo, nivel }) no lugar de out.copyPages: devolve as páginas (quem chama dá o addPage)
+                PDFNAV.grupo(out, titulo, fn) · PDFNAV.ligar(out, pagina, [x,y,w,h] em pt do alto, paginaAlvo) · PDFNAV.salvar(out, { titulo }) */
+(function(){
+  "use strict";
+  var AUTOR = "ENPROL Engenharia e Projetos Ltda.", IDIOMA = "pt-BR", MM = 72/25.4;
+  function limpo(t){ return String(t == null ? "" : t).replace(/\*\*/g, "").replace(/[\s\u00A0]+/g, " ").trim(); }
+  // "DESP-2 — Relatório …" + a identificação do cadastro aberto (nunca o nome do proprietário)
+  function titulo(t, livre){ var s = ""; try{ s = !livre && window.__CTDsuf ? window.__CTDsuf() : ""; }catch(e){} return limpo(t) + (s ? " — " + s : ""); }
+
+  // lista plana na ordem do documento → cada item com pai, irmãos e filhos (o nível só diz quem fica dentro de quem)
+  function arvore(itens){
+    var raiz = { f:[] }, pilha = [{ n:0, no:raiz }];
+    itens.forEach(function(it){
+      while(pilha.length > 1 && pilha[pilha.length - 1].n >= it.n) pilha.pop();
+      var no = { it:it, f:[], pai:pilha[pilha.length - 1].no }; no.pai.f.push(no); pilha.push({ n:it.n, no:no });
+    });
+    return raiz;
+  }
+  function emOrdem(itens, pag){
+    return itens.map(function(it, i){ return { it:it, p:pag(it), y:it.y == null ? -1 : it.y, i:i }; }).filter(function(x){ return x.p >= 0; })
+      .sort(function(a, b){ return a.p - b.p || a.y - b.y || a.i - b.i; });
+  }
+  function plano(raiz){ var v = []; (function anda(no){ no.f.forEach(function(x){ x.k = v.length; v.push(x); anda(x); }); })(raiz); return v; }
+  // o painel abre com os capítulos à vista; se forem poucos, já mostra o que há dentro deles
+  function aberto(raiz, no){ return no.pai === raiz && raiz.f.length <= 4; }
+  function visiveis(raiz, no){ return no.f.reduce(function(s, x){ return s + 1 + (aberto(raiz, x) ? visiveis(raiz, x) : 0); }, 0); }
+
+  /* ---------- jsPDF ---------- */
+  function hex(t){ var s = "FEFF"; for(var i = 0; i < t.length; i++) s += ("000" + t.charCodeAt(i).toString(16)).slice(-4); return "<" + s.toUpperCase() + ">"; }
+  function numPagina(pdf, ctx){ for(var i = 1, n = pdf.internal.getNumberOfPages(); i <= n; i++) if(pdf.internal.getPageInfo(i).pageContext === ctx) return i; return -1; }
+  function estadoJs(pdf){
+    if(pdf.__nav) return pdf.__nav;
+    var E = pdf.__nav = { itens:[], tit:"", raizId:0 }, I = pdf.internal;
+    I.events.subscribe("postPutResources", function(){
+      E.raizId = 0;
+      var ord = emOrdem(E.itens, function(it){ return numPagina(pdf, it.ctx); }); if(!ord.length) return;
+      var pg = new Map(); ord.forEach(function(x){ pg.set(x.it, x.p); });
+      var raiz = arvore(ord.map(function(x){ return x.it; })), v = plano(raiz), base = E.raizId = I.newObject();
+      function id(no){ return (base + 1 + no.k) + " 0 R"; }
+      I.write("<< /Type /Outlines /First " + id(raiz.f[0]) + " /Last " + id(raiz.f[raiz.f.length - 1]) + " /Count " + (raiz.f.length + raiz.f.reduce(function(s, x){ return s + (aberto(raiz, x) ? visiveis(raiz, x) : 0); }, 0)) + " >>"); I.write("endobj");
+      v.forEach(function(no){
+        I.newObject();
+        var irm = no.pai.f, i = irm.indexOf(no), inf = I.getPageInfo(pg.get(no.it)), alt = inf.pageContext.mediaBox.topRightY;
+        I.write("<< /Title " + hex(no.it.t) + " /Parent " + (no.pai === raiz ? base + " 0 R" : id(no.pai))
+          + (i ? " /Prev " + id(irm[i - 1]) : "") + (i < irm.length - 1 ? " /Next " + id(irm[i + 1]) : "")
+          + (no.f.length ? " /First " + id(no.f[0]) + " /Last " + id(no.f[no.f.length - 1]) + " /Count " + (aberto(raiz, no) ? "" : "-") + visiveis(raiz, no) : "")
+          + " /Dest [" + inf.objId + " 0 R /XYZ null " + (alt - no.it.y * MM).toFixed(2) + " null] >>"); I.write("endobj");
+      });
+    });
+    I.events.subscribe("putCatalog", function(){
+      if(E.raizId) I.write("/Outlines " + E.raizId + " 0 R /PageMode /UseOutlines");
+      I.write("/Lang (" + IDIOMA + ")" + (E.tit ? " /ViewerPreferences << /DisplayDocTitle true >>" : ""));
+    });
+    return E;
+  }
+  // folga: o título aparece logo abaixo da borda da janela, não cortado por ela
+  function marcar(pdf, t, n, y){
+    t = limpo(t); if(!t) return null;
+    var m = { t:t, n:n || 1, y:Math.max(0, (y || 0) - 7), ctx:pdf.internal.getCurrentPageInfo().pageContext };
+    estadoJs(pdf).itens.push(m); return m;
+  }
+  function ultimo(pdf){ var v = estadoJs(pdf).itens; return v[v.length - 1] || null; }
+  function linkar(pdf, x, y, w, h, m){
+    var p = m ? numPagina(pdf, m.ctx) : -1, u = MM / pdf.internal.scaleFactor;
+    if(p > 0) pdf.link(x*u, y*u, w*u, h*u, { pageNumber:p, top:m.y*u });
+  }
+  // os textos do jsPDF são de 1 byte por letra: em UTF-16 com marca de ordem o travessão e os acentos chegam certos ao leitor
+  function utf16(t){ var s = "\u00FE\u00FF"; for(var i = 0; i < t.length; i++){ var c = t.charCodeAt(i); s += String.fromCharCode(c >> 8, c & 255); } return s; }
+  function dados(pdf, o){
+    var E = estadoJs(pdf); E.tit = titulo(o.titulo, o.livre);
+    pdf.setProperties({ title:utf16(E.tit), author:utf16(AUTOR) });
+  }
+
+  /* ---------- pdf-lib ---------- */
+  var ESTADO = new WeakMap();
+  function N(s){ return window.PDFLib.PDFName.of(s); }
+  function texto(o){ var PL = window.PDFLib; return o instanceof PL.PDFString || o instanceof PL.PDFHexString ? o.decodeText() : ""; }
+  // destino em qualquer das formas do PDF (direto, ação GoTo ou nome) → [página, …] ou null
+  function destino(doc, d){
+    var PL = window.PDFLib, cx = doc.context, cat = doc.catalog; d = cx.lookup(d);
+    if(d instanceof PL.PDFName || d instanceof PL.PDFString || d instanceof PL.PDFHexString){
+      var nome = d instanceof PL.PDFName ? d.decodeText() : texto(d), velho = cx.lookup(cat.get(N("Dests"))), nomes = cx.lookup(cat.get(N("Names"))), achou = null;
+      if(velho instanceof PL.PDFDict) achou = velho.get(PL.PDFName.of(nome));
+      if(!achou && nomes instanceof PL.PDFDict) (function anda(no, prof){
+        no = cx.lookup(no); if(!(no instanceof PL.PDFDict) || achou || prof > 20) return;
+        var v = cx.lookup(no.get(N("Names"))), k = cx.lookup(no.get(N("Kids")));
+        if(v instanceof PL.PDFArray) for(var i = 0; i + 1 < v.size(); i += 2) if(texto(cx.lookup(v.get(i))) === nome){ achou = v.get(i + 1); return; }
+        if(k instanceof PL.PDFArray) k.asArray().forEach(function(x){ anda(x, prof + 1); });
+      })(nomes.get(N("Dests")), 0);
+      d = achou ? cx.lookup(achou) : null;
+    }
+    if(d instanceof PL.PDFDict) d = cx.lookup(d.get(N("D")));
+    return d instanceof PL.PDFArray && d.size() ? d : null;
+  }
+  function destinoDe(doc, dic){                                                 // de um marcador ou de uma anotação de link
+    var PL = window.PDFLib, d = dic.get(N("Dest")); if(d) return destino(doc, d);
+    var a = doc.context.lookup(dic.get(N("A"))); return a instanceof PL.PDFDict && String(a.get(N("S"))) === "/GoTo" && a.get(N("D")) ? destino(doc, a.get(N("D"))) : null;
+  }
+  function indicePorRef(doc){ var m = new Map(); doc.getPages().forEach(function(p, i){ m.set(p.ref, i); }); return m; }
+  function topoDe(pag, d){                                                      // altura do destino, em mm do alto da folha
+    var PL = window.PDFLib, v = String(d.get(1)) === "/XYZ" ? d.get(3) : /^\/FitB?H$/.test(String(d.get(1))) ? d.get(2) : null;
+    var c = pag.getMediaBox(); return v instanceof PL.PDFNumber ? Math.max(0, (c.y + c.height - v.asNumber()) / MM) : null;
+  }
+  function lerMarcadores(doc){
+    var PL = window.PDFLib, cx = doc.context, r = cx.lookup(doc.catalog.get(N("Outlines"))), out = [], visto = new Set(), pags = doc.getPages(), onde = indicePorRef(doc);
+    (function anda(ref, n){
+      while(ref && !visto.has(ref)){
+        visto.add(ref); var o = cx.lookup(ref); if(!(o instanceof PL.PDFDict)) return;
+        var d = destinoDe(doc, o), i = d ? onde.get(d.get(0)) : undefined, t = limpo(texto(cx.lookup(o.get(N("Title")))));
+        if(i !== undefined && t) out.push({ t:t, n:n, i:i, y:topoDe(pags[i], d) });
+        if(n < 8) anda(o.get(N("First")), n + 1);
+        ref = o.get(N("Next"));
+      }
+    })(r instanceof PL.PDFDict ? r.get(N("First")) : null, 1);
+    return out;
+  }
+  function estado(out){
+    var E = ESTADO.get(out);
+    if(!E){ var p = out.getPages(); E = { base:0, itens:lerMarcadores(out).map(function(m){ return { t:m.t, n:m.n, y:m.y, ref:p[m.i].ref }; }) }; ESTADO.set(out, E); }
+    return E;
+  }
+  // as anotações apontam para páginas do arquivo de origem; se fossem junto, a pdf-lib copiaria essas páginas de novo, soltas no arquivo
+  function soltarLinks(src, idx){
+    var PL = window.PDFLib, cx = src.context, onde = indicePorRef(src), links = [], volta = [];
+    function tira(dic, k){ var v = dic.get(N(k)); if(v !== undefined){ volta.push([dic, k, v]); dic.delete(N(k)); } }
+    idx.forEach(function(pi, k){
+      var an = cx.lookup(src.getPage(pi).node.get(N("Annots"))); if(!(an instanceof PL.PDFArray)) return;
+      an.asArray().forEach(function(r, j){
+        var a = cx.lookup(r); if(!(a instanceof PL.PDFDict)) return;
+        tira(a, "P");
+        if(String(a.get(N("Subtype"))) !== "/Link") return;
+        var d = destinoDe(src, a); if(!d || onde.get(d.get(0)) === undefined) return;
+        links.push({ pag:k, anot:j, alvo:onde.get(d.get(0)), resto:d.asArray().slice(1) });
+        tira(a, a.get(N("Dest")) ? "Dest" : "A");
+      });
+    });
+    return { links:links, devolver:function(){ volta.forEach(function(v){ v[0].set(N(v[1]), v[2]); }); } };
+  }
+  async function copiar(out, src, idx, o){
+    o = o || {}; idx = idx || src.getPageIndices();
+    var PL = window.PDFLib, E = estado(out), marcas = [], S = null, pags;
+    // PDF de terceiros com marcador ou link malfeito não impede a junção: vai sem eles
+    try{ marcas = lerMarcadores(src); }catch(e){ console.warn("PDFNAV: marcadores ilegíveis:", e); marcas = []; }
+    try{ S = soltarLinks(src, idx); }catch(e){ console.warn("PDFNAV: links ilegíveis:", e); }
+    try{ pags = await out.copyPages(src, idx); } finally { if(S) S.devolver(); }
+    var nova = new Map(); idx.forEach(function(i, k){ if(!nova.has(i)) nova.set(i, pags[k]); });
+    if(S) S.links.forEach(function(l){
+      var alvo = nova.get(l.alvo), a = out.context.lookup(out.context.lookup(pags[l.pag].node.get(N("Annots"))).get(l.anot));
+      if(!alvo) return;                                                          // a página de destino ficou de fora: o link não leva a lugar nenhum
+      var d = out.context.obj([]); d.push(alvo.ref); l.resto.forEach(function(v){ d.push(v instanceof PL.PDFRef ? PL.PDFNull : v); });
+      a.set(N("Dest"), d);
+    });
+    marcas = marcas.filter(function(m){ return nova.has(m.i); });
+    var n0 = E.base, tit = limpo(o.titulo);
+    if(o.nivel) n0 = o.nivel - 1;
+    if(tit && pags.length){
+      E.itens.push({ t:tit, n:n0 + 1, y:null, ref:pags[0].ref });
+      // um único capítulo abrindo na 1ª página é o próprio documento: os de dentro sobem no lugar dele
+      if(marcas.length && marcas[0].i === idx[0] && marcas.filter(function(m){ return m.n === 1; }).length === 1){ marcas.shift(); marcas.forEach(function(m){ m.n--; }); }
+      n0++;
+    }
+    marcas.forEach(function(m){ E.itens.push({ t:m.t, n:n0 + m.n, y:m.y, ref:nova.get(m.i).ref }); });
+    return pags;
+  }
+  async function juntar(out, src, idx, o){ var p = await copiar(out, src, idx, o); p.forEach(function(x){ out.addPage(x); }); return p; }
+  // tudo o que fn acrescentar ao fim do documento fica dentro do marcador `t`
+  async function grupo(out, t, fn){
+    var E = estado(out), ini = out.getPageCount(), k = E.itens.length; E.base++;
+    try{ return await fn(); }
+    finally{ E.base--; if(out.getPageCount() > ini) E.itens.splice(k, 0, { t:limpo(t), n:E.base + 1, y:null, ref:out.getPage(ini).ref }); }
+  }
+  function marcarPagina(out, t, n, i, antes){ var v = estado(out).itens; v[antes ? "unshift" : "push"]({ t:limpo(t), n:n, y:null, ref:out.getPage(i).ref }); }
+  function ligar(out, i, r, alvo){
+    var pg = out.getPage(i), H = pg.getHeight(), cx = out.context;
+    pg.node.addAnnot(cx.register(cx.obj({ Type:"Annot", Subtype:"Link", Rect:[r[0], H - r[1] - r[3], r[0] + r[2], H - r[1]], Border:[0, 0, 0], Dest:[out.getPage(alvo).ref, "XYZ", null, null, null] })));
+  }
+  function finalizar(out, o){
+    var PL = window.PDFLib, cx = out.context, E = estado(out), onde = indicePorRef(out), pags = out.getPages();
+    var ord = emOrdem(E.itens, function(it){ var i = onde.get(it.ref); return i === undefined ? -1 : i; });
+    out.catalog.delete(N("Outlines"));
+    if(ord.length){
+      var raiz = arvore(ord.map(function(x){ return x.it; })), v = plano(raiz), rRaiz = cx.nextRef(), refs = v.map(function(){ return cx.nextRef(); });
+      function r(no){ return refs[no.k]; }
+      cx.assign(rRaiz, cx.obj({ Type:"Outlines", First:r(raiz.f[0]), Last:r(raiz.f[raiz.f.length - 1]), Count:raiz.f.length + raiz.f.reduce(function(s, x){ return s + (aberto(raiz, x) ? visiveis(raiz, x) : 0); }, 0) }));
+      v.forEach(function(no){
+        var irm = no.pai.f, i = irm.indexOf(no), c = pags[onde.get(no.it.ref)].getMediaBox();
+        var d = { Title:PL.PDFHexString.fromText(no.it.t), Parent:no.pai === raiz ? rRaiz : r(no.pai), Dest:[no.it.ref, "XYZ", null, no.it.y == null ? null : c.y + c.height - no.it.y * MM, null] };
+        if(i) d.Prev = r(irm[i - 1]); if(i < irm.length - 1) d.Next = r(irm[i + 1]);
+        if(no.f.length){ d.First = r(no.f[0]); d.Last = r(no.f[no.f.length - 1]); d.Count = visiveis(raiz, no) * (aberto(raiz, no) ? 1 : -1); }
+        cx.assign(r(no), cx.obj(d));
+      });
+      out.catalog.set(N("Outlines"), rRaiz); out.catalog.set(N("PageMode"), N("UseOutlines"));
+    }
+    if(o && o.titulo) out.setTitle(titulo(o.titulo), { showInWindowTitleBar:true });
+    out.setAuthor(AUTOR); out.setLanguage(IDIOMA);
+  }
+  async function salvar(out, o, op){ finalizar(out, o); return out.save(op); }
+
+  window.PDFNAV = { marcar:marcar, ultimo:ultimo, linkar:linkar, dados:dados, titulo:titulo, copiar:copiar, juntar:juntar, grupo:grupo, marcarPagina:marcarPagina, ligar:ligar, finalizar:finalizar, salvar:salvar, lerMarcadores:lerMarcadores };
+})();
 </script><script>
 /* hubMaterial — "Baixar material técnico": escolhe os PDFs do cadastro por parte e baixa em PDF único (com folhas de rosto) ou ZIP */
 (function(){
@@ -83665,17 +83900,22 @@ html.apr-ativa #appver-selo{ display:none !important; }
         if(d1.length) grupos.push({ n:1, t:inv() ? "Relatório e documentação" : "DESP 1", itens:d1.map(function(f){ return f.rot; }) });
         if(d2.length) grupos.push({ n:2, t:"DESP 2", itens:d2.map(function(f){ return f.rot; }) });
         if(d3.length) grupos.push({ n:3, t:inv() ? "Anexos técnicos" : "DESP 3", itens:d3.map(function(f){ return f.rot; }) });
-        var ordem = d1.concat(d2, d3), lista = [window.AVFTN_folhaRosto(grupos)].concat(ordem.map(function(f){ return f.bytes; }));
-        var pagIni = 1; itensReg = [];
+        var ordem = d1.concat(d2, d3), rosto = window.AVFTN_folhaRosto(grupos), lista = [rosto].concat(ordem.map(function(f){ return f.bytes; }));
+        var pagIni = 1, nG = 0; itensReg = [];
+        grupos.forEach(function(g){ g.ini = nG; nG += g.itens.length; });
         for(var j = 0; j < lista.length; j++){
           var src = await PDFLib.PDFDocument.load(lista[j], { ignoreEncryption:true });
-          (await out.copyPages(src, src.getPageIndices())).forEach(function(pg){ out.addPage(pg); });
+          // marcadores: DESP › relatório ou anexo › capítulos dele; a linha da folha de rosto leva à parte
+          var g1 = j ? grupos.filter(function(g){ return g.ini === j - 1; })[0] : null;
+          await PDFNAV.juntar(out, src, null, j ? { titulo:ordem[j - 1].rot, nivel:2 } : { titulo:"Folha de rosto" });
+          if(g1) PDFNAV.marcarPagina(out, g1.t, 1, pagIni - 1, true);
+          if(j && rosto.linhas[j - 1]) PDFNAV.ligar(out, 0, rosto.linhas[j - 1], pagIni - 1);
           var np = src.getPageCount();                                                     // só conta: o PDF sai idêntico
           if(j > 0){ var f0 = ordem[j - 1]; itensReg.push({ k:f0.it.k, parte:f0.parte, titulo:f0.rot, paginas:[pagIni, pagIni + np - 1] }); }
           pagIni += np;
         }
         PDFENX.enxugar(out);   // a mesma foto, documento ou fonte repetida entre os relatórios fica uma vez só no arquivo (sem perda)
-        blob = new Blob([await out.save()], { type:"application/pdf" }); nome = base + ".pdf";
+        blob = new Blob([await PDFNAV.salvar(out, { titulo:"Material Técnico do Cadastro" })], { type:"application/pdf" }); nome = base + ".pdf";
       }
       $("mtec_bar").style.width = "100%";
       if(reg){
@@ -84840,7 +85080,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.27-7';
+window.APP_VERSAO = '2026.12.27-8';
 window.APP_MINIMO = '2026.12.27-5';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.27-3';
@@ -89976,9 +90216,9 @@ body.ativ-invasoes .inv-abas #campodoc .dd-layout, body.ativ-invasoes .inv-abas 
     var out = await PDFLib.PDFDocument.create(), partes = (rgv ? [rgv] : []).concat(orcs.map(function(o){ return bytes(o.src); }));
     for(var i = 0; i < partes.length; i++){
       var d = await PDFLib.PDFDocument.load(partes[i]);
-      (await out.copyPages(d, d.getPageIndices())).forEach(function(p){ out.addPage(p); });
+      await PDFNAV.juntar(out, d);
     }
-    return out.save();
+    return PDFNAV.salvar(out);
   }
   window.BORC = { ler:ler, juntar:juntar };
 })();
