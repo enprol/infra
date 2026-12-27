@@ -85653,10 +85653,10 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.27-11';
+window.APP_VERSAO = '2026.12.27-12';
 window.APP_MINIMO = '2026.12.27-5';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
-window.SERVIDOR_RECOMENDADO = '2026.12.27-3';
+window.SERVIDOR_RECOMENDADO = '2026.12.27-12';
 window.SERVIDOR_NOCIVAS = [];
 window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
 (function(){
@@ -93481,6 +93481,16 @@ html.linha .tab-panel .bnf-card-fot .h b{ font:600 13px/1.4 var(--lx-sans) !impo
 .pdfcmp-erro{ color:#A32018; }
 .pdfcmp-nota{ margin-top:14px; font-size:12.5px; }
 @media (max-width:640px){ .pdfcmp-l li{ grid-template-columns:1fr; gap:2px; } }
+</style><style>/* Vídeo de apresentação (js/272): a janela é o vídeo; em volta, só o título e o Fechar. */
+dialog.tut-jan{ box-sizing:border-box; width:min(1120px,calc(100vw - 48px),calc((100vh - 170px) * 16 / 9)); max-width:none; max-height:none; padding:0; border:0; border-radius:14px; overflow:hidden; background:#fff; color:#1e2935; box-shadow:0 30px 80px -20px rgba(9,23,38,.55); font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+dialog.tut-jan::backdrop{ background:rgba(11,24,38,.62); }
+.tut-jan h2{ margin:0; padding:16px 22px 14px; font:600 18px/1.3 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif; color:#0f2236; }
+.tut-jan video{ display:block; width:100%; aspect-ratio:16/9; background:#0b1826; outline:0; }
+.tut-pe{ display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 22px 14px; }
+.tut-pe p{ margin:0; font-size:13px; line-height:1.45; color:#55616f; }
+.tut-q{ position:relative; }
+.tut-play{ position:absolute; left:50%; bottom:11%; transform:translateX(-50%); min-height:46px; padding:0 30px; border:0; border-radius:10px; background:#1b3a5c; color:#fff; font:600 16px/1.2 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; cursor:pointer; }
+.tut-play:hover{ background:#0f2236; } .tut-play:focus-visible{ outline:2px solid #0066a2; outline-offset:3px; }
 </style><style>/* Layout "Linha" — faixa travada (27/12/2026, pedido do Fernando: "essas abas superiores não ficam travadas").
    Documentos, números e abas da parte aberta ficam presos logo abaixo do cabeçalho enquanto a página rola.
    --lx-l1 = altura da 1ª linha; --lx-fim = onde a faixa termina (js/267 mede). Tudo que gruda no topo de uma aba usa --lx-fim. */
@@ -93823,6 +93833,7 @@ html.linha.lx-previa .app-main.lx-com-docs .tab-panel :is(.fv-hero,.doc-hero){ p
     ev.stopPropagation(); var painel = document.body.classList.contains("modo-painel"), it = [];
     if(!painel && window.__CAD_ATUAL) it.push({ t:"Auditoria do cadastro", s:"confere dados, relatórios e planta", fn:clicar("btnAuditoria") });
     if(!painel && document.body.classList.contains("ativ-cadastro")) it.push({ t:"Backup .json", s:"cópia local do cadastro", fn:function(){ if(window.TOPDL_item) TOPDL_item(new Event("click"), "backup"); } });
+    if(window.TUT_tem && TUT_tem()) it.push({ t:"Vídeo de apresentação", s:"o caminho do cadastro, em 5 minutos", fn:TUT_abrir });
     it.push({ t:"Trocar atividade", fn:clicar("btnTrocarAtiv") });
     var v = $("appver-selo"); abrirMenu(mais, it, (v ? txt(v) + " · " : "") + "desenvolvido por Fernando Serafim");
   }
@@ -94703,6 +94714,56 @@ html.linha.lx-previa .app-main.lx-com-docs .tab-panel :is(.fv-hero,.doc-hero){ p
     document.addEventListener("click", function(ev){ if(ev.target.closest && ev.target.closest(".fbx-app-b") && ev.target.tagName === "INPUT") return; setTimeout(fechar, 0); });
     document.addEventListener("keydown", function(ev){ if(ev.key === "Escape") fechar(); });
   }
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else iniciar();
+})();
+</script><script>/* Vídeo de apresentação (27/12/2026). Abre uma vez por pessoa, neste computador, assim que ela entra no sistema;
+   depois fica em Mais › Vídeo de apresentação.
+     TUT_abrir()   abre a janela        TUT_tem()   há vídeo nesta base?
+   O arquivo mora só na base (CONFIG/TUTORIAL/tutorial.mp4) e vem por /api/tutorial. Sem ele, ou com servidor antigo, nada aparece.
+   Vídeo novo que todos devem ver de novo: mudar EDICAO. Não grava nada no cadastro nem no servidor. */
+(function(){
+  "use strict";
+  var URL_V = "/api/tutorial", EDICAO = "2026-12", tem = false, oferecido = "";
+  function pessoa(){ var u = window.SESSAO && SESSAO.usuario(); return (u && u.login) || "sem-conta"; }
+  function chave(){ return "enprol_video_" + EDICAO + "_" + pessoa(); }
+  function visto(){ try{ return !!localStorage.getItem(chave()); }catch(e){ return true; } }   // sem onde lembrar, não insiste a cada entrada
+  function marcar(){ try{ localStorage.setItem(chave(), new Date().toISOString()); }catch(e){} }
+  function el(t, c, x){ var e = document.createElement(t); if(c) e.className = c; if(x != null) e.textContent = x; return e; }
+
+  function abrir(){
+    if(document.querySelector("dialog.tut-jan")) return;
+    var foco = document.activeElement, d = el("dialog", "tut-jan"), q = el("div", "tut-q"), v = el("video"), pe = el("div", "tut-pe"), tx = el("p"), b = el("button", "lx-bt pri", "Fechar"), h = el("h2", null, "Conheça o Sistema de Cadastros");
+    h.id = "tut_t"; d.setAttribute("aria-labelledby", h.id);
+    v.controls = true; v.playsInline = true; v.preload = "metadata"; v.src = URL_V; v.setAttribute("controlslist", "nodownload"); v.setAttribute("aria-label", "Vídeo de apresentação do sistema, com legendas");
+    tx.textContent = "Para rever: Mais › Vídeo de apresentação."; b.type = "button";
+    q.appendChild(v); d.appendChild(h); d.appendChild(q); pe.appendChild(tx); pe.appendChild(b); d.appendChild(pe);
+    function fim(){ if(!d.isConnected) return; v.pause(); v.removeAttribute("src"); v.load(); try{ d.close(); }catch(e){} d.remove(); try{ if(foco && foco.isConnected) foco.focus({ preventScroll:true }); }catch(e){} }
+    b.onclick = fim; d.oncancel = function(ev){ ev.preventDefault(); fim(); };
+    v.addEventListener("error", function(){ if(v.getAttribute("src")) tx.textContent = "O vídeo não abriu agora. Tente depois em Mais › Vídeo de apresentação."; });
+    // teclas e cliques daqui não chegam nas telas de baixo (Ctrl+K, Esc, atalhos do cadastro)
+    ["keydown", "click", "pointerdown", "mousedown"].forEach(function(t){ d.addEventListener(t, function(ev){ ev.stopPropagation(); }); });
+    document.body.appendChild(d); d.showModal(); marcar();
+    var p = v.play(); if(p && p.catch) p.catch(function(e){ if(e && e.name === "NotAllowedError") convidar(); });
+    function convidar(){   // página reaberta sem clique: o navegador não deixa tocar com som. Mostra a logo e espera a pessoa
+      var c = el("button", "tut-play", "Assistir"); c.type = "button"; v.controls = false; v.currentTime = 2.9; q.appendChild(c); c.focus({ preventScroll:true });
+      c.onclick = function(){ c.remove(); v.controls = true; v.currentTime = 0; v.play(); v.focus({ preventScroll:true }); };
+    }
+    if(v.controls) v.focus({ preventScroll:true });
+  }
+
+  function livre(){ return document.body.classList.contains("logado") && !document.hidden && !document.querySelector("dialog[open]"); }
+  function oferecer(){
+    var quem = pessoa(); if(oferecido === quem || !document.body.classList.contains("logado")) return; oferecido = quem;
+    fetch(URL_V, { method:"HEAD", cache:"no-store" }).then(function(r){
+      tem = r.ok; if(!tem || visto()) return;
+      var n = 0, t = setInterval(function(){   // espera a vez: outra janela aberta (aviso de versão, senha) vem antes
+        if(pessoa() !== quem || visto() || ++n > 600) return clearInterval(t);
+        if(livre()){ clearInterval(t); abrir(); }
+      }, 700);
+    }).catch(function(){ oferecido = ""; });
+  }
+  window.TUT_abrir = abrir; window.TUT_tem = function(){ return tem; };
+  function iniciar(){ new MutationObserver(oferecer).observe(document.body, { attributes:true, attributeFilter:["class"] }); oferecer(); }
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else iniciar();
 })();
 </script>
