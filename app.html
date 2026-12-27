@@ -75689,6 +75689,13 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     baixarPdf(e).then(function(bl){ if(pv) pv.mostrar(bl); else window.open(URL.createObjectURL(bl), "_blank"); })
       .catch(function(x){ if(pv) pv.falhar("Não consegui abrir a entrega: " + (x && x.message || x)); else window.alert(x && x.message || x); });
   }
+  // O que mudou (js/270): esta entrega contra a anterior válida; a janela deixa trocar as duas
+  function anteriorDe(e){ return (ENT.lista || []).filter(function(x){ return x.n < e.n && x.situacao !== "anulada"; }).sort(function(a, b){ return b.n - a.n; })[0] || null; }
+  function oQueMudou(e){
+    var ops = (ENT.lista || []).slice().sort(function(a, b){ return b.n - a.n; }).map(function(x){ return { n:x.n, rotulo:tituloEnt(x), itens:x.itens, pegar:function(){ return baixarPdf(x); } }; });
+    var de = function(x){ return ops.filter(function(o){ return o.n === x.n; })[0]; };
+    window.PDFCMP_abrir({ antes:de(anteriorDe(e)), depois:de(e), opcoes:ops });
+  }
   function abrirAba(e){ window.open(urlEnt(ENT.cad, "/" + e.n + "/pdf"), "_blank", "noopener"); }
   function baixarArq(e){
     ENT.msg[e.n] = "Baixando…"; desenharEntregas();
@@ -75775,6 +75782,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
           b.onclick = function(){ ENT.menu = 0; fn(); if(ov && ov.querySelector(".ent-aud")) { desenharEntregas(); var r = se.querySelector('[data-f="menu' + e.n + '"]'); if(r && !ENT.anular) r.focus(); } }; mn.appendChild(b); };
         op("Abrir em nova aba", function(){ abrirAba(e); });
         op("Baixar", function(){ baixarArq(e); });
+        if(anteriorDe(e) && window.PDFCMP_abrir) op("O que mudou…", function(){ oQueMudou(e); });
         op("Conferir integridade", function(){ conferir(e); });
         if(!anul && gerencial()){ mn.appendChild(el("hr")); op("Anular entrega…", function(){ ENT.anular = e.n; setTimeout(function(){ var i = se.querySelector(".ent-anular input"); if(i) i.focus(); }, 0); }, "ent-menu-anul"); }
         acs.appendChild(mn);
@@ -79410,6 +79418,8 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
       bar.appendChild(el("span", "ses-mut", [e.paginas ? e.paginas + " p." : "", mb(e.bytes), "código " + String(e.sha256 || "").slice(0, 8)].filter(Boolean).join(" · ")));
       var acs = el("span", "entv-visor-acs");
       var bc = el("button", "ses-sec", "Conferir"); bc.type = "button"; bc.title = "Recalcula o código do PDF guardado e compara com o registrado"; bc.onclick = function(){ conferir(e); }; acs.appendChild(bc);
+      var ant = (lista(E.sel) || []).filter(function(x){ return x.n < e.n && x.situacao !== "anulada"; }).sort(function(a, b){ return b.n - a.n; })[0];
+      if(ant && window.PDFCMP_abrir){ var bq = el("button", "ses-sec", "O que mudou"); bq.type = "button"; bq.title = "Compara com a entrega Nº " + nFmt(ant.n); bq.onclick = function(){ oQueMudou(ant, e); }; acs.appendChild(bq); }
       var bb = el("button", "ses-sec", "Baixar"); bb.type = "button"; bb.disabled = !E.url;
       bb.onclick = function(){ var a = document.createElement("a"); a.href = E.url; a.download = e.arquivo || ("Entrega " + nFmt(e.n) + ".pdf"); document.body.appendChild(a); a.click(); a.remove(); }; acs.appendChild(bb);
       var bn = el("button", "ses-sec", "Abrir em nova aba"); bn.type = "button";
@@ -79437,6 +79447,12 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
       else corpo.appendChild(el("div", "entv-pdf-msg", E.msg || "Abrindo o PDF guardado no servidor…"));
       v.appendChild(corpo);
       return v;
+    }
+    function oQueMudou(a, b){                                    // js/270
+      var s = E.sel, ops = (lista(s) || []).slice().sort(function(x, y){ return y.n - x.n; }).map(function(x){ return { n:x.n, rotulo:"Entrega Nº " + nFmt(x.n) + " — " + dataBR(x.data_entrega) + (x.situacao === "anulada" ? " (anulada)" : ""), itens:x.itens,
+        pegar:function(){ return fetch(urlEnt(s.secao, s.ctd, "/" + x.n + "/pdf"), { credentials:"same-origin", cache:"no-store" }).then(function(r){ if(!r.ok) throw new Error("a entrega Nº " + nFmt(x.n) + " não abriu (erro " + r.status + ")"); return r.blob(); }); } }; });
+      var de = function(x){ return ops.filter(function(o){ return o.n === x.n; })[0]; };
+      window.PDFCMP_abrir({ antes:de(a), depois:de(b), opcoes:ops });
     }
     function irPagina(){ var fr = visBox.querySelector(".entv-pdf iframe"); if(fr && E.url) fr.src = E.url + "#page=" + E.pag + "&view=FitH"; }
     function ver(e){
@@ -83698,6 +83714,438 @@ html.apr-ativa #appver-selo{ display:none !important; }
 
   window.PDFNAV = { marcar:marcar, ultimo:ultimo, linkar:linkar, dados:dados, titulo:titulo, copiar:copiar, juntar:juntar, grupo:grupo, marcarPagina:marcarPagina, ligar:ligar, finalizar:finalizar, salvar:salvar, lerMarcadores:lerMarcadores };
 })();
+</script><script>/* O que mudou entre dois PDFs (lote 4, 27/12/2026 — docs/decisoes/2026-12-27-pdf-estudo-wordcraft-pdfcraft.md).
+   PDFCMP.comparar(textoA, textoB)  palavras na ordem do arquivo, âncoras + Myers; cabeçalho e rodapé repetidos à parte
+   PDFCMP.imagens(docA, docB)       fotos e mapas (figura já no PDF): bytes iguais = mesma; senão, compara uma miniatura
+   PDFCMP_abrir({ antes, depois, opcoes })  janela com a lista por item e página
+   Só lê: não grava nada no cadastro nem no servidor. NÃO vê mudança em desenho de linhas (planta vetorial) sem mudança de texto. */
+(function(){
+  "use strict";
+
+  /* ================= texto ================= */
+  var BLOCO = 30;                        // palavras: menor que isso não é "bloco que mudou de lugar"
+  var LACO = 2;                          // até 2 palavras iguais entre duas mudanças: é uma mudança só
+  function norma(s){ return String(s).normalize("NFC").replace(/\u00ad/g, "").replace(/[\u00a0\u2000-\u200b\u202f]/g, " "); }
+
+  // pags: [{ h, itens:[{ s, x, y, w, t }] }] (y do pé da folha para cima) -> palavras { t, p } e linhas de borda
+  function palavras(pags){
+    var out = [], bordas = new Map();
+    pags.forEach(function(pg, p){
+      var linhas = [], at = null;
+      pg.itens.forEach(function(i){
+        if(!i.s) return;
+        if(at && Math.abs(at.y - i.y) < Math.max(1.2, i.t * 0.25)) at.itens.push(i); else { at = { y:i.y, itens:[i] }; linhas.push(at); }
+      });
+      linhas.forEach(function(l){
+        var txt = "", fim = null;
+        l.itens.forEach(function(i){
+          var s = norma(i.s);
+          if(fim !== null && Math.abs(i.x - fim) > i.t * 0.16 && !/\s$/.test(txt) && !/^\s/.test(s)) txt += " ";
+          txt += s; fim = i.x + i.w;
+        });
+        l.txt = txt.replace(/\s+/g, " ").trim();
+        l.borda = l.y > pg.h * 0.86 || l.y < pg.h * 0.1;
+        if(l.borda && l.txt){ var k = chaveBorda(l.txt), b = bordas.get(k); if(!b){ b = { txt:l.txt, varia:false, pags:new Set() }; bordas.set(k, b); } b.pags.add(p); if(b.txt !== l.txt) b.varia = true; }
+      });
+      pg.linhas = linhas;
+    });
+    var min = Math.max(3, Math.min(5, Math.ceil(pags.length * 0.1))), rep = new Map();
+    bordas.forEach(function(b, k){ if(b.pags.size >= min) rep.set(k, b); });
+    pags.forEach(function(pg, p){
+      pg.linhas.forEach(function(l){
+        if(!l.txt || (l.borda && (rep.has(chaveBorda(l.txt)) || /^(p[áa]g(ina)?\.?\s*)?\d{1,4}(\s*(\/|de)\s*\d{1,4})?$/i.test(l.txt)))) return;
+        var t = l.txt;
+        if(/\.{5,}/.test(t)) t = t.replace(/\.{5,}\s*\d*\s*$/, "").replace(/\s\d{1,4}\s*\.{5,}.*$/, "").replace(/\.{5,}/g, " ");   // linha de índice: o nº da página não é mudança
+        t.split(" ").forEach(function(w){ if(w) out.push({ t:w, p:p }); });
+      });
+      delete pg.linhas;
+    });
+    return { pal:out, bordas:rep };
+  }
+  function chaveBorda(t){ return t.replace(/\d+/g, "#"); }
+
+  function ancoras(a, b, i0, i1, j0, j1){
+    var ca = new Map(), cb = new Map(), i, k, pares = [];
+    for(i = i0; i < i1; i++) ca.set(a[i], ca.has(a[i]) ? -1 : i);
+    for(i = j0; i < j1; i++) cb.set(b[i], cb.has(b[i]) ? -1 : i);
+    ca.forEach(function(x, w){ var y = cb.get(w); if(x >= 0 && y !== undefined && y >= 0) pares.push([x, y]); });
+    if(!pares.length) return pares;
+    var topo = [], ant = [];                                       // maior subsequência crescente em y
+    for(k = 0; k < pares.length; k++){
+      var lo = 0, hi = topo.length;
+      while(lo < hi){ var m = (lo + hi) >> 1; if(pares[topo[m]][1] < pares[k][1]) lo = m + 1; else hi = m; }
+      ant[k] = lo ? topo[lo - 1] : -1; topo[lo] = k;
+    }
+    var r = []; for(k = topo[topo.length - 1]; k >= 0; k = ant[k]) r.push(pares[k]);
+    return r.reverse();
+  }
+  // Myers em trecho curto; devolve pares iguais
+  function myers(a, b, i0, i1, j0, j1, iguais){
+    var n = i1 - i0, m = j1 - j0, max = n + m, v = new Map([[1, 0]]), hist = [], d, k, x, y;
+    for(d = 0; d <= max; d++){
+      if(d > 700) return;                                          // trechos sem nada em comum: fica como troca inteira
+      hist.push(new Map(v));
+      for(k = -d; k <= d; k += 2){
+        x = (k === -d || (k !== d && v.get(k - 1) < v.get(k + 1))) ? v.get(k + 1) : v.get(k - 1) + 1; y = x - k;
+        while(x < n && y < m && a[i0 + x] === b[j0 + y]){ x++; y++; }
+        v.set(k, x);
+        if(x >= n && y >= m){
+          var res = []; x = n; y = m;
+          for(; d >= 0; d--){
+            var h = hist[d], kk = x - y, pk = (kk === -d || (kk !== d && h.get(kk - 1) < h.get(kk + 1))) ? kk + 1 : kk - 1, px = d ? h.get(pk) : 0, py = d ? px - pk : 0;
+            while(x > px && y > py){ x--; y--; res.push([i0 + x, j0 + y]); }
+            x = px; y = py;
+          }
+          res.reverse().forEach(function(p){ iguais.push(p); }); return;
+        }
+      }
+    }
+  }
+  function casar(a, b){
+    var iguais = [], pilha = [[0, a.length, 0, b.length]];
+    while(pilha.length){
+      var q = pilha.pop(), i0 = q[0], i1 = q[1], j0 = q[2], j1 = q[3], fim = [];
+      while(i0 < i1 && j0 < j1 && a[i0] === b[j0]) iguais.push([i0++, j0++]);
+      while(i1 > i0 && j1 > j0 && a[i1 - 1] === b[j1 - 1]) fim.push([--i1, --j1]);
+      fim.forEach(function(p){ iguais.push(p); });
+      if(i0 >= i1 || j0 >= j1) continue;
+      var an = ancoras(a, b, i0, i1, j0, j1);
+      if(an.length){
+        var x = i0, y = j0;
+        an.forEach(function(p){ iguais.push(p); pilha.push([x, p[0], y, p[1]]); x = p[0] + 1; y = p[1] + 1; });
+        pilha.push([x, i1, y, j1]);
+      } else myers(a, b, i0, i1, j0, j1, iguais);
+    }
+    return iguais.sort(function(p, q){ return p[0] - q[0]; });
+  }
+
+  function comparar(pagsA, pagsB){
+    var A = palavras(pagsA), B = palavras(pagsB), r = diferencas(A.pal, B.pal), mud = r.mud, ig = r.ig;
+    // bloco que saiu de um lugar e entrou em outro: "mudou de lugar", com o que mudou dentro dele
+    var movidos = [];
+    mud.filter(function(m){ return m.tipo === "saiu" && m.i[1] - m.i[0] >= BLOCO; }).forEach(function(x){
+      var bom = null;
+      mud.forEach(function(y){
+        if(y.tipo !== "novo" || y.par || y.j[1] - y.j[0] < BLOCO) return;
+        var d = diferencas(A.pal.slice(x.i[0], x.i[1]), B.pal.slice(y.j[0], y.j[1])), f = d.ig.length / Math.max(x.i[1] - x.i[0], y.j[1] - y.j[0]);
+        if(f >= 0.6 && (!bom || f > bom.f)) bom = { f:f, y:y, d:d };
+      });
+      if(!bom) return;
+      x.par = bom.y.par = true; ig = ig.concat(bom.d.ig.map(function(p){ return [p[0] + x.i[0], p[1] + bom.y.j[0]]; }));
+      movidos.push({ tipo:"lugar", antes:x.antes, depois:bom.y.depois, pa:x.pa, pa2:x.pa2, pb:bom.y.pb, pb2:bom.y.pb2, ini:"", fim:"" });
+      movidos = movidos.concat(bom.d.mud);
+    });
+    if(movidos.length){
+      mud = mud.filter(function(m){ return !m.par; });
+      var lug = movidos.filter(function(m){ return m.tipo === "lugar"; });      // sobras iguais do mesmo bloco ("Foto 15 –" que saiu e entrou)
+      mud.forEach(function(x){ if(x.tipo !== "saiu" || x.par) return;
+        var y = mud.filter(function(z){ return z.tipo === "novo" && !z.par && z.depois === x.antes && lug.some(function(l){ return x.pa >= l.pa && x.pa <= l.pa2 && z.pb >= l.pb && z.pb <= l.pb2; }); })[0]; if(y) x.par = y.par = true; });
+      mud = mud.filter(function(m){ return !m.par; }).concat(movidos).sort(function(x, y){ return x.pb - y.pb; });
+    }
+    // de onde cada página de A foi parar em B (para casar as figuras)
+    var par = new Map(); ig.forEach(function(p){ var k = A.pal[p[0]].p, d = B.pal[p[1]].p, m = par.get(k) || new Map(); m.set(d, (m.get(d) || 0) + 1); par.set(k, m); });
+    var mapa = new Map(); par.forEach(function(m, k){ var bom = -1, q = 0; m.forEach(function(n, pg){ if(n > q){ q = n; bom = pg; } }); mapa.set(k, bom); });
+    return { mudancas:mud, bordas:compararBordas(A.bordas, B.bordas), palavras:[A.pal.length, B.pal.length], pagina:mapa };
+  }
+  function diferencas(pa, pb){
+    var ig = casar(pa.map(function(w){ return w.t; }), pb.map(function(w){ return w.t; }));
+    var brutas = [], x = 0, y = 0;
+    ig.concat([[pa.length, pb.length]]).forEach(function(p){ if(p[0] > x || p[1] > y) brutas.push([x, p[0], y, p[1]]); x = p[0] + 1; y = p[1] + 1; });
+    var junta = function(l, i, j){ return l.slice(i, j).map(function(w){ return w.t; }).join(" "); };
+    // só o espaço mudou ("nº 12" x "nº12"): não é mudança de conteúdo
+    brutas = brutas.filter(function(c){ return junta(pa, c[0], c[1]).replace(/ /g, "") !== junta(pb, c[2], c[3]).replace(/ /g, ""); });
+    var gr = [];
+    brutas.forEach(function(c){
+      var u = gr[gr.length - 1];
+      if(u && c[0] - u[1] <= LACO && c[0] - u[1] === c[2] - u[3]){ u[1] = c[1]; u[3] = c[3]; } else gr.push(c.slice());
+    });
+    var pag = function(l, i){ return l.length ? l[Math.max(0, Math.min(i, l.length - 1))].p : 0; };
+    var mud = gr.map(function(c){
+      return { i:[c[0], c[1]], j:[c[2], c[3]], tipo:c[0] === c[1] ? "novo" : c[2] === c[3] ? "saiu" : "troca", antes:junta(pa, c[0], c[1]), depois:junta(pb, c[2], c[3]),
+        pa:pag(pa, c[0]), pa2:pag(pa, Math.max(c[0], c[1] - 1)), pb:pag(pb, c[2]), pb2:pag(pb, Math.max(c[2], c[3] - 1)),
+        ini:junta(pb, Math.max(0, c[2] - 6), c[2]), fim:junta(pb, c[3], c[3] + 5) };
+    });
+    return { mud:mud, ig:ig };
+  }
+  function compararBordas(a, b){
+    var nums = function(x){ return !x.varia ? x.txt : x.txt.replace(/\d+\s*(\/|de)\s*\d+\s*$/, "").replace(/\s\d{1,4}$/, "").trim(); };     // o nº no fim só é o da página se varia de folha em folha
+    var ta = new Set(), tb = new Set(); a.forEach(function(x){ ta.add(nums(x)); }); b.forEach(function(x){ tb.add(nums(x)); });
+    return { saiu:Array.from(ta).filter(function(t){ return t && !tb.has(t); }), novo:Array.from(tb).filter(function(t){ return t && !ta.has(t); }) };
+  }
+
+  /* ================= figuras ================= */
+  var LADO = 96, TOL = 26;
+  function impressao(u){                                            // resumo dos bytes: figura idêntica nem precisa ser aberta
+    var h1 = 0x811c9dc5, h2 = 0x1b873593, i, n = u.length;
+    for(i = 0; i < n; i++){ h1 = Math.imul(h1 ^ u[i], 0x01000193); if((i & 3) === 0) h2 = Math.imul(h2 ^ u[i] ^ i, 0x5bd1e995); }
+    return n + ":" + (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36);
+  }
+  function figuras(doc){                                            // [{ p, k, w, h, s }] de cada página, também dentro de formulários
+    var PL = window.PDFLib, N = function(s){ return PL.PDFName.of(s); }, cx = doc.context, feitas = new Map(), out = [];
+    function num(d, k){ var v = cx.lookup(d.get(N(k))); return v && v.asNumber ? v.asNumber() : 0; }
+    function partes(r){ var c = cx.lookup(r); return c instanceof PL.PDFArray ? c.asArray().map(function(x){ return cx.lookup(x); }) : c ? [c] : []; }
+    function desenhadas(l){
+      try{
+        var u = new Set();
+        l.forEach(function(s){
+          var t = s instanceof PL.PDFRawStream ? PL.decodePDFRawStream(s).decode() : s.getUnencodedContents(), i, j;
+          for(i = 3; i < t.length; i++) if(t[i] === 111 && t[i - 1] === 68 && t[i - 2] <= 32){                            // "/Nome Do"
+            j = i - 3; while(j > 0 && t[j] <= 32) j--; var f = j; while(j >= 0 && t[j] !== 47 && f - j < 80) j--;
+            if(t[j] === 47) u.add(String.fromCharCode.apply(null, t.subarray(j + 1, f + 1)).replace(/#([0-9a-f]{2})/gi, function(_, h){ return String.fromCharCode(parseInt(h, 16)); }));
+          }
+        });
+        return u;
+      }catch(e){ return null; }                                     // conteúdo ilegível: vale a lista da página
+    }
+    doc.getPages().forEach(function(pg, p){
+      var vistos = new Set();
+      (function anda(res, prof, usa){
+        res = cx.lookup(res); if(!(res instanceof PL.PDFDict) || prof > 6) return;
+        var xo = cx.lookup(res.get(N("XObject"))); if(!(xo instanceof PL.PDFDict)) return;
+        xo.entries().forEach(function(e){
+          if(usa && !usa.has(e[0].decodeText ? e[0].decodeText() : String(e[0]).slice(1))) return;      // o jsPDF dá a todas as páginas a lista inteira de figuras: vale a que é desenhada
+          var s = cx.lookup(e[1]); if(!(s instanceof PL.PDFRawStream) || vistos.has(s)) return; vistos.add(s);
+          var tipo = String(s.dict.get(N("Subtype")));
+          if(tipo === "/Form"){ anda(s.dict.get(N("Resources")), prof + 1, desenhadas([s])); return; }
+          if(tipo !== "/Image") return;
+          var w = num(s.dict, "Width"), h = num(s.dict, "Height"); if(w < 48 || h < 48) return;
+          var k = feitas.get(s); if(!k){ k = impressao(s.contents); feitas.set(s, k); }
+          out.push({ p:p, k:k, w:w, h:h, s:s });
+        });
+      })(pg.node.Resources(), 0, desenhadas(partes(pg.node.get(N("Contents")))));
+    });
+    return out;
+  }
+  async function miniatura(f, doc){
+    if(f.mini !== undefined) return f.mini;
+    f.mini = null;
+    try{
+      var PL = window.PDFLib, N = function(s){ return PL.PDFName.of(s); }, d = f.s.dict, fil = String(doc.context.lookup(d.get(N("Filter"))) || "").replace(/[\[\]\s]/g, ""), fonte = null;
+      if(fil === "/DCTDecode") fonte = await createImageBitmap(new Blob([f.s.contents], { type:"image/jpeg" }));
+      else if(fil === "/FlateDecode" || fil === ""){
+        var cru = fil ? PL.decodePDFRawStream(f.s).decode() : f.s.contents, cs = String(doc.context.lookup(d.get(N("ColorSpace"))));
+        var can = cs === "/DeviceRGB" ? 3 : cs === "/DeviceGray" ? 1 : 0, bpc = doc.context.lookup(d.get(N("BitsPerComponent")));
+        if(!can || !bpc || bpc.asNumber() !== 8) return null;
+        cru = semPreditor(cru, f.w * can, can, f.h); if(!cru) return null;
+        var im = new ImageData(f.w, f.h), q = im.data;
+        for(var i = 0, j = 0; i < f.w * f.h; i++){ q[i * 4] = cru[j]; q[i * 4 + 1] = cru[can === 3 ? j + 1 : j]; q[i * 4 + 2] = cru[can === 3 ? j + 2 : j]; q[i * 4 + 3] = 255; j += can; }
+        fonte = await createImageBitmap(im);
+      } else return null;
+      // redução em duas etapas: a média de cada quadradinho não depende do ruído da compressão
+      var c1 = document.createElement("canvas"); c1.width = c1.height = LADO * 4; var g = c1.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(fonte, 0, 0, LADO * 4, LADO * 4);
+      if(fonte.close) fonte.close();
+      var px = g.getImageData(0, 0, LADO * 4, LADO * 4).data, m = new Float32Array(LADO * LADO * 3);
+      for(var y = 0; y < LADO * 4; y++) for(var x = 0; x < LADO * 4; x++){ var o = (y * LADO * 4 + x) * 4, a = ((y >> 2) * LADO + (x >> 2)) * 3; m[a] += px[o] / 16; m[a + 1] += px[o + 1] / 16; m[a + 2] += px[o + 2] / 16; }
+      f.mini = m;
+    }catch(e){ console.warn("PDFCMP: figura ilegível:", e); }
+    return f.mini;
+  }
+  function semPreditor(b, lin, can, h){
+    if(b.length === lin * h) return b;
+    if(b.length !== (lin + 1) * h) return null;
+    var o = new Uint8Array(lin * h);
+    for(var y = 0; y < h; y++){
+      var t = b[y * (lin + 1)];
+      for(var x = 0; x < lin; x++){
+        var v = b[y * (lin + 1) + 1 + x], e = x >= can ? o[y * lin + x - can] : 0, c = y ? o[(y - 1) * lin + x] : 0, z = x >= can && y ? o[(y - 1) * lin + x - can] : 0, s = 0;
+        if(t === 1) s = e; else if(t === 2) s = c; else if(t === 3) s = (e + c) >> 1;
+        else if(t === 4){ var p = e + c - z, pa = Math.abs(p - e), pb = Math.abs(p - c), pc = Math.abs(p - z); s = pa <= pb && pa <= pc ? e : pb <= pc ? c : z; }
+        o[y * lin + x] = (v + s) & 255;
+      }
+    }
+    return o;
+  }
+  function parecidas(a, b){                                         // quantos quadradinhos mudaram de cor de verdade
+    if(!a || !b) return false;
+    var n = 0; for(var i = 0; i < a.length; i += 3) if(Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > TOL && ++n > 2) return false;
+    return true;
+  }
+  async function imagens(docA, docB, pagina, aviso){
+    var fa = figuras(docA), fb = figuras(docB), conta = function(l){ var m = new Map(); l.forEach(function(f){ m.set(f.k, (m.get(f.k) || 0) + 1); }); return m; };
+    var ka = conta(fa), kb = conta(fb), unica = function(l, outro){ var v = new Set(); return l.filter(function(f){ if(outro.has(f.k) || v.has(f.k)) return false; v.add(f.k); return true; }); };
+    var sa = unica(fa, kb), sb = unica(fb, ka), i, j, res = [], semVer = 0;
+    var razao = function(f){ return f.w / f.h; };
+    for(i = 0; i < sa.length; i++){
+      if(aviso && i % 5 === 0) aviso(i / sa.length);
+      var a = sa[i], alvo = pagina.has(a.p) ? pagina.get(a.p) : a.p;
+      var cand = sb.filter(function(f){ return !f.usada && Math.abs(razao(f) / razao(a) - 1) < 0.03; }).sort(function(p, q){ return Math.abs(p.p - alvo) - Math.abs(q.p - alvo); }).slice(0, 25);
+      var ma = await miniatura(a, docA);
+      for(j = 0; j < cand.length; j++) if(parecidas(ma, await miniatura(cand[j], docB))){ cand[j].usada = a.usada = true; break; }
+    }
+    sa.filter(function(f){ return !f.usada; }).forEach(function(a){
+      var alvo = pagina.has(a.p) ? pagina.get(a.p) : a.p, b = sb.filter(function(f){ return !f.usada && f.p === alvo; })[0];
+      if(b){ b.usada = true; if(!a.mini || !b.mini) semVer++; res.push({ fig:true, tipo:"troca", pa:a.p, pa2:a.p, pb:b.p, pb2:b.p, incerta:!a.mini || (b.mini === null) }); }
+      else res.push({ fig:true, tipo:"saiu", pa:a.p, pa2:a.p, pb:alvo, pb2:alvo });
+    });
+    sb.filter(function(f){ return !f.usada; }).forEach(function(b){ res.push({ fig:true, tipo:"novo", pa:null, pb:b.p, pb2:b.p }); });
+    var g = new Map(); res.forEach(function(r){ var k = r.tipo + r.pa + "|" + r.pb, o = g.get(k); if(o) o.n++; else { r.n = 1; g.set(k, r); } });
+    return { mudancas:Array.from(g.values()), total:[fa.length, fb.length] };
+  }
+
+  /* ================= leitura do arquivo ================= */
+  var PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js", espera = null;   // integrity vem do js/000 (SRI)
+  function pdfjs(){
+    var pronto = function(){ window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS.replace("pdf.min.js", "pdf.worker.min.js"); return window.pdfjsLib; };
+    if(window.pdfjsLib) return Promise.resolve(pronto());
+    if(!espera) espera = new Promise(function(ok, no){ var s = document.createElement("script"); s.src = PDFJS; s.onload = ok; s.onerror = function(){ espera = null; no(new Error("sem acesso à biblioteca de leitura de PDF (internet)")); }; document.head.appendChild(s); });
+    return espera.then(pronto);
+  }
+  async function ler(bytes, aviso){
+    var lib = await pdfjs(), d = await lib.getDocument({ data:bytes.slice(0) }).promise, pags = [];
+    try{
+      for(var p = 1; p <= d.numPages; p++){
+        var pg = await d.getPage(p), v = pg.getViewport({ scale:1 }), tc = await pg.getTextContent();
+        pags.push({ h:v.height, itens:tc.items.filter(function(i){ return i.str !== undefined; }).map(function(i){
+          var q = window.pdfjsLib.Util.transform(v.transform, i.transform);
+          return { s:i.str, x:q[4], y:v.height - q[5], w:i.width, t:Math.hypot(q[2], q[3]) || 10 }; }) });
+        pg.cleanup(); if(aviso && p % 4 === 0) aviso(p / d.numPages);
+      }
+    } finally { try{ d.destroy(); }catch(e){} }
+    return pags;
+  }
+  async function tudo(ba, bb, aviso){
+    aviso = aviso || function(){};
+    if(ba.length === bb.length && impressao(ba) === impressao(bb)) return { iguais:true, mudancas:[], bordas:{ saiu:[], novo:[] }, paginas:null };
+    var a = await ler(ba, function(f){ aviso("Lendo a versão anterior…", f * 0.35); }), b = await ler(bb, function(f){ aviso("Lendo a versão nova…", 0.35 + f * 0.35); });
+    aviso("Comparando os textos…", 0.72); await new Promise(function(r){ setTimeout(r, 0); });
+    var r = comparar(a, b); r.paginas = [a.length, b.length];
+    r.semTexto = b.reduce(function(n, p){ return n + (p.itens.some(function(i){ return i.s.trim(); }) ? 0 : 1); }, 0);
+    aviso("Comparando fotos e mapas…", 0.78);
+    try{
+      var PL = window.PDFLib, op = { ignoreEncryption:true, updateMetadata:false }, da = await PL.PDFDocument.load(ba, op), db = await PL.PDFDocument.load(bb, op);
+      var im = await imagens(da, db, r.pagina, function(f){ aviso("Comparando fotos e mapas…", 0.8 + f * 0.2); });
+      r.figuras = im.total; r.mudancas = r.mudancas.concat(im.mudancas).sort(function(x, y){ return x.pb - y.pb; });
+      try{ r.marcadores = window.PDFNAV ? window.PDFNAV.lerMarcadores(db).filter(function(m){ return m.n <= 2; }) : []; }catch(e){ r.marcadores = []; }
+    }catch(e){ console.warn("PDFCMP: figuras:", e); r.erroFiguras = String(e && e.message || e); }
+    return r;
+  }
+
+  /* ================= janela ================= */
+  function el(tag, cls, txt){ var e = document.createElement(tag); if(cls) e.className = cls; if(txt != null) e.textContent = txt; return e; }
+  function frase(e){
+    var m = String(e && e.message || e), n = e && e.name || "";
+    return n === "InvalidPDFException" || n === "MissingPDFException" ? "um dos arquivos não é um PDF válido ou está danificado." : n === "PasswordException" ? "um dos PDFs tem senha." : m;
+  }
+  function corta(t, n){ var w = t.split(" "); return w.length <= n + 6 ? t : w.slice(0, n).join(" ") + " … (+" + (w.length - n) + " palavras)"; }
+  function faixa(a, b){ return a === b ? String(a + 1) : (a + 1) + "–" + (b + 1); }
+  function fraseFig(m){ return m.tipo === "novo" ? (m.n > 1 ? m.n + " figuras novas" : "Figura nova") : m.tipo === "saiu" ? (m.n > 1 ? m.n + " figuras retiradas" : "Figura retirada")
+    : (m.n > 1 ? m.n + " figuras trocadas" : "Figura trocada") + (m.incerta ? " (confira: formato que não consigo comparar)" : ""); }
+  // a mesma troca em várias páginas (data do carimbo em cada prancha) é uma linha só
+  function agrupar(l, sec){
+    var g = new Map(), out = [];
+    l.forEach(function(m){
+      var k = m.fig ? null : sec(m) + "\n" + m.tipo + "\n" + m.antes + "\n" + m.depois, o = k && g.get(k);
+      if(o){ o.vezes.push(m); return; }
+      m.vezes = [m]; if(k) g.set(k, m); out.push(m);
+    });
+    return out;
+  }
+  function paginasDe(m){                                            // "43–48, 51"
+    var velho = m.tipo === "saiu", ps = []; (m.vezes || [m]).forEach(function(v){ for(var p = velho ? v.pa : v.pb, f = velho ? v.pa2 : v.pb2; p <= f; p++) if(ps.indexOf(p) < 0) ps.push(p); });
+    ps.sort(function(a, b){ return a - b; });
+    var r = [], i = 0; while(i < ps.length){ var j = i; while(ps[j + 1] === ps[j] + 1) j++; r.push(faixa(ps[i], ps[j])); i = j + 1; }
+    return (m.tipo === "lugar" ? "p. " + faixa(m.pa, m.pa2) + " → " : "p. ") + r.join(", ") + (velho ? " da anterior" : "");
+  }
+  // item da entrega (itens[].paginas) ou, sem ele, o marcador do PDF
+  function secao(m, itens, marcs){
+    var p = m.pb, r = "";
+    if(itens && itens.length){ itens.forEach(function(i){ if(i.paginas && i.paginas[0] - 1 <= p && p <= (i.paginas[1] || i.paginas[0]) - 1) r = i.titulo || i.k || r; }); if(r) return r; }
+    (marcs || []).forEach(function(k){ if(k.i <= p) r = k.t; });
+    return r;
+  }
+  function texto(r, o){
+    var l = ["O QUE MUDOU", "Anterior: " + o.antes.rotulo, "Nova: " + o.depois.rotulo, ""], s = null;
+    r.bordas.saiu.forEach(function(t){ l.push("Cabeçalho/rodapé, saiu: " + t); }); r.bordas.novo.forEach(function(t){ l.push("Cabeçalho/rodapé, entrou: " + t); });
+    r.mudancas.forEach(function(m){
+      var x = secao(m, o.depois.itens, r.marcadores); if(x !== s){ s = x; l.push("", x || "Documento"); }
+      l.push("- " + paginasDe(m) + ": " + (m.fig ? fraseFig(m) : m.tipo === "troca" ? "de “" + corta(m.antes, 60) + "” para “" + corta(m.depois, 60) + "”" : m.tipo === "lugar" ? "mudou de lugar “" + corta(m.depois, 14) + "”" : m.tipo === "novo" ? "entrou “" + corta(m.depois, 60) + "”" : "saiu “" + corta(m.antes, 60) + "”"));
+    });
+    if(!r.mudancas.length && !r.bordas.saiu.length && !r.bordas.novo.length) l.push("Nenhuma mudança de texto ou figura.");
+    return l.join("\n");
+  }
+
+  var dlg = null;
+  /* o = { antes:{ rotulo, itens, pegar() -> Blob }, depois:{…}, opcoes:[mesma forma] } */
+  function abrir(o){
+    if(!dlg){ dlg = el("dialog", "ses-dlg"); dlg.id = "pdfcmp_dlg"; dlg.setAttribute("aria-labelledby", "pdfcmp_tit"); document.body.appendChild(dlg); }
+    var ops = (o.opcoes || []).slice(), vez = 0, urls = [], foco = document.activeElement;
+    [o.antes, o.depois].forEach(function(x){ if(x && ops.indexOf(x) < 0) ops.push(x); });
+    var est = { antes:o.antes, depois:o.depois }, r = null;
+    dlg.textContent = "";
+    var cx = el("div", "ses-usr pdfcmp"), cab = el("div", "ses-usr-cab"), h = el("h2", null, "O que mudou"); h.id = "pdfcmp_tit"; cab.appendChild(h);
+    var fx = el("button", "ses-x", "×"); fx.type = "button"; fx.setAttribute("aria-label", "Fechar"); fx.onclick = function(){ dlg.close(); }; cab.appendChild(fx); cx.appendChild(cab);
+    var lin = el("div", "pdfcmp-lin"), corpo = el("div", "pdfcmp-corpo"), arq = el("input"); arq.type = "file"; arq.accept = "application/pdf,.pdf"; arq.hidden = true; var lado = "";
+    function campo(qual, rot){
+      var lb = el("label", null, rot), s = el("select"); s.setAttribute("data-l", qual);
+      s.onchange = function(){ if(s.value === "arq"){ lado = qual; arq.value = ""; arq.click(); encher(); } else { est[qual] = ops[+s.value]; rodar(); } };
+      lb.appendChild(s); lin.appendChild(lb);
+    }
+    function encher(){ lin.querySelectorAll("select").forEach(function(s){ s.textContent = "";
+      ops.forEach(function(x, i){ var p = el("option", null, x.rotulo); p.value = i; s.appendChild(p); });
+      var a = el("option", null, "PDF do computador…"); a.value = "arq"; s.appendChild(a); s.value = ops.indexOf(est[s.getAttribute("data-l")]); }); }
+    campo("antes", "Anterior"); campo("depois", "Nova"); lin.appendChild(arq); encher();
+    arq.onchange = function(){ var f = arq.files[0]; if(!f) return; var x = { rotulo:f.name, pegar:function(){ return Promise.resolve(f); } }; ops.push(x); est[lado] = x; encher(); rodar(); };
+    cx.appendChild(lin); cx.appendChild(corpo); dlg.appendChild(cx);
+    var fim = function(){ vez++; urls.forEach(function(u){ URL.revokeObjectURL(u); }); dlg.removeEventListener("close", fim); dlg.textContent = ""; try{ foco && foco.focus(); }catch(e){} };
+    dlg.addEventListener("close", fim);
+    dlg.showModal(); rodar();
+
+    async function rodar(){
+      var g = ++vez, A = est.antes, B = est.depois; corpo.textContent = "";
+      if(A === B){ corpo.appendChild(el("p", "ses-mut", "Escolha duas versões diferentes.")); return; }
+      var st = el("p", "ses-mut", "Abrindo os PDFs…"), pr = el("progress"); st.setAttribute("role", "status"); pr.max = 1; pr.value = 0; pr.setAttribute("aria-label", "Andamento"); corpo.appendChild(st); corpo.appendChild(pr);
+      try{
+        var bl = await Promise.all([A.pegar(), B.pegar()]); if(g !== vez) return;
+        var by = await Promise.all(bl.map(async function(x){ return new Uint8Array(await x.arrayBuffer()); })); if(g !== vez) return;
+        r = await tudo(by[0], by[1], function(t, f){ if(g !== vez) throw new Error("cancelado"); if(st.textContent !== t) st.textContent = t; pr.value = f; });
+        if(g !== vez) return;
+        var ur = bl.map(function(x){ var u = URL.createObjectURL(x.type === "application/pdf" ? x : new Blob([x], { type:"application/pdf" })); urls.push(u); return u; });
+        r.mudancas = agrupar(r.mudancas, function(m){ return secao(m, B.itens, r.marcadores); });
+        mostrar(A, B, ur);
+      }catch(e){
+        if(g !== vez) return; console.error("PDFCMP:", e);
+        corpo.textContent = ""; corpo.appendChild(el("p", "pdfcmp-erro", "Não consegui comparar: " + frase(e)));
+      }
+    }
+    function mostrar(A, B, ur){
+      corpo.textContent = "";
+      var n = r.mudancas.length, nb = r.bordas.saiu.length + r.bordas.novo.length, res = el("p", "pdfcmp-res"); res.setAttribute("role", "status");
+      res.appendChild(el("b", null, r.iguais ? "Os dois arquivos são idênticos." : n + nb ? n + (n === 1 ? " mudança" : " mudanças") + (nb ? " e cabeçalho ou rodapé diferente" : "") : "Nenhuma mudança de texto ou figura."));
+      if(r.paginas) res.appendChild(document.createTextNode("  " + (r.paginas[0] === r.paginas[1] ? r.paginas[1] + " páginas" : r.paginas[0] + " → " + r.paginas[1] + " páginas")));
+      if(n + nb){ var bc = el("button", "ses-sec pdfcmp-copiar", "Copiar lista"); bc.type = "button";
+        bc.onclick = function(){ navigator.clipboard.writeText(texto(r, { antes:A, depois:B })).then(function(){ bc.textContent = "Copiada"; }, function(){ bc.textContent = "Não consegui copiar"; }).then(function(){ setTimeout(function(){ bc.textContent = "Copiar lista"; }, 1500); }); }; res.appendChild(bc); }
+      corpo.appendChild(res);
+      if(nb){ corpo.appendChild(el("h3", null, "Cabeçalho e rodapé")); var u0 = el("ul", "pdfcmp-l"), l0 = el("li"), d0 = el("div", "pdfcmp-t");
+        r.bordas.saiu.forEach(function(t){ d0.appendChild(el("del", null, t)); d0.appendChild(document.createTextNode(" ")); }); r.bordas.novo.forEach(function(t){ d0.appendChild(el("ins", null, t)); d0.appendChild(document.createTextNode(" ")); });
+        l0.appendChild(el("span", "pdfcmp-p", "repetidos")); l0.appendChild(d0); u0.appendChild(l0); corpo.appendChild(u0); }
+      var s = null, ul = null;
+      r.mudancas.forEach(function(m){
+        var x = secao(m, B.itens, r.marcadores) || "Documento";
+        if(x !== s){ s = x; corpo.appendChild(el("h3", null, x)); ul = el("ul", "pdfcmp-l"); corpo.appendChild(ul); }
+        var li = el("li"), a = el("a", "pdfcmp-p", paginasDe(m)), d = el("div", "pdfcmp-t"), velho = m.tipo === "saiu";
+        a.href = ur[velho ? 0 : 1] + "#page=" + ((velho ? m.pa : m.pb) + 1); a.target = "_blank"; a.rel = "noopener"; a.title = "Abrir o PDF nesta página";
+        if(m.fig) d.appendChild(el("b", null, fraseFig(m)));
+        else if(m.tipo === "lugar"){ d.appendChild(el("b", null, "Mudou de lugar: ")); d.appendChild(el("span", null, corta(m.depois, 14))); }
+        else {
+          if(m.ini) d.appendChild(el("span", null, "… " + m.ini + " "));
+          if(m.antes){ d.appendChild(el("del", null, corta(m.antes, 60))); d.appendChild(document.createTextNode(" ")); }
+          if(m.depois){ d.appendChild(el("ins", null, corta(m.depois, 60))); d.appendChild(document.createTextNode(" ")); }
+          if(m.fim) d.appendChild(el("span", null, m.fim + " …"));
+        }
+        li.appendChild(a); li.appendChild(d); ul.appendChild(li);
+      });
+      if(!r.iguais){
+        var nota = "Compara textos, fotos e mapas. Linhas de planta que mudem sem mudar texto não aparecem aqui.";
+        if(r.semTexto) nota += " " + r.semTexto + (r.semTexto === 1 ? " página sem texto (digitalizada) foi comparada" : " páginas sem texto (digitalizadas) foram comparadas") + " só como figura.";
+        if(r.erroFiguras) nota = "Só os textos foram comparados: não consegui ler as figuras (" + r.erroFiguras + ").";
+        corpo.appendChild(el("p", "ses-mut pdfcmp-nota", nota));
+      }
+    }
+  }
+
+  window.PDFCMP = { comparar:comparar, tudo:tudo, parecidas:parecidas, agrupar:agrupar, paginasDe:paginasDe, figuras:figuras, miniatura:miniatura, semPreditor:semPreditor, impressao:impressao, texto:texto };
+  window.PDFCMP_abrir = abrir;
+})();
 </script><script>
 /* hubMaterial — "Baixar material técnico": escolhe os PDFs do cadastro por parte e baixa em PDF único (com folhas de rosto) ou ZIP */
 (function(){
@@ -85080,7 +85528,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.27-8';
+window.APP_VERSAO = '2026.12.27-9';
 window.APP_MINIMO = '2026.12.27-5';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.27-3';
@@ -92888,6 +93336,26 @@ html.linha .tab-panel .bnf-esp-it:not(.aberto) > .bnf-card-fot .h span{ display:
 html.linha .tab-panel .bnf-esp-it:not(.aberto) > .bnf-card-fot.vazia .h b::after{ content:" · nenhuma"; font-weight:400; color:var(--lx-mudo); }
 html.linha .tab-panel .bnf-card-fot .h b{ font:600 13px/1.4 var(--lx-sans) !important; color:var(--lx-ink) !important; }
 } }
+</style><style>/* O que mudou entre duas entregas (js/270) */
+.pdfcmp{ width:980px; box-sizing:border-box; }
+.pdfcmp-lin{ display:flex; gap:16px; flex-wrap:wrap; margin:6px 0 14px; }
+.pdfcmp-lin label{ flex:1 1 260px; min-width:0; display:flex; flex-direction:column; gap:4px; font:600 12px var(--gl-font); color:var(--gl-mut,#5A6B7C); }
+.pdfcmp-lin select{ width:100%; height:36px; box-sizing:border-box; border:1px solid #CBD3DD; border-radius:8px; background:#fff; color:var(--gl-ink,#0F2236); font:400 13px var(--gl-font); padding:0 8px; }
+.pdfcmp-corpo{ min-height:120px; font:400 13.5px/1.5 var(--gl-font); color:var(--gl-ink,#0F2236); }
+.pdfcmp-corpo progress{ width:100%; height:6px; }
+.pdfcmp-res{ margin:0 0 8px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.pdfcmp-copiar{ margin-left:auto; }
+.pdfcmp-corpo h3{ margin:16px 0 4px; font:600 13.5px var(--gl-font); color:var(--gl-navy,#1B3A5C); }
+.pdfcmp-l{ list-style:none; margin:0; padding:0; }
+.pdfcmp-l li{ display:grid; grid-template-columns:128px minmax(0,1fr); gap:12px; padding:7px 0; border-bottom:1px solid #E6EBF1; }
+.pdfcmp-p{ font-weight:600; color:var(--gl-navy,#1B3A5C); }
+.pdfcmp-t{ overflow-wrap:anywhere; }
+.pdfcmp-t span{ color:var(--gl-mut,#5A6B7C); }
+.pdfcmp-t del{ background:#FBE4E1; color:#8A1C12; }
+.pdfcmp-t ins{ background:#DDF2E3; color:#0E5A2B; text-decoration:none; font-weight:600; }
+.pdfcmp-erro{ color:#A32018; }
+.pdfcmp-nota{ margin-top:14px; font-size:12.5px; }
+@media (max-width:640px){ .pdfcmp-l li{ grid-template-columns:1fr; gap:2px; } }
 </style><style>/* Layout "Linha" — faixa travada (27/12/2026, pedido do Fernando: "essas abas superiores não ficam travadas").
    Documentos, números e abas da parte aberta ficam presos logo abaixo do cabeçalho enquanto a página rola.
    --lx-l1 = altura da 1ª linha; --lx-fim = onde a faixa termina (js/267 mede). Tudo que gruda no topo de uma aba usa --lx-fim. */
