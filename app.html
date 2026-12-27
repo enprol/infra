@@ -22621,7 +22621,8 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     await juntar(out, ax);
     try{ await window.DADOS.garantir("anx-memorial"); }catch(e){ /* sem o arquivo: o getter tenta de novo e o erro aparece abaixo */ }   // fase 4: PDFs do memorial vêm de dados/anx-memorial.js
     const met = await PDFLib.PDFDocument.load(anxBytes(window.__ANX_MET_B64__));   // recortes vetoriais do PDF da metodologia, sem alterar o texto
-    const embs = await out.embedPages(plano.map(function(q){ return met.getPage(q.p); }),
+    // 27/12/2026: cada recorte leva só o texto que mostra (o resto da página do modelo, com o cabeçalho "CTD 001", ia escondido e pesquisável)
+    const embs = await out.embedPages(plano.map(function(q){ return PDFENX.paginaRecorte(PDFLib, met.getPage(q.p), q.t, q.b); }),
       plano.map(function(q){ const sp = met.getPage(q.p); return { left:0, bottom:sp.getHeight() - q.b, right:sp.getWidth(), top:sp.getHeight() - q.t }; }));
     plano.forEach(function(q, i){
       const SW = met.getPage(q.p).getWidth(), h = (q.b - q.t) * S, dest = out.getPage(base + q.pag - 2);
@@ -83340,7 +83341,128 @@ html.apr-ativa #appver-selo{ display:none !important; }
     </div>
   </div>
 </div>
-<script>
+<script>/* PDF enxuto (27/12/2026, lote 0 de docs/decisoes/2026-12-27-pdf-estudo-wordcraft-pdfcraft.md). Sem perda: nenhuma imagem é recomprimida.
+   PDFENX.enxugar(doc)              objetos idênticos (foto, escaneado, fonte, logo) passam a existir uma vez só; tira o que nenhuma página usa.
+   PDFENX.paginaRecorte(PL,p,t,b)   página para embedPages só com o texto que aparece entre t e b (pt, de cima para baixo).
+   O mesmo arquivo roda no Node: ferramentas/sgpd/enxugar-pdf.js. */
+(function(){
+  "use strict";
+  // duas somas de 32 bits só para agrupar; quem decide é a comparação byte a byte
+  function soma(u){ var a = 0x811c9dc5, b = 5381; for(var i = 0; i < u.length; i++){ a = Math.imul(a ^ u[i], 16777619); b = (Math.imul(b, 33) + u[i]) | 0; } return (a >>> 0) + "." + (b >>> 0) + "." + u.length; }
+  function iguais(a, b){ if(a.length !== b.length) return false; for(var i = 0; i < a.length; i++) if(a[i] !== b[i]) return false; return true; }
+
+  function enxugar(doc, PL){
+    PL = PL || window.PDFLib;
+    var cx = doc.context, N = PL.PDFName, para = new Map(), somas = new Map(), vivos = new Map();
+    cx.enumerateIndirectObjects().forEach(function(p){ vivos.set(p[0], p[1]); });
+    var antes = vivos.size;
+    function alvo(r){ while(para.has(r)) r = para.get(r); return r; }
+    function canon(o){
+      if(o instanceof PL.PDFRef) return "@" + alvo(o).tag;
+      if(o instanceof PL.PDFDict) return "<<" + o.entries().map(function(e){ return e[0].toString() + " " + canon(e[1]); }).sort().join("\n") + ">>";
+      if(o instanceof PL.PDFArray) return "[" + o.asArray().map(canon).join("\n") + "]";
+      return o.constructor.name + ":" + String(o);
+    }
+    var TIPOS = { "/Font":1, "/FontDescriptor":1, "/ExtGState":1, "/Encoding":1 };
+    // só o que é imutável por natureza: páginas, anotações, campos e estrutura nunca se fundem
+    function chave(ref, o){
+      if(o instanceof PL.PDFRawStream){
+        if(!somas.has(ref)) somas.set(ref, soma(o.contents));
+        return "S" + somas.get(ref) + o.dict.entries().filter(function(e){ return e[0].toString() !== "/Length"; }).map(function(e){ return e[0].toString() + " " + canon(e[1]); }).sort().join("\n");
+      }
+      if(o instanceof PL.PDFDict) return TIPOS[String(o.get(N.of("Type")))] ? "D" + canon(o) : null;
+      if(o instanceof PL.PDFArray && o.size()){ var p = o.get(0); return p instanceof PL.PDFName || p instanceof PL.PDFNumber ? "A" + canon(o) : null; }
+      return null;
+    }
+    for(var mudou = true, volta = 0; mudou && volta < 12; volta++){   // fundir a imagem torna iguais as fontes/máscaras que apontam para ela
+      mudou = false; var grupos = new Map();
+      vivos.forEach(function(o, ref){
+        var k = chave(ref, o); if(k === null) return;
+        var g = grupos.get(k); if(!g){ grupos.set(k, [ref]); return; }
+        for(var i = 0; i < g.length; i++){
+          if(!(o instanceof PL.PDFRawStream) || iguais(o.contents, vivos.get(g[i]).contents)){ para.set(ref, g[i]); vivos.delete(ref); mudou = true; return; }
+        }
+        g.push(ref);
+      });
+    }
+    function religar(o){
+      if(o instanceof PL.PDFDict) o.entries().forEach(function(e){ if(e[1] instanceof PL.PDFRef){ if(para.has(e[1])) o.set(e[0], alvo(e[1])); } else religar(e[1]); });
+      else if(o instanceof PL.PDFArray) o.asArray().forEach(function(v, i){ if(v instanceof PL.PDFRef){ if(para.has(v)) o.set(i, alvo(v)); } else religar(v); });
+      else if(o && o.dict instanceof PL.PDFDict) religar(o.dict);
+    }
+    vivos.forEach(religar);
+    // o que não se alcança a partir da raiz sai do arquivo
+    var visto = new Set(), fila = [], T = cx.trailerInfo;
+    function ver(o){
+      if(o instanceof PL.PDFRef){ if(!visto.has(o)){ visto.add(o); fila.push(o); } }
+      else if(o instanceof PL.PDFDict) o.entries().forEach(function(e){ ver(e[1]); });
+      else if(o instanceof PL.PDFArray) o.asArray().forEach(ver);
+      else if(o && o.dict instanceof PL.PDFDict) ver(o.dict);
+    }
+    [T.Root, T.Info, T.Encrypt].forEach(function(r){ if(r){ if(para.has(r)) r = alvo(r); ver(r); } });
+    while(fila.length) ver(cx.lookup(fila.pop()));
+    cx.enumerateIndirectObjects().forEach(function(p){
+      if(!visto.has(p[0])){ cx.delete(p[0]); return; }
+      var o = p[1];   // conteúdo sem compressão; DecodeParms solto (sem Filter) não vale nada hoje e, se fosse junto, o leitor passaria a aplicá-lo e estragaria a imagem
+      if(o instanceof PL.PDFRawStream && !o.dict.has(N.of("Filter")) && o.contents.length > 512 && String(o.dict.get(N.of("Type"))) !== "/Metadata"){
+        var z = cx.flateStream(o.contents); if(z.contents.length >= o.contents.length) return;
+        o.dict.entries().forEach(function(e){ if(e[0].toString() !== "/Length" && e[0].toString() !== "/DecodeParms") z.dict.set(e[0], e[1]); });
+        cx.assign(p[0], z);
+      }
+    });
+    return { antes:antes, depois:visto.size, fundidos:para.size };
+  }
+
+  /* ---- texto fora do recorte ---- */
+  function vezes(m, n){ return [m[0]*n[0]+m[1]*n[2], m[0]*n[1]+m[1]*n[3], m[2]*n[0]+m[3]*n[2], m[2]*n[1]+m[3]*n[3], m[4]*n[0]+m[5]*n[2]+n[4], m[4]*n[1]+m[5]*n[3]+n[5]]; }
+  // apaga do conteúdo da página os textos cuja linha está toda fora de [base, topo] (pt do PDF, de baixo para cima); o resto fica byte a byte
+  function filtrar(s, base, topo){
+    var re = /\s+|%[^\r\n]*|\((?:\\[\s\S]|[^\\()]|\((?:\\[\s\S]|[^\\()])*\))*\)|<<|>>|<[0-9A-Fa-f\s]*>|[\[\]]|\/[^\s\/\[\]()<>%]*|[^\s\/\[\]()<>%]+/g;
+    var out = [], ops = [], ini = -1, m, fim = 0, I = [1,0,0,1,0,0], ctm = I, pilha = [], tm = I, lm = I, tam = 1, lead = 0, sobe = 0;
+    function n(k){ return parseFloat(ops[ops.length - k]) || 0; }
+    function seis(){ return [n(6), n(5), n(4), n(3), n(2), n(1)]; }
+    function anda(x, y){ lm = vezes([1,0,0,1,x,y], lm); tm = lm; }
+    function fora(){ var t = vezes(tm, ctm), h = Math.abs(tam) * Math.hypot(t[2], t[3]), y = t[5] + sobe * t[3]; return y + 0.75*h <= base || y - 0.25*h >= topo; }
+    while((m = re.exec(s))){
+      if(m.index !== fim) return null;                       // algo que o leitor não conhece: não mexe na página
+      fim = re.lastIndex; var t = m[0], c = t.charCodeAt(0);
+      if(c <= 32 || c === 37) continue;
+      if(ini < 0) ini = m.index;
+      if(!/^[A-Za-z'"][A-Za-z0-9*]*$/.test(t) || t === "true" || t === "false" || t === "null"){ ops.push(t); continue; }
+      var tira = false;
+      switch(t){
+        case "BI": return null;                              // imagem embutida no conteúdo: não se lê como texto
+        case "q": pilha.push([ctm, tam, lead, sobe]); break;
+        case "Q": { var g = pilha.pop(); if(g){ ctm = g[0]; tam = g[1]; lead = g[2]; sobe = g[3]; } break; }
+        case "cm": ctm = vezes(seis(), ctm); break;
+        case "BT": tm = lm = I; break;
+        case "Tf": tam = n(1); break;
+        case "TL": lead = n(1); break;
+        case "Ts": sobe = n(1); break;
+        case "Tm": tm = lm = seis(); break;
+        case "Td": anda(n(2), n(1)); break;
+        case "TD": lead = -n(1); anda(n(2), n(1)); break;
+        case "T*": anda(0, -lead); break;
+        case "Tj": case "TJ": tira = fora(); break;
+        case "'": case "\"": anda(0, -lead); if(fora()){ out.push(t === "\"" ? ops[0] + " Tw " + ops[1] + " Tc T*\n" : "T*\n"); ini = -1; ops = []; continue; } break;
+      }
+      if(!tira) out.push(s.slice(ini, fim), "\n");
+      ini = -1; ops = [];
+    }
+    return fim === s.length ? out.join("") : null;
+  }
+  function latin(u){ var s = ""; for(var i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return s; }
+  function paginaRecorte(PL, pag, t, b){
+    var no = pag.node, cx = no.context, c = no.Contents(), partes = c instanceof PL.PDFArray ? c.asArray().map(function(r){ return cx.lookup(r); }) : [c];
+    var s = partes.map(function(p){ return latin(PL.decodePDFRawStream(p).decode()); }).join("\n"), H = pag.getHeight(), f = filtrar(s, H - b, H - t);
+    if(f === null){ console.warn("PDFENX: conteúdo não reconhecido; recorte mantido como estava"); return pag; }
+    var u = new Uint8Array(f.length); for(var i = 0; i < f.length; i++) u[i] = f.charCodeAt(i);
+    var copia = no.clone(cx); copia.set(PL.PDFName.of("Contents"), cx.register(cx.flateStream(u)));
+    return PL.PDFPage.of(copia, cx.register(copia), pag.doc);
+  }
+  window.PDFENX = { enxugar:enxugar, paginaRecorte:paginaRecorte, filtrar:filtrar };
+})();
+</script><script>
 /* hubMaterial — "Baixar material técnico": escolhe os PDFs do cadastro por parte e baixa em PDF único (com folhas de rosto) ou ZIP */
 (function(){
   "use strict";
@@ -83551,6 +83673,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
           if(j > 0){ var f0 = ordem[j - 1]; itensReg.push({ k:f0.it.k, parte:f0.parte, titulo:f0.rot, paginas:[pagIni, pagIni + np - 1] }); }
           pagIni += np;
         }
+        PDFENX.enxugar(out);   // a mesma foto, documento ou fonte repetida entre os relatórios fica uma vez só no arquivo (sem perda)
         blob = new Blob([await out.save()], { type:"application/pdf" }); nome = base + ".pdf";
       }
       $("mtec_bar").style.width = "100%";
@@ -84716,7 +84839,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.27-5';
+window.APP_VERSAO = '2026.12.27-6';
 window.APP_MINIMO = '2026.12.27-5';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.27-3';
