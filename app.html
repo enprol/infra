@@ -13442,7 +13442,7 @@ function carregarLogo(s){ return new Promise(function(r){ if(!s){ r(null); retur
 function procsCapa(){ return (ST.capa.processos || "").trim() || ST.procs.map(function(p){ return p.num; }).filter(Boolean).join(", "); }
 
 function construir(J, imgI, imgE, pagAnt, dry, AR, ANX){
-  var pdf = new J({ orientation:"portrait", unit:"mm", format:"a4" });
+  var pdf = new J({ orientation:"portrait", unit:"mm", format:"a4", compress:true });
   // 16/10/2026 (fase 2): fonte, moldura, capa, cabeçalho e rodapé vêm do motor DOCPDF (097)
   var FONT = DOCPDF.fonteCorpo(pdf);
   var M = DOCPDF.moldura(pdf), W = M.W, H = M.H, mL = M.mL, mR = M.mR, mB = M.mB, cw = M.cw;
@@ -16167,7 +16167,7 @@ if(document.readyState === "loading") document.addEventListener("DOMContentLoade
         document.body.removeChild(holder); holder = null;
 
         var imgData = canvas.toDataURL('image/png');
-        var pdf = new jsPDFCtor({unit:'mm', format:'a4'});
+        var pdf = new jsPDFCtor({unit:'mm', format:'a4', compress:true});
         var pdfW = pdf.internal.pageSize.getWidth(), pdfH = pdf.internal.pageSize.getHeight();
         pdf.addImage(imgData, 'PNG', 0, 0, pdfW, pdfH);
         pdf.save('Roteiro_de_Acesso.pdf');
@@ -17179,7 +17179,7 @@ if(document.readyState === "loading") document.addEventListener("DOMContentLoade
         if(!paginas.length) paginas.push([]);
 
         // ---- 5) renderiza cada página (html2canvas) e monta o PDF (jsPDF) ----
-        var pdf = new jsPDFCtor({unit:"mm", format:"a4"});
+        var pdf = new jsPDFCtor({unit:"mm", format:"a4", compress:true});
         var totalPaginas = paginas.length;
         for(var p = 0; p < totalPaginas; p++){
           if(btn) btn.textContent = "Gerando PDF... (" + (p+1) + "/" + totalPaginas + ")";
@@ -17907,7 +17907,7 @@ if(document.readyState === "loading") document.addEventListener("DOMContentLoade
         if(!f) return;
         try{
           var canvas = await html2canvas(f.pagina, {scale:2.5, backgroundColor:"#ffffff"});
-          var pdf = new J({ orientation:"portrait", unit:"mm", format:"a4" });
+          var pdf = new J({ orientation:"portrait", unit:"mm", format:"a4", compress:true });
           var LARG = 210, ALT = 297;
           var alturaTotal = canvas.height * LARG / canvas.width;          // mm
           if(alturaTotal <= ALT + 0.5){
@@ -18489,7 +18489,7 @@ async function construirPDFccu(incluirCapa){
   if(incluirCapa===undefined) incluirCapa=true;
   salvarAtual();
   const { jsPDF } = window.jspdf;
-  const pdf = new jsPDF({unit:"mm", format:"a4"});
+  const pdf = new jsPDF({unit:"mm", format:"a4", compress:true});
   const W = 210, H = 297;
   const mL = 15, mR = 15, mT = 12, mB = 12;
   const contentW = W - mL - mR;
@@ -18967,7 +18967,7 @@ async function gerarPDF(){
 async function construirPDFfoto(incluirCapa){
   if(incluirCapa===undefined) incluirCapa=true;
   const { jsPDF } = window.jspdf;
-  const pdf = new jsPDF({unit:"mm", format:"a4"});
+  const pdf = new jsPDF({unit:"mm", format:"a4", compress:true});
   const W = 210, H = 297;
   const mL = 15, mR = 15, mT = 12, mB = 12;
   const contentW = W - mL - mR;
@@ -20684,7 +20684,14 @@ telefones: ["(+55 85) 3289-6363","(+55 85) 3289-6363","(+55 85) 3289-6363","(+55
     });
   }
 
-  window.DOCPDF = { fotos:fotos, caber:caber, semBordaLateral:semBordaLateral, T:T, U:U, fonteCorpo:fonteCorpo, logos:logos, moldura:moldura, cabecalho:cabecalho, rodape:rodape,
+  /* palavras de um trecho, para a quebra de linha (27/12/2026): o espaço fixo (U+00A0) entre duas palavras as mantém juntas, com um
+     espaço comum desenhado no meio. Texto colado com espaço fixo em tudo (mais de 4 palavras ou 24 letras seguidas) volta a quebrar normal. */
+  function palavras(t){
+    return String(t).replace(/\S+(?:\u00a0\S+)+/g, function(m){ var p=m.split("\u00a0"); return p.join(p.length<=4 && m.length<=24 ? "\u0001" : " "); })
+      .split(/\s+/).map(function(w){ return w.replace(/\u0001/g, " "); });
+  }
+
+  window.DOCPDF = { palavras:palavras, fotos:fotos, caber:caber, semBordaLateral:semBordaLateral, T:T, U:U, fonteCorpo:fonteCorpo, logos:logos, moldura:moldura, cabecalho:cabecalho, rodape:rodape,
     capa:capa, topico:topico, tabelaCab:tabelaCab, tabelaZebra:tabelaZebra, tabelaLinha:tabelaLinha,
     seta:seta, sumarioLinha:sumarioLinha, indice:indice, assinatura:assinatura, quebraCapitulo:quebraCapitulo };
 })();
@@ -50300,7 +50307,7 @@ function AV_gerarDescSituacao(){
       alert("Biblioteca de PDF ainda carregando. Tente novamente em instantes."); return;
     }
     const jsPDFctor = (window.jspdf && window.jspdf.jsPDF) ? window.jspdf.jsPDF : window.jsPDF;
-    const pdf = new jsPDFctor({orientation:"portrait", unit:"mm", format:"a4"});
+    const pdf = new jsPDFctor({orientation:"portrait", unit:"mm", format:"a4", compress:true});
     const W=210, H=297, mL=30, mR=20, mT=12, mB=10;
     const contentW=W-mL-mR;
 
@@ -52175,7 +52182,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     if(window.REL_syncFotos) await window.REL_syncFotos();
     if(!(window.jspdf||window.jsPDF)){ alert("Biblioteca de PDF ainda carregando. Tente novamente."); return; }
     const J=(window.jspdf&&window.jspdf.jsPDF)?window.jspdf.jsPDF:window.jsPDF;
-    const pdf=new J({orientation:"portrait",unit:"mm",format:"a4"});
+    const pdf=new J({orientation:"portrait",unit:"mm",format:"a4", compress:true});
     // Fonte Calibri (via Carlito, clone métrico) para todo o conteúdo
     // 16/10/2026 (fase 2): fonte, moldura, capa, cabeçalho e rodapé vêm do motor DOCPDF (097)
     const FONT=DOCPDF.fonteCorpo(pdf);
@@ -52299,7 +52306,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
           const bForce=(si%2===1);
           // 06/11/2026: trecho colado no negrito anterior ("**SECO**,") fica grudado — sem espaço e sem quebra antes
           const colado=(si>0 && seg.length && !/^\s/.test(seg) && !/\s$/.test(segs[si-1]));
-          seg.split(/\s+/).filter(Boolean).forEach((tok,k)=>{
+          DOCPDF.palavras(seg).filter(Boolean).forEach((tok,k)=>{
             words.push({text:tok, bold: bForce || (realce && _ehDestaque(tok)), glue:(k===0 && colado && words.length>0)});
           });
         });
@@ -53531,7 +53538,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
         // 25/10/2026: trecho que começa colado no negrito anterior (ex.: "**SECO**,") fica grudado — sem espaço e sem quebra de linha antes
         segs.forEach(function(seg,si){
           var bold=(si%2===1), colado=(si>0 && seg.length && !/^\s/.test(seg) && !/\s$/.test(segs[si-1]));
-          seg.split(/\s+/).filter(function(w){return w.length;}).forEach(function(w,k){ words.push({text:w,bold:bold,glue:(k===0 && colado && words.length>0)}); });
+          DOCPDF.palavras(seg).filter(function(w){return w.length;}).forEach(function(w,k){ words.push({text:w,bold:bold,glue:(k===0 && colado && words.length>0)}); });
         });
         if(kind==="b" && words.length){ words[0]={text:"•  "+words[0].text, bold:words[0].bold}; }
         if(!words.length) return;
@@ -55243,7 +55250,7 @@ window.UFOTO_rodapeHTML=rodapeHTML;
     status("montando o documento…", "work");
     try{
       var J=(window.jspdf&&window.jspdf.jsPDF)?window.jspdf.jsPDF:window.jsPDF;
-      var pdf=new J({orientation:"portrait", unit:"mm", format:"a4"});
+      var pdf=new J({orientation:"portrait", unit:"mm", format:"a4", compress:true});
       var W=210, H=297, mL=30, mR=20, mT=14, mB=10;
 
       var LI=window.__LOGO_INFRA__, LE=window.__LOGO_ENPROL__;
@@ -55692,7 +55699,7 @@ window.DRL_gerarPDF=async function(opts){
   var _rc=(window.DRL_recebidaPdf && !(opts&&opts.novo)) ? window.DRL_recebidaPdf() : null;
   if(_rc){ if(opts&&opts.retornar) return _rc; if(window.FS_salvar) await window.FS_salvar(_rc.blob, _rc.nome); return; }
   if(!window.jspdf){ alert('Biblioteca de PDF ainda carregando. Tente novamente em instantes.'); return; }
-  var jsPDF=window.jspdf.jsPDF; var pdf=new jsPDF({unit:'mm',format:'a4'});
+  var jsPDF=window.jspdf.jsPDF; var pdf=new jsPDF({unit:'mm',format:'a4', compress:true});
   // 25/10/2026: moldura do motor (MANUAL-PADRAO-DE-DOCUMENTO §2.1–2.3): margens 30/20, cabeçalho com identificação e
   // "Página | n", rodapé Times; corpo em Carlito; centralizado = meio da área de texto (CX)
   var M=DOCPDF.moldura(pdf), FONT=DOCPDF.fonteCorpo(pdf), LG=await DOCPDF.logos();
@@ -57936,7 +57943,7 @@ window.DRL_gerarPDF=async function(opts){
 
   function novoPdf(){
     var jsPDF = window.jspdf.jsPDF;
-    var pdf = new jsPDF({unit:"mm", format:"a4"});
+    var pdf = new jsPDF({unit:"mm", format:"a4", compress:true});
     var ctx = { pdf:pdf, W:210, H:297, mL:25, mR:25 };
     ctx.RW = ctx.W - ctx.mL - ctx.mR;
     return ctx;
@@ -59166,7 +59173,7 @@ window.DRL_gerarPDF=async function(opts){
     var yIni = y, pdfReal = pdf, kUsado = 0.9, cand = [1, .95, .9, .85, .8, .75];
     seco = true;
     for(var ki=0; ki<cand.length; ki++){
-      K = cand[ki]; pdf = new window.jspdf.jsPDF({unit:"mm", format:"a4"}); paginasSeco = 1; y = yIni;
+      K = cand[ki]; pdf = new window.jspdf.jsPDF({unit:"mm", format:"a4", compress:true}); paginasSeco = 1; y = yIni;
       fichaSecs.forEach(secaoFicha);
       if(paginasSeco === 1){ kUsado = K; break; }
     }
@@ -63212,7 +63219,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     DESP2_TOPICOS.forEach(function(tp){ var v=document.getElementById('d2_view_'+tp.id); if(v && v.getAttribute('contenteditable')==='true') window.D2_syncFromView(tp.id); });
     if(!(window.jspdf||window.jsPDF)){ alert("Biblioteca de PDF ainda carregando. Tente novamente."); return; }
     const J=(window.jspdf&&window.jspdf.jsPDF)?window.jspdf.jsPDF:window.jsPDF;
-    const pdf=new J({orientation:"portrait",unit:"mm",format:"a4"});
+    const pdf=new J({orientation:"portrait",unit:"mm",format:"a4", compress:true});
     // 16/10/2026 (fase 2): fonte, moldura, capa, cabeçalho, rodapé, títulos e tabela vêm do motor DOCPDF (097)
     const FONT=DOCPDF.fonteCorpo(pdf);
     const M=DOCPDF.moldura(pdf), W=M.W, H=M.H, mL=M.mL, mR=M.mR, mB=M.mB, cw=M.cw;
@@ -63303,11 +63310,12 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
     function tokenize(s){
       const runs=parseBold(s); const raw=[];
       // preserva se o "pedaço" começou colado no anterior (sem espaço) — ex.: "**negrito**," ou "a**b"
-      runs.forEach(function(r){
-        const segs=r.t.split(/\s+/); let firstNonEmpty=true;
+      runs.forEach(function(r,ri){
+        const ant=ri>0?runs[ri-1].t:"", colado=ri>0 && !/^\s/.test(r.t) && !/\s$/.test(ant) && !(/[,;:!?]$/.test(ant) && /^[A-Za-zÀ-ÿ]/.test(r.t));   // "pública:**a obra**" = espaço esquecido ao digitar: sai com espaço
+        const segs=DOCPDF.palavras(r.t); let firstNonEmpty=true;
         segs.forEach(function(w,i){
           if(w===""){ return; }
-          const glue=(i===0) && !/^\s/.test(r.t) && raw.length>0 && firstNonEmpty;
+          const glue=(i===0) && colado && raw.length>0 && firstNonEmpty;
           raw.push({w:w,b:r.b,glue:glue}); firstNonEmpty=false;
         });
       });
@@ -63316,8 +63324,8 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       raw.forEach(function(tk){
         const puro=/^[,.;:!?%)\]}º°”"’'\/-]+$/.test(tk.w);
         if(words.length && (tk.glue) && (puro || /^[,.;:!?%)\]}]/.test(tk.w))){
-          words[words.length-1]={w:words[words.length-1].w+tk.w, b:words[words.length-1].b};
-        } else { words.push({w:tk.w,b:tk.b}); }
+          words[words.length-1].w+=tk.w;
+        } else { words.push(tk.glue ? {w:tk.w,b:tk.b,g:true} : {w:tk.w,b:tk.b}); }   // g: colada na anterior ("“**Produto", "**001**/PE"): sem espaço e sem quebra antes
       });
       return words;
     }
@@ -63327,7 +63335,7 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       const out=[];
       words.forEach(function(tk){
         base(tk.b); if(pdf.getTextWidth(tk.w)<=larg){ out.push(tk); return; }
-        let p=""; const solta=function(){ if(p){ out.push({w:p,b:tk.b}); p=""; } };
+        let p=""; let g=tk.g; const solta=function(){ if(p){ out.push(g?{w:p,b:tk.b,g:true}:{w:p,b:tk.b}); p=""; g=false; } };
         (tk.w.match(/[^\/\-.]*[\/\-.]+|[^\/\-.]+/g)||[tk.w]).forEach(function(s){
           if(pdf.getTextWidth(p+s)<=larg){ p+=s; return; }
           if(pdf.getTextWidth(s)<=larg){ solta(); p=s; return; }
@@ -63342,42 +63350,44 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       const x0=mL+li, wFull=cw-li;
       function base(b){ pdf.setFont(FONT, it?(b?"bolditalic":"italic"):(b?"bold":"normal")); pdf.setFontSize(fs); pdf.setTextColor(cor[0],cor[1],cor[2]); }
       const words=partirLongas(tokenize(text),wFull-Math.max(0,flI),base); if(!words.length) return;
-      const lines=[]; let cur=[],curLen=0,curW=wFull-flI;
-      words.forEach(function(tk){ base(tk.b); const ww=pdf.getTextWidth(tk.w); const add=cur.length?(spaceW+ww):ww;
-        if(cur.length && curLen+add>curW){ lines.push({w:cur,tw:curW}); cur=[tk]; curLen=ww; curW=wFull; } else { cur.push(tk); curLen+=add; } });
-      if(cur.length) lines.push({w:cur,tw:curW});
+      const lines=_linhas(words,wFull-flI,wFull,base);
       lines.forEach(function(ln,idx){ if(yc+LH>botY){ rod(); nova(); }
-        const first=(idx===0),last=(idx===lines.length-1); let x=first?(x0+flI):x0;
-        if(!last && justif && ln.w.length>1){
-          let nat=0; ln.w.forEach(function(tk){ base(tk.b); nat+=pdf.getTextWidth(tk.w); }); nat+=spaceW*(ln.w.length-1);
-          let extra=(ln.tw-nat)/(ln.w.length-1); if(extra<0)extra=0; if(extra>spaceW*3)extra=spaceW*3;
-          let cx=x; ln.w.forEach(function(tk,i){ base(tk.b); pdf.text(tk.w,cx,yc); cx+=pdf.getTextWidth(tk.w)+spaceW+(i<ln.w.length-1?extra:0); });
-        } else { let cx=x; ln.w.forEach(function(tk){ base(tk.b); pdf.text(tk.w,cx,yc); cx+=pdf.getTextWidth(tk.w)+spaceW; }); }
+        const first=(idx===0),last=(idx===lines.length-1);
+        _drawWords(ln.w, first?(x0+flI):x0, ln.tw, base, !last && justif);
         yc+=LH;
       });
       yc+=LH*0.55;
     }
-    // desenha uma linha de "words" ({w,b}); justif=true espalha as palavras até a largura wLine
+    // quebra "words" em linhas {w:[...], tw:largura-alvo}; palavra colada (g) desce junto com a anterior
+    function _linhas(words,wIni,wLine,base){
+      const larg=function(ws){ let t=0; ws.forEach(function(q,i){ base(q.b); t+=pdf.getTextWidth(q.w)+(i>0&&!q.g?spaceW:0); }); return t; };
+      const lines=[]; let cur=[],curLen=0,curW=wIni;
+      words.forEach(function(tk){ base(tk.b); const ww=pdf.getTextWidth(tk.w), add=cur.length?((tk.g?0:spaceW)+ww):ww;
+        if(cur.length && curLen+add>curW){
+          let k=cur.length; if(tk.g){ while(k>1 && cur[k-1].g) k--; k--; }
+          if(!k) k=cur.length;   // o grupo colado sozinho passa da linha: quebra aqui mesmo
+          const desce=cur.slice(k); lines.push({w:cur.slice(0,k),tw:curW}); cur=desce.concat([tk]); curW=wLine; curLen=larg(cur);
+        } else { cur.push(tk); curLen+=add; } });
+      if(cur.length) lines.push({w:cur,tw:curW});
+      return lines;
+    }
+    // desenha uma linha de "words" ({w,b,g}); justif=true espalha as palavras até a largura wLine
     function _drawWords(words,x0,wLine,base,justif){
-      if(justif && words.length>1){
-        var nat=0; words.forEach(function(w){ base(w.b); nat+=pdf.getTextWidth(w.w); }); nat+=spaceW*(words.length-1);
-        var extra=(wLine-nat)/(words.length-1); if(extra<0)extra=0; if(extra>spaceW*3)extra=spaceW*3;
-        var cx=x0; words.forEach(function(w,i){ base(w.b); pdf.text(w.w,cx,yc); cx+=pdf.getTextWidth(w.w)+spaceW+(i<words.length-1?extra:0); });
-      } else {
-        var cx=x0; words.forEach(function(w){ base(w.b); pdf.text(w.w,cx,yc); cx+=pdf.getTextWidth(w.w)+spaceW; });
+      const vaos=words.filter(function(w,i){ return i>0 && !w.g; }).length; let extra=0;
+      if(justif && vaos>0){
+        let nat=0; words.forEach(function(w){ base(w.b); nat+=pdf.getTextWidth(w.w); }); nat+=spaceW*vaos;
+        extra=(wLine-nat)/vaos; if(extra<0)extra=0; if(extra>spaceW*3)extra=spaceW*3;
       }
+      let cx=x0; words.forEach(function(w,i){ if(i>0 && !w.g) cx+=spaceW+extra; base(w.b); pdf.text(w.w,cx,yc); cx+=pdf.getTextWidth(w.w); });
     }
     function bulletRich(text){
       const fs=11,LH=5.4; const x0=mL+6;
       const words=partirLongas(tokenize(text),cw-6-3,base); if(!words.length) return;
       function base(b){ pdf.setFont(FONT,b?"bold":"normal"); pdf.setFontSize(fs); pdf.setTextColor(0,0,0); }
-      const lines=[]; let cur=[],curLen=0; const wLine=cw-6-3;
-      words.forEach(function(tk){ base(tk.b); const ww=pdf.getTextWidth(tk.w); const add=cur.length?(spaceW+ww):ww;
-        if(cur.length && curLen+add>wLine){ lines.push(cur); cur=[tk]; curLen=ww; } else { cur.push(tk); curLen+=add; } });
-      if(cur.length) lines.push(cur);
+      const wLine=cw-6-3, lines=_linhas(words,wLine,wLine,base);
       lines.forEach(function(ln,idx){ if(yc+LH>botY){ rod(); nova(); }
         if(idx===0){ base(false); pdf.text("•", mL+1.5, yc); }
-        _drawWords(ln, x0+2.5, (mL+cw)-(x0+2.5), base, idx<lines.length-1);
+        _drawWords(ln.w, x0+2.5, (mL+cw)-(x0+2.5), base, idx<lines.length-1);
         yc+=LH;
       });
       yc+=1.4;
@@ -63388,13 +63398,10 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       const fs=11,LH=5.4; const xNum=mL+9, xText=mL+13;
       const words=partirLongas(tokenize(text),cw-13,base); if(!words.length) return;
       function base(b){ pdf.setFont(FONT,b?"bold":"normal"); pdf.setFontSize(fs); pdf.setTextColor(0,0,0); }
-      const lines=[]; let cur=[],curLen=0; const wLine=cw-13;
-      words.forEach(function(tk){ base(tk.b); const ww=pdf.getTextWidth(tk.w); const add=cur.length?(spaceW+ww):ww;
-        if(cur.length && curLen+add>wLine){ lines.push(cur); cur=[tk]; curLen=ww; } else { cur.push(tk); curLen+=add; } });
-      if(cur.length) lines.push(cur);
+      const wLine=cw-13, lines=_linhas(words,wLine,wLine,base);
       lines.forEach(function(ln,idx){ if(yc+LH>botY){ rod(); nova(); }
         if(idx===0){ base(false); pdf.text(numeral+".", xNum, yc, {align:"right"}); }
-        _drawWords(ln, xText, (mL+cw)-xText, base, idx<lines.length-1);
+        _drawWords(ln.w, xText, (mL+cw)-xText, base, idx<lines.length-1);
         yc+=LH;
       });
       yc+=1.4;
@@ -63404,13 +63411,10 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       const fs=11,LH=5.4; const x0=mL+7;
       const words=partirLongas(tokenize(text),cw-7-3,base); if(!words.length) return;
       function base(b){ pdf.setFont(FONT,b?"bold":"normal"); pdf.setFontSize(fs); pdf.setTextColor(0,0,0); }
-      const lines=[]; let cur=[],curLen=0; const wLine=cw-7-3;
-      words.forEach(function(tk){ base(tk.b); const ww=pdf.getTextWidth(tk.w); const add=cur.length?(spaceW+ww):ww;
-        if(cur.length && curLen+add>wLine){ lines.push(cur); cur=[tk]; curLen=ww; } else { cur.push(tk); curLen+=add; } });
-      if(cur.length) lines.push(cur);
+      const wLine=cw-7-3, lines=_linhas(words,wLine,wLine,base);
       lines.forEach(function(ln,idx){ if(yc+LH>botY){ rod(); nova(); }
         if(idx===0){ DOCPDF.seta(pdf, mL+1.6, yc-2.5); }
-        _drawWords(ln, x0+2.5, (mL+cw)-(x0+2.5), base, idx<lines.length-1);
+        _drawWords(ln.w, x0+2.5, (mL+cw)-(x0+2.5), base, idx<lines.length-1);
         yc+=LH;
       });
       yc+=1.4;
@@ -63422,13 +63426,10 @@ const DESP2_TOPICOS=[{"id": "apresenta_o", "level": 1, "num": "1.", "head": "APR
       const fs=10.5,LH=5.2; const li=14, xNum=mL+li, xText=mL+li+6;
       function base(b){ pdf.setFont(FONT, b?"bolditalic":"italic"); pdf.setFontSize(fs); pdf.setTextColor(40,40,40); }
       const words=partirLongas(tokenize(text),cw-li-6,base); if(!words.length) return;
-      const lines=[]; let cur=[],curLen=0; const wLine=cw-li-6;
-      words.forEach(function(tk){ base(tk.b); const ww=pdf.getTextWidth(tk.w); const add=cur.length?(spaceW+ww):ww;
-        if(cur.length && curLen+add>wLine){ lines.push(cur); cur=[tk]; curLen=ww; } else { cur.push(tk); curLen+=add; } });
-      if(cur.length) lines.push(cur);
+      const wLine=cw-li-6, lines=_linhas(words,wLine,wLine,base);
       lines.forEach(function(ln,idx){ if(yc+LH>botY){ rod(); nova(); }
         if(idx===0){ base(false); pdf.text(letra+")", xNum, yc); }
-        _drawWords(ln, xText, (mL+cw)-xText, base, idx<lines.length-1);
+        _drawWords(ln.w, xText, (mL+cw)-xText, base, idx<lines.length-1);
         yc+=LH;
       });
       yc+=1.1; pdf.setTextColor(0,0,0);
@@ -69946,7 +69947,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
     try{
       aplicarEm(T, rasc); aplicarLogos(rascLogos);
       var J = (window.jspdf && window.jspdf.jsPDF) ? window.jspdf.jsPDF : window.jsPDF;
-      var pdf = new J({ unit:"mm", format:"a4" }), D = window.DOCPDF, lg = await D.logos(), fonte = D.fonteCorpo(pdf);
+      var pdf = new J({ unit:"mm", format:"a4", compress:true }), D = window.DOCPDF, lg = await D.logos(), fonte = D.fonteCorpo(pdf);
       if(meu !== seq) return;
       D.capa(pdf, { logos:lg, titulo:["RELATÓRIO DE EXEMPLO", "DOS PADRÕES"], produto:"DESP-2", ferrovia:"FERROVIA DE EXEMPLO",
         loteLinha:"LOTE SPS-00", processo:"INFRA S.A. CTD 000 - SPS-00 – UF", expropriado:"NOME DO EXPROPRIADO", areas:["0,0000 ha"], contrato:"00/0000", dataTxt:"Mês/Ano" });
@@ -84839,7 +84840,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.27-6';
+window.APP_VERSAO = '2026.12.27-7';
 window.APP_MINIMO = '2026.12.27-5';
 window.SERVIDOR_MINIMO = '2026.10.07-0';
 window.SERVIDOR_RECOMENDADO = '2026.12.27-3';
