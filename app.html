@@ -2486,6 +2486,29 @@ window.__qrcodeGen = qrcode;
 /* ===== Normalização de imagem: reduz p/ no máx. 1600px no lado maior e recomprime
    em JPEG. Uma foto de celular (3–8 MB) cai p/ ~150–400 KB — sem isso o cadastro.json
    inteiro estoura o limite do servidor e o Salvar falha ("Failed to fetch"). ===== */
+/* 29/12/2026: a foto que JÁ foi reduzida não passa de novo pela compressão. Cada passada mudava os bytes, e a mesma foto
+   virava outro arquivo na base a cada aba ou Salvar (82 fotos repetidas em 67 cadastros). "Já reduzida" = JPEG como o
+   navegador grava (baseline, 3 componentes, sem Exif nem marca Adobe), dentro do lado máximo e com menos de 1,4 MB.
+   Foto de celular tem Exif (rotação) e continua sendo tratada; CMYK e progressivo também. */
+window.IMG_jaReduzida = function(dataUrl, maxLado){
+  try{
+    if(typeof dataUrl !== "string" || dataUrl.indexOf("data:image/jpeg;base64,") !== 0 || dataUrl.length > 1900000) return false;
+    var b = atob(dataUrl.slice(23, 23 + 8192)), i = 2;          // o cabeçalho cabe nos primeiros bytes
+    if(b.charCodeAt(0) !== 0xFF || b.charCodeAt(1) !== 0xD8) return false;
+    while(i + 9 < b.length){
+      if(b.charCodeAt(i) !== 0xFF) return false;
+      var m = b.charCodeAt(i + 1), tam = b.charCodeAt(i + 2) * 256 + b.charCodeAt(i + 3);
+      if(m === 0xE1 || m === 0xEE) return false;                 // Exif/XMP ou Adobe
+      if(m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC){
+        var h = b.charCodeAt(i + 5) * 256 + b.charCodeAt(i + 6), w = b.charCodeAt(i + 7) * 256 + b.charCodeAt(i + 8);
+        return m === 0xC0 && b.charCodeAt(i + 9) === 3 && w > 0 && h > 0 && Math.max(w, h) <= (maxLado || 1600);
+      }
+      if(m === 0xDA || tam < 2) return false;
+      i += 2 + tam;
+    }
+  }catch(e){}
+  return false;
+};
 window.AV_normalizarImagem = function(dataUrl, opts){
   opts = opts || {};
   var maxLado = opts.maxLado || 1600;
@@ -2493,6 +2516,7 @@ window.AV_normalizarImagem = function(dataUrl, opts){
   return new Promise(function(resolve){
     try{
       if(typeof dataUrl !== "string" || dataUrl.indexOf("data:image/") !== 0){ resolve(dataUrl); return; }
+      if(q >= 0.8 && window.IMG_jaReduzida(dataUrl, maxLado)){ resolve(dataUrl); return; }
       var img = new Image();
       img.onload = function(){
         try{
@@ -2518,7 +2542,8 @@ window.AV_normalizarImagem = function(dataUrl, opts){
 window.__comprimirImagensPacote = async function(p){
   if(!p || typeof p !== "object") return p;
   var norm = window.AV_normalizarImagem || function(x){ return Promise.resolve(x); };
-  async function fix(v){ return (typeof v === "string" && v.indexOf("data:image/") === 0) ? await norm(v) : v; }
+  // só o que ainda é grande: tudo que entra pela tela já foi reduzido na entrada, e nada guardado na base passa de 1 MB
+  async function fix(v){ return (typeof v === "string" && v.indexOf("data:image/") === 0 && v.length > 1900000) ? await norm(v) : v; }
   try{
     if(p.imagens) for(var k in p.imagens) p.imagens[k] = await fix(p.imagens[k]);
     if(Array.isArray(p.fotos)) for(var i=0;i<p.fotos.length;i++){
@@ -2528,7 +2553,7 @@ window.__comprimirImagensPacote = async function(p){
     if(p.d2figs) for(var f in p.d2figs) p.d2figs[f] = await fix(p.d2figs[f]);
     if(Array.isArray(p.d2fotos)) for(var j=0;j<p.d2fotos.length;j++) if(p.d2fotos[j]) p.d2fotos[j].src = await fix(p.d2fotos[j].src);
     if(Array.isArray(p.d2ressalvas)) for(var r=0;r<p.d2ressalvas.length;r++) if(p.d2ressalvas[r]) p.d2ressalvas[r].img = await fix(p.d2ressalvas[r].img);
-    if(p.assinaturas){ p.assinaturas.fb = await fix(p.assinaturas.fb); p.assinaturas.rel = await fix(p.assinaturas.rel); }
+    // assinatura não é recomprimida: a rubrica guardada é sempre a mesma imagem do CONFIG/ASSINATURAS (29/12/2026)
   }catch(e){ console.warn("compressão de imagens do pacote:", e); }
   return p;
 };
@@ -48996,6 +49021,8 @@ function AV_gerarDescSituacao(){
         extra += "\n\nATENÇÃO: estas partes estavam vazias na tela e foram MANTIDAS como estavam no servidor: " +
           resp.blocos_mantidos.map(function(k){ return _rotuloCaminho(k); }).join(", ") + ". Reabra o cadastro para vê-las.";
       }
+      // 29/12/2026: documento mexido direto na pasta do cadastro (lib/documentos.js)
+      if (resp && resp.avisos_documentos && resp.avisos_documentos.length) extra += "\n\nATENÇÃO, documentos:\n• " + resp.avisos_documentos.join("\n• ");
       if (renomearDe && resp && resp.renomeado){
         extra += '\n\nO cadastro foi RENOMEADO de "' + renomearDe + '" para "' + ctdFinal + '" (é o mesmo cadastro, não foi criado outro).';
       } else if (renomearDe && resp && resp.motivo_renome === "destino_existe"){
@@ -75724,7 +75751,7 @@ section.tab-panel.rel-pad{ background:#e9eef3 repeating-linear-gradient(135deg, 
       .then(function(o){
         var j = o.j || {};
         if(!o.r.ok) ENT.conf[e.n] = { estado:"ruim", txt:j.erro || ("erro " + o.r.status) };
-        else if(!j.existe) ENT.conf[e.n] = { estado:"ruim", txt:"O PDF não está mais na pasta ENTREGAS." };
+        else if(!j.existe) ENT.conf[e.n] = { estado:"ruim", txt:"O PDF não está mais na pasta das entregas." };
         else if(!j.confere) ENT.conf[e.n] = { estado:"ruim", txt:"Alterado fora do sistema — o PDF da pasta não é o que foi registrado." };
         else if(j.auditoria && !j.auditoria.achada) ENT.conf[e.n] = { estado:"at", txt:"PDF íntegro; o registro na auditoria não foi achado." };
         else ENT.conf[e.n] = { estado:"ok", txt:"Íntegro — o PDF é o mesmo que foi registrado." };
@@ -79486,7 +79513,7 @@ body.ctx-on main h2.vsec.acc > span[data-ctx-n]::after{ background:var(--pend-cl
         .then(function(o){
           var j = o.j || {};
           if(!o.r.ok) return { estado:"ruim", txt:j.erro || ("erro " + o.r.status) };
-          if(!j.existe) return { estado:"ruim", txt:"O PDF não está mais na pasta ENTREGAS." };
+          if(!j.existe) return { estado:"ruim", txt:"O PDF não está mais na pasta das entregas." };
           if(!j.confere) return { estado:"ruim", txt:"Alterado fora do sistema." };
           if(j.auditoria && !j.auditoria.achada) return { estado:"at", txt:"Íntegro; sem a linha na auditoria." };
           return { estado:"ok", txt:"Íntegro" };
@@ -85643,7 +85670,8 @@ html.apr-ativa #appver-selo{ display:none !important; }
    APP_VERSAO .............. regravada pelo servidor-cadastros/versao.js a cada publicação.
    APP_MINIMO .............. aba aberta com app mais velho que isto NÃO grava (o servidor recusa com 426 e a tela pede F5).
                              Sobe com  EXIGIR_APP=1 publicar_lote.sh  (versao.js --exigir-app): use quando o app velho estraga dado.
-   SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina grava no lugar errado: escritas bloqueadas.
+   SERVIDOR_MINIMO ......... abaixo disto o servidor DESTA máquina não entende as pastas da base: a tela FECHA (nem consulta) até atualizar.
+                             Sobe com  EXIGIR_SERVIDOR=1 publicar_lote.sh  (versao.js --exigir-servidor), só quando a base muda de formato (29/12/2026).
                              '2026.10.07-0' = qualquer servidor que já conhece o layout novo (campo layout_antigo no /api/health).
    SERVIDOR_RECOMENDADO .... versão do último server.js publicado (versao.js --servidor). Abaixo disto o aviso sobe a escada.
    SERVIDOR_NOCIVAS ........ faixas de versão do servidor que estragam dado: bloqueadas mesmo acima do mínimo.
@@ -85653,10 +85681,10 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.28-1';
+window.APP_VERSAO = '2026.12.29-1';
 window.APP_MINIMO = '2026.12.27-5';
-window.SERVIDOR_MINIMO = '2026.10.07-0';
-window.SERVIDOR_RECOMENDADO = '2026.12.28-1';
+window.SERVIDOR_MINIMO = '2026.12.29-1';
+window.SERVIDOR_RECOMENDADO = '2026.12.29-1';
 window.SERVIDOR_NOCIVAS = [];
 window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
 (function(){
@@ -85721,6 +85749,8 @@ window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
     return r;
   }
   function bloqueado(){ return estado.srv.nivel === 'bloqueado' || estado.app.nivel === 'bloqueado'; }
+  // servidor anterior à mudança das pastas: abre cadastro sem foto ou nem abre — a tela fecha, sem "só consultar"
+  function fechado(){ return estado.srv.nivel === 'bloqueado' && estado.srv.motivo === 'minimo' && estado.app.nivel !== 'bloqueado'; }
   function nivelGeral(){ return ORDEM[estado.srv.nivel] >= ORDEM[estado.app.nivel] ? estado.srv.nivel : estado.app.nivel; }
   function mostraVer(v){ return v === SEM_VERSAO ? 'sem número (antigo)' : v === LEGADO_LAYOUT ? 'sem número (out/2026)' : v; }
   function dataDe(v){ var n = num(v); return n[0] ? ('0' + n[2]).slice(-2) + '/' + ('0' + n[1]).slice(-2) + '/' + n[0] : '—'; }
@@ -85732,11 +85762,11 @@ window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
       return 'Esta tela foi aberta com uma versão do sistema (' + window.APP_VERSAO + ') que não pode mais gravar: a versão mínima agora é ' +
         estado.app.minimo + '. Recarregue a página (F5).';
     var s = estado.srv, v = mostraVer(estado.versaoServidor || SEM_VERSAO);
-    if(s.motivo === 'minimo') return 'O servidor desta máquina (' + v + ') é anterior à reorganização das pastas e salvaria os cadastros no lugar errado.';
+    if(s.motivo === 'minimo') return 'O servidor desta máquina (' + v + ') é anterior à mudança das pastas dos cadastros e não consegue abri-los nem salvá-los.';
     if(s.motivo === 'nociva') return 'O servidor desta máquina (' + v + ') tem um defeito que estraga dados' + (s.nociva && s.nociva.motivo ? ': ' + s.nociva.motivo : '') + '.';
     return 'O servidor desta máquina (' + v + ') está ' + plural(s.dias, 'dia', 'dias') + ' atrasado — passou do prazo de ' + (window.SERVIDOR_ESCADA || {}).bloqueio + ' dias.';
   }
-  function msgBloqueio(){ return motivoBloqueio() + ' As gravações estão BLOQUEADAS nesta máquina. ' + (estado.app.nivel === 'bloqueado' ? '' : 'Atualize o servidor (instalar.bat) e recarregue.'); }
+  function msgBloqueio(){ return motivoBloqueio() + (fechado() ? ' O sistema fica FECHADO nesta máquina até ela ser atualizada. ' : ' As gravações estão BLOQUEADAS nesta máquina. ') + (estado.app.nivel === 'bloqueado' ? '' : 'Atualize o servidor (instalar.bat) e recarregue.'); }
   function porQue(){
     var a = estado.servidor && estado.servidor.servidor && estado.servidor.servidor.atualizacao;
     if(!a) return 'Esta máquina deveria se atualizar sozinha em até 40 minutos. Se não aconteceu, a atualização automática dela não está funcionando.';
@@ -85959,8 +85989,8 @@ window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
     var num, titulo, sub, corpo = [], pe = [];
     if(tipo === 'bloq'){
       num = h('div', { class: 'av-num' }, [h('span', { class: 'av-sino', text: '⛔' }), h('span', { text: 'bloqueado' })]);
-      titulo = estado.app.nivel === 'bloqueado' ? 'Esta tela não pode mais gravar' : 'Gravações bloqueadas nesta máquina';
-      sub = motivoBloqueio() + ' Nada do que você fizer aqui será salvo até resolver.';
+      titulo = fechado() ? 'Atualize esta máquina para usar o sistema' : estado.app.nivel === 'bloqueado' ? 'Esta tela não pode mais gravar' : 'Gravações bloqueadas nesta máquina';
+      sub = motivoBloqueio() + (fechado() ? ' O sistema volta sozinho quando a atualização terminar.' : ' Nada do que você fizer aqui será salvo até resolver.');
       if(estado.app.nivel === 'bloqueado'){
         corpo.push(placas(['Esta tela', window.APP_VERSAO], ['Mínimo para gravar', estado.app.minimo]));
         corpo.push(h('div', { class: 'av-porque', text: 'Recarregar resolve. Se havia alteração sem salvar, anote-a antes: ela vai precisar ser refeita.' }));
@@ -85970,8 +86000,8 @@ window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
         corpo.push(placas(['Esta máquina', mostraVer(estado.versaoServidor)], ['Publicada', window.SERVIDOR_RECOMENDADO]));
         corpo.push(h('div', { class: 'av-porque', text: porQue() }));
         corpo.push(graficoAtualizar()); corpo.push(passosServidor());
-        pe.push(h('span', { class: 'av-nota', text: 'Consultar continua possível. Esta janela volta a cada 10 minutos até a máquina ser atualizada.' }));
-        pe.push(botaoContado('Só consultar (sem gravar)', 8, 'av-claro', fechar(10)));
+        if(!fechado()) pe.push(h('span', { class: 'av-nota', text: 'Consultar continua possível. Esta janela volta a cada 10 minutos até a máquina ser atualizada.' }));
+        if(!fechado()) pe.push(botaoContado('Só consultar (sem gravar)', 8, 'av-claro', fechar(10)));
         pe.push(botaoContado('Já atualizei — conferir', 0, 'av-forte', function(){ verificar(true); }));
       }
     } else if(tipo === 'app'){
@@ -86025,13 +86055,13 @@ window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
     var tb = h('tbody', null, [h('tr', null, [h('td', { colspan: '5', text: 'Carregando as máquinas…', style: 'color:#6b6458' })])]);
     jan.appendChild(h('table', { class: 'av-tab' }, [h('thead', null, [h('tr', null, ['Máquina', 'Servidor', 'Situação', 'Atualização automática', 'Último sinal'].map(function(t){ return h('th', { text: t }); }))]), tb]));
     var fechar = h('button', { type: 'button', class: 'av-btn av-forte', text: 'Fechar' });
-    fechar.onclick = function(){ tirar('appver-modal'); };
+    fechar.onclick = function(){ tirar('appver-modal'); if(fechado()) desenhar(); };
     var pe = [h('span', { class: 'av-nota', text: 'Máquina inativa = sem sinal há mais de 90 min (desligada). Atrasada há mais de 1 dia = atualização automática com defeito.' })];
     if(estado.app.nivel !== 'ok') pe.push(botaoContado('Recarregar esta tela', 0, 'av-claro', recarregar));
     pe.push(fechar);
     jan.appendChild(h('div', { class: 'av-pe' }, pe));
     var m = h('div', { id: 'appver-modal', class: 'av-r' + (bloqueado() ? ' av-verm' : '') }, [jan]);
-    m.onclick = function(ev){ if(ev.target === m) tirar('appver-modal'); };
+    m.onclick = function(ev){ if(ev.target === m){ tirar('appver-modal'); if(fechado()) desenhar(); } };
     document.body.appendChild(m);
     fetch(baseUrl() + '/api/maquinas', { cache: 'no-store', credentials: 'include' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
       tb.innerHTML = '';
@@ -86136,7 +86166,8 @@ window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
     else tirar('appver-aviso');
 
     // janelas
-    if(verm && !estado.consultaSo) janela('bloq');
+    if(fechado()) janela('bloq', true);
+    else if(verm && !estado.consultaSo) janela('bloq');
     else if(verm && estado.consultaSo && !dispensado('jan_bloq')){ estado.consultaSo = false; janela('bloq'); }
     else if(srv.nivel === 'urgente') janela('srv');
     else if(app.nivel === 'urgente') janela('app');
@@ -86205,11 +86236,14 @@ window.SERVIDOR_ESCADA = { insistente: 1, urgente: 3, bloqueio: 7 };
       return _fetch.apply(this, args);
     };
   }
-  // XHR (envio de entrega com barra de progresso, js/173): mesmo cabeçalho
+  // XHR (envio de entrega com barra de progresso, js/173): mesmo cabeçalho e, desde 29/12/2026, o mesmo bloqueio
   if(window.XMLHttpRequest && XMLHttpRequest.prototype){
     var _open = XMLHttpRequest.prototype.open, _send = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.open = function(m, u){ this.__avM = String(m || 'GET').toUpperCase(); this.__avU = String(u || ''); return _open.apply(this, arguments); };
     XMLHttpRequest.prototype.send = function(){
+      if(ehEscritaApi(this.__avM, this.__avU) && bloqueado() && !LIVRES.test(this.__avU)){
+        var x = this; estado.consultaSo = false; setTimeout(function(){ desenhar(); alert(msgBloqueio()); x.dispatchEvent(new Event('error')); }, 0); return;
+      }
       try{ if(ehEscritaApi(this.__avM, this.__avU) && mesmaOrigem(this.__avU)) this.setRequestHeader('X-App-Versao', window.APP_VERSAO); }catch(e){}
       return _send.apply(this, arguments);
     };
