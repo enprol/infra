@@ -23615,16 +23615,30 @@ function AV_gerarDescSituacao(){
     if(typeof window.AVRGV_ativo === "function" && window.AVRGV_ativo() && typeof window.AVRGV_depois === "function") window.AVRGV_depois();
   };
 
-  /* 23/12/2026: a amostra é o que diz que a terra nua é avaliada (js/224); importada por engano, tem que dar para tirar.
-     Só muda o cadastro quando ele for salvo. */
-  window.AV_removerAmostra = async function(){
-    const a = window.__AV_AMOSTRA__; if(!a) return;
-    if(!(await ENP_perguntar("Remover a amostra" + (a.arquivo && a.arquivo.nome ? ' "' + a.arquivo.nome + '"' : "") + " deste cadastro?\n\nSem amostra, a terra nua deixa de entrar no Memorial de Cálculo e no material técnico. O cadastro só muda quando você salvar."))) return;
+  function limparAmostra(){
     window.__AV_AMOSTRA__ = null;
     ["ia_ic_min","ia_ic_med","ia_ic_max","ia_amplitude","ia_ca_min","ia_ca_med","ia_ca_max","ia_vtn_min","ia_vtn_med","ia_vtn_max"].forEach(id => txt(id, "—"));
     const f = el("av_amostra_file"); if(f) f.value = "";
     const bp = el("av_amostra_prev"); if(bp) bp.disabled = true;
     const br = el("av_amostra_rem"); if(br) br.hidden = true;
+  }
+  /* 30/12/2026: cadastro sem amostra aberto na mesma página depois de um com amostra (geração em lote) herdava a terra nua do anterior.
+     Sem amostra na tela não faz nada: a abertura normal, que recarrega a página, segue igual. */
+  window.AV_limparAmostra = function(){
+    { const x = el("ia_extrap"); if(x){ x.textContent = "—"; x.style.color = ""; } }        // é do RGV-2 (js/209), refeito no recálculo
+    if(!window.__AV_AMOSTRA__) return;
+    limparAmostra();
+    const sa = el("av_amostra_status"); if(sa){ sa.textContent = "Selecione o arquivo do relatório da amostra (.rtf, .docx, .txt) — Nível de Confiança 80%."; sa.style.color = ""; }
+    window.AV_atualizarDesapropriacao();
+    if(typeof window.REL_atualizarTela === "function") window.REL_atualizarTela();
+  };
+
+  /* 23/12/2026: a amostra é o que diz que a terra nua é avaliada (js/224); importada por engano, tem que dar para tirar.
+     Só muda o cadastro quando ele for salvo. */
+  window.AV_removerAmostra = async function(){
+    const a = window.__AV_AMOSTRA__; if(!a) return;
+    if(!(await ENP_perguntar("Remover a amostra" + (a.arquivo && a.arquivo.nome ? ' "' + a.arquivo.nome + '"' : "") + " deste cadastro?\n\nSem amostra, a terra nua deixa de entrar no Memorial de Cálculo e no material técnico. O cadastro só muda quando você salvar."))) return;
+    limparAmostra();
     const sa = el("av_amostra_status"); if(sa){ sa.textContent = "Amostra removida. Salve o cadastro para gravar."; sa.style.color = ""; }
     if(typeof window.AV_recalcular === "function") window.AV_recalcular();               // RGV-2: volta aos valores calculados pelo sistema
     window.AV_atualizarDesapropriacao();
@@ -48139,7 +48153,15 @@ function AV_gerarDescSituacao(){
 
   // zera os campos visíveis de TODAS as abas antes de repor — impede que valores
   // de um cadastro aberto antes "vazem" para o próximo (novo ou existente).
+  // 30/12/2026: campos ocultos como estão na página limpa. Em campo oculto value e defaultValue são o mesmo, então o valor de partida
+  // precisa ser guardado antes da primeira abertura; sem isso, o que faltava num cadastro ficava com o valor do anterior (geração em lote).
+  var _OCULTOS = null;
+  function _guardarOcultos(){
+    if(_OCULTOS) return; _OCULTOS = {};
+    document.querySelectorAll('[id^="panel-"] input[type="hidden"][id]').forEach(function(el){ _OCULTOS[el.id] = el.value; });
+  }
   function _resetCamposCadastro(){
+    _guardarOcultos();
     document.querySelectorAll('[id^="panel-"] input, [id^="panel-"] textarea, [id^="panel-"] select').forEach(function(el){
       if(el.type==="file"||el.type==="button"||el.type==="submit"||el.type==="reset") return;
       try{
@@ -48153,6 +48175,7 @@ function AV_gerarDescSituacao(){
           // 15/12/2026: em campo oculto value e defaultValue são o mesmo, e ele nunca era limpo: o nome do KML e os valores dos mapas da
           // DESP 2 de um cadastro passavam para o próximo que não os tivesse
           if(/^(imv_kml_|rel_kml_nome$|d2m2_v_)/.test(el.id)) el.value="";
+          else if(el.id && _OCULTOS[el.id]!==undefined && el.value!==_OCULTOS[el.id]) el.value=_OCULTOS[el.id];
         } else if(el.value!==el.defaultValue){
           el.value=el.defaultValue;
           el.dispatchEvent(new Event("input",{bubbles:true}));
@@ -48211,7 +48234,7 @@ function AV_gerarDescSituacao(){
     etapa("benfeitorias reprodutivas/não reprodutivas (itens 12/13)", function(){ if(pacote.avBenf && window.BNF_setLinhas) window.BNF_setLinhas(pacote.avBenf, pacote.avBenfTotais); });
     etapa("texto da vistoria (DESP 3)", function(){ window.__BNF_PENDENTE = false; if(window.AVSG_sincVistoria) window.AVSG_sincVistoria(); });
     etapa("conclusão do Parecer", function(){ if(window.PAR_sincConclusao) window.PAR_sincConclusao(); });
-    etapa("amostra de mercado (Terra Nua)", function(){ if(pacote.avAmostra && window.AV_preencherAmostra) window.AV_preencherAmostra(pacote.avAmostra); });
+    etapa("amostra de mercado (Terra Nua)", function(){ if(window.AV_limparAmostra) window.AV_limparAmostra(); if(pacote.avAmostra && window.AV_preencherAmostra) window.AV_preencherAmostra(pacote.avAmostra); });
     etapa("recálculo da avaliação", function(){ if(typeof window.AV_recalcular==="function") window.AV_recalcular(); });
     // cadastros salvos com "– FTN" no código passam a mostrar a UF (29/09/2026); a pasta é renomeada no próximo Salvar
     etapa("processo administrativo (UF no código)", function(){ if(window.FB_montarProcesso) window.FB_montarProcesso(); });
@@ -48252,6 +48275,7 @@ function AV_gerarDescSituacao(){
 
   // (a tela "Abrindo cadastro…" sempre some ao terminar, com sucesso ou não)
   async function _restaurarCadPendente(){
+    _guardarOcultos();
     try{ await _restaurarCadPendente2(); }
     finally{ if(window.CAD_load) window.CAD_load.ocultar(); }
   }
@@ -48500,7 +48524,7 @@ function AV_gerarDescSituacao(){
           try{ document.dispatchEvent(new CustomEvent("cad:campo-adiado", { detail: { id: id } })); }catch(x){}
           return e.txt;
         }catch(err){
-          if (i >= 2){ delete _ADIADOS[marca]; throw err; }
+          if (i >= 2){ if (_ADIADOS[marca] === e) delete _ADIADOS[marca]; throw err; }
           await new Promise(function(ok){ setTimeout(ok, 2000 * (i + 1)); });
         }
       }
@@ -49149,6 +49173,9 @@ function AV_gerarDescSituacao(){
     if (movidos) console.warn("CADASTRO: " + movidos + " campo(s) fora do layout atual — preservados em _orfaos:", Object.keys(pacote._orfaos));
 
     _checarIdsDuplicados();
+    // 30/12/2026: como numa página recém-carregada. A marca do DXF guardado em arquivo é a mesma em todos os cadastros ("?bytes=0"):
+    // sem esvaziar, o desenho do cadastro anterior valia para este; e com o anterior ainda em __CAD_ATUAL ele seria pedido de novo.
+    _ADIADOS = {}; window.__CAD_ATUAL = null;
     var falhas;
     try{
       falhas = await restaurarPacote(pacote, { async: true, aoEtapa: function(i, n, nome){
@@ -85681,7 +85708,7 @@ html.apr-ativa #appver-selo{ display:none !important; }
                              urgente = janela com contagem ao abrir e a cada 20 min + título piscando ·
                              bloqueio = não grava mais (0 = nunca bloqueia por atraso).
    A máquina se atualiza sozinha em até ~40 min (instalador/atualizar.ps1); ficar 1 dia para trás já é defeito. */
-window.APP_VERSAO = '2026.12.29-1';
+window.APP_VERSAO = '2026.12.30-1';
 window.APP_MINIMO = '2026.12.27-5';
 window.SERVIDOR_MINIMO = '2026.12.29-1';
 window.SERVIDOR_RECOMENDADO = '2026.12.29-1';
